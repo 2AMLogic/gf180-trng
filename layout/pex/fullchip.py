@@ -37,22 +37,14 @@ from pathlib import Path
 # imports this module lazily, inside `build()`/`main()`, which is what keeps
 # the two from forming an import cycle.
 from layout.pex.build import (
-    ASSEMBLED_RINGS,
-    COMBINER_SAMPLER_GDS,
-    COMBINER_SAMPLER_TOP,
     DECK,
     FRICTION_ISSUE,
-    LEAF_CELLS,
     PDK_VARIANT,
     PEX_DIR,
     REPO_ROOT,
-    _resolve_combiner_sampler_ports,
-    _resolve_ring_ports,
-    extract_assembled,
-    extract_leaf,
+    _extract_intra_region,
 )
 from layout._klt import FlowError, _run_klt, klt_version
-import layout.blocks.combiner_sampler.build as _cs_mod
 from design.floorplan_netlist import INTER_REGION_NETS
 from layout.floorplan.floorplan import _reference_top_pins
 from layout.floorplan.interregion import route_net_labels
@@ -158,6 +150,47 @@ def _parasitics_entry_by_net_id(payload: dict, net_id: int) -> dict:
             f"found {len(matches)}"
         )
     return matches[0]
+
+
+#: The intra-region ring each `ring1`/`ring2` endpoint in
+#: `design/floorplan_netlist.INTER_REGION_NETS` names, keyed by that endpoint
+#: name and valued by this flow's own extraction stem.
+_RING_REGIONS = {"ring1": "ro_ring11", "ring2": "ro_ring11_ring2"}
+
+
+def _ring_region_maps(
+    ring_payloads: dict[str, dict], ring_ports: dict[str, dict[int, str]]
+) -> tuple[dict[str, dict], dict[str, dict[int, str]]]:
+    """`(region_payload, region_ports)`: the two rings' extractions and their
+    resolved port maps, re-keyed by the `ring1`/`ring2` region name a net's
+    endpoints declare."""
+    return (
+        {region: ring_payloads[ring] for region, ring in _RING_REGIONS.items()},
+        {region: ring_ports[ring] for region, ring in _RING_REGIONS.items()},
+    )
+
+
+def _pin_index(port_map: dict[int, str], pin: str) -> int:
+    """The `.SUBCKT` position a resolved port name was positively identified
+    at. Raises `FlowError` for a name that was never resolved, rather than
+    addressing some other port's net."""
+    for idx, name in port_map.items():
+        if name == pin:
+            return idx
+    raise FlowError(f"no resolved port named {pin!r} in {port_map!r}")
+
+
+def _parasitics_entry_for_port(payload: dict, port_map: dict[int, str], pin: str) -> dict:
+    """The one `parasitics.nets[]` entry of an intra-region net addressed by
+    its resolved port name: resolved name -> `pin_index` -> `net_id`.
+
+    Both halves of DR-0025's reconciliation go through this one lookup --
+    `compute_fullchip_report` (the producer `--fullchip-extract` runs) and
+    `_reconcile_cached_report` (the staleness check every later
+    `build()`/`--check` runs) -- so neither can drift into addressing a
+    different net than the other for the same port name."""
+    net_id = _net_id_at_pin_index(payload, _pin_index(port_map, pin))
+    return _parasitics_entry_by_net_id(payload, net_id)
 
 
 #: KLayout joins every drawn label on one net into a single net name -- `'|'`
@@ -399,18 +432,7 @@ def compute_fullchip_report(
     """DR-0025's own delta arithmetic for every inter-region net this flow
     prices, keyed by net name. See `layout/pex/build.py`'s own module
     docstring, "Full-chip (inter-region) delta composition"."""
-    region_payload = {"ring1": ring_payloads["ro_ring11"], "ring2": ring_payloads["ro_ring11_ring2"]}
-    region_ports = {"ring1": ring_ports["ro_ring11"], "ring2": ring_ports["ro_ring11_ring2"]}
-
-    def _pin_index(port_map: dict[int, str], pin: str) -> int:
-        for idx, name in port_map.items():
-            if name == pin:
-                return idx
-        raise FlowError(f"no resolved port named {pin!r} in {port_map!r}")
-
-    def _entry_for(payload: dict, port_map: dict[int, str], pin: str) -> dict:
-        net_id = _net_id_at_pin_index(payload, _pin_index(port_map, pin))
-        return _parasitics_entry_by_net_id(payload, net_id)
+    region_payload, region_ports = _ring_region_maps(ring_payloads, ring_ports)
 
     entropy: dict[str, dict] = {}
     for net in _entropy_tap_nets():
@@ -419,8 +441,10 @@ def compute_fullchip_report(
         ring_pin = next(p for r, p in net["endpoints"] if r == ring_region)
         cs_pin = next(p for r, p in net["endpoints"] if r == "combiner_sampler")
 
-        ring_entry = _entry_for(region_payload[ring_region], region_ports[ring_region], ring_pin)
-        cs_entry = _entry_for(cs_payload, cs_ports, cs_pin)
+        ring_entry = _parasitics_entry_for_port(
+            region_payload[ring_region], region_ports[ring_region], ring_pin
+        )
+        cs_entry = _parasitics_entry_for_port(cs_payload, cs_ports, cs_pin)
         fc_entry = _parasitics_entry_by_label(
             fullchip_payload, name, _label_aliases(net)
         )
@@ -451,7 +475,7 @@ def compute_fullchip_report(
     for net in _driver_side_load_nets():
         name = net["name"]
         cs_pin = next(p for r, p in net["endpoints"] if r == "combiner_sampler")
-        cs_entry = _entry_for(cs_payload, cs_ports, cs_pin)
+        cs_entry = _parasitics_entry_for_port(cs_payload, cs_ports, cs_pin)
         fc_entry = _parasitics_entry_by_label(
             fullchip_payload, name, _label_aliases(net)
         )
@@ -509,21 +533,7 @@ def run_fullchip_extraction_and_report(outdir: Path, *, reuse_cache: bool = Fals
     composition, not for producing the committed report.
     """
     outdir.mkdir(parents=True, exist_ok=True)
-    leaf_payloads: dict[str, dict] = {}
-    for name, gds, top in LEAF_CELLS:
-        leaf_payloads[name] = extract_leaf(name, gds, top, outdir)
-
-    ring_payloads: dict[str, dict] = {}
-    ring_ports: dict[str, dict[int, str]] = {}
-    for name, gds, top, mod, nand_leaf, stage_leaf in ASSEMBLED_RINGS:
-        payload = extract_assembled(name, gds, top, outdir)
-        ring_payloads[name] = payload
-        ring_ports[name] = _resolve_ring_ports(payload, leaf_payloads[nand_leaf], leaf_payloads[stage_leaf], mod)
-
-    cs_payload = extract_assembled("combiner_sampler", COMBINER_SAMPLER_GDS, COMBINER_SAMPLER_TOP, outdir)
-    cs_ports = _resolve_combiner_sampler_ports(
-        cs_payload, leaf_payloads["ro_buf"], leaf_payloads["sampler_dff"], _cs_mod
-    )
+    ring_payloads, ring_ports, cs_payload, cs_ports = _extract_intra_region(outdir)
 
     fullchip_payload, meta = extract_fullchip(outdir, reuse_cache=reuse_cache)
     report = compute_fullchip_report(fullchip_payload, ring_payloads, ring_ports, cs_payload, cs_ports)
@@ -550,18 +560,7 @@ def _reconcile_cached_report(
     needs re-running, not that this module should silently keep composing
     from a number that no longer describes what is on disk.
     """
-    region_payload = {"ring1": ring_payloads["ro_ring11"], "ring2": ring_payloads["ro_ring11_ring2"]}
-    region_ports = {"ring1": ring_ports["ro_ring11"], "ring2": ring_ports["ro_ring11_ring2"]}
-
-    def _pin_index(port_map: dict[int, str], pin: str) -> int:
-        for idx, name in port_map.items():
-            if name == pin:
-                return idx
-        raise FlowError(f"no resolved port named {pin!r} in {port_map!r}")
-
-    def _fresh_entry(payload: dict, port_map: dict[int, str], pin: str) -> dict:
-        net_id = _net_id_at_pin_index(payload, _pin_index(port_map, pin))
-        return _parasitics_entry_by_net_id(payload, net_id)
+    region_payload, region_ports = _ring_region_maps(ring_payloads, ring_ports)
 
     def _check(name: str, cached_entry: dict, fresh: dict) -> None:
         if (
@@ -579,13 +578,15 @@ def _reconcile_cached_report(
 
     for name, entry in cached["entropy_tap"].items():
         ring_region = entry["ring_region"]
-        fresh_ring = _fresh_entry(region_payload[ring_region], region_ports[ring_region], entry["ring_pin"])
+        fresh_ring = _parasitics_entry_for_port(
+            region_payload[ring_region], region_ports[ring_region], entry["ring_pin"]
+        )
         _check(f"{name} (ring)", entry["ring_intra_region"], fresh_ring)
-        fresh_cs = _fresh_entry(cs_payload, cs_ports, entry["cs_pin"])
+        fresh_cs = _parasitics_entry_for_port(cs_payload, cs_ports, entry["cs_pin"])
         _check(f"{name} (combiner_sampler)", entry["combiner_sampler_intra_region"], fresh_cs)
 
     for name, entry in cached["driver_side_load"].items():
-        fresh_cs = _fresh_entry(cs_payload, cs_ports, entry["cs_pin"])
+        fresh_cs = _parasitics_entry_for_port(cs_payload, cs_ports, entry["cs_pin"])
         _check(f"{name} (combiner_sampler)", entry["combiner_sampler_intra_region"], fresh_cs)
 
 
