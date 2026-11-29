@@ -453,39 +453,61 @@ class TimeoutTests(unittest.TestCase):
         """A hung corner must not delay or extend a sibling's own bound
         (the -j/ThreadPoolExecutor edge case from issue #83's test plan).
         Both share the one fake ``ngspice`` on PATH; it tells the two apart
-        by which corner's deck it was asked to run (embedded in the deck
-        filename by ``compose_deck``)."""
+        by the run directory it was asked to run in (``.../ss`` hangs,
+        ``.../tt`` returns at once) -- never by a substring of the whole
+        deck path, which includes the random temporary-directory name.
+
+        Independence is asserted structurally rather than as a race against
+        a wall-clock number (issue #1092): the quick corner must be finished
+        while the hung corner is still running, i.e. before the hung
+        corner's own bound has expired. That bound is only the window during
+        which this must hold -- hundreds of times longer than the quick run
+        needs even on an oversubscribed host, so start-up latency on a
+        loaded runner cannot close it. The quick corner's own bound is
+        longer still, so its watchdog is never what ends it, and the
+        ``fast.result()`` timeout is a hang detector that a merely busy
+        runner never reaches."""
         _install_fake_ngspice(
             self.bin_dir,
             "#!/usr/bin/env python3\n"
-            "import sys, time\n"
+            "import os, sys, time\n"
             "deck = sys.argv[-1]\n"
-            "if 'ss_' in deck:\n"
+            "if os.path.basename(os.path.dirname(deck)) == 'ss':\n"
             "    time.sleep(120)\n"
             "else:\n"
             "    print('m_vout = 1.0')\n",
         )
         import concurrent.futures
 
+        hung_bound_s, quick_bound_s, hang_detector_s = 10, 30, 60
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            started = time.monotonic()
             slow = pool.submit(
                 runner.run_one, self.tb, self.pdk, self.ss_point,
-                self.workdir / "ss", timeout_s=2,
+                self.workdir / "ss", timeout_s=hung_bound_s,
             )
             fast = pool.submit(
                 runner.run_one, self.tb, self.pdk, self.tt_point,
-                self.workdir / "tt", timeout_s=30,
+                self.workdir / "tt", timeout_s=quick_bound_s,
             )
-            fast_result = fast.result(timeout=10)
-            fast_elapsed = time.monotonic() - started
-            slow_result = slow.result(timeout=10)
+            try:
+                fast_result = fast.result(timeout=hang_detector_s)
+            except concurrent.futures.TimeoutError:
+                self.fail(
+                    f"the quick corner had not finished {hang_detector_s}s after "
+                    "launch beside a hung corner"
+                )
+            # Read before the pool's exit joins the slow worker.
+            slow_already_done = slow.done()
+        slow_result = slow.result()
 
+        self.assertFalse(
+            slow_already_done,
+            "the quick corner waited for the hung corner's own "
+            f"{hung_bound_s}s bound to expire (fast: {fast_result.status}, "
+            f"slow: {slow_result.status}) -- the two runs are serialized",
+        )
         self.assertEqual(fast_result.status, "ok")
         self.assertEqual(slow_result.status, "timeout")
-        # The fast corner must not have been held up waiting on the slow
-        # one's own (much longer) bound.
-        self.assertLess(fast_elapsed, 5.0)
 
     def _run_fake(self, body: str):
         _install_fake_ngspice(self.bin_dir, "#!/usr/bin/env python3\n" + body)
