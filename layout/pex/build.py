@@ -552,8 +552,12 @@ PDK_VARIANT = "gf180mcuD"
 _POS_TOL_UM = 0.02
 
 
-def extract_leaf(name: str, gds: str, top: str, outdir: Path) -> dict:
-    out_path = outdir / f"{name}.extracted.spice"
+def _extract_parasitics(gds: str, top: str, out_path: Path) -> dict:
+    """One `klt extract --parasitics` over `gds`, netlist written to
+    `out_path` (repo-relative, like every path handed to `klt`). Returns the
+    full JSON payload; the caller names the output, which is what keeps a
+    leaf `.extracted.spice` from globbing together with an assembled
+    `.routed.extracted.spice`."""
     args = [
         "extract",
         gds,
@@ -568,6 +572,10 @@ def extract_leaf(name: str, gds: str, top: str, outdir: Path) -> dict:
         str(out_path.relative_to(REPO_ROOT)),
     ]
     return _run_klt(args)
+
+
+def extract_leaf(name: str, gds: str, top: str, outdir: Path) -> dict:
+    return _extract_parasitics(gds, top, outdir / f"{name}.extracted.spice")
 
 
 def extract_assembled(name: str, gds: str, top: str, outdir: Path) -> dict:
@@ -577,21 +585,7 @@ def extract_assembled(name: str, gds: str, top: str, outdir: Path) -> dict:
     prefix-collision caveat). Returns `klt extract`'s full JSON payload
     (not just the netlist path) so callers can resolve ports from
     `nets[]`."""
-    out_path = outdir / f"{name}.routed.extracted.spice"
-    args = [
-        "extract",
-        gds,
-        "--deck",
-        DECK,
-        "--top",
-        top,
-        "--parasitics",
-        "--pdk",
-        PDK_VARIANT,
-        "-o",
-        str(out_path.relative_to(REPO_ROOT)),
-    ]
-    return _run_klt(args)
+    return _extract_parasitics(gds, top, outdir / f"{name}.routed.extracted.spice")
 
 
 def _ring_subckt(name: str, nand_cell: str, stage_cell: str) -> str:
@@ -1139,11 +1133,61 @@ def _sampler_core_routed_subckt() -> str:
     return "\n".join(lines) + "\n"
 
 
-def build(outdir: Path) -> None:
-    outdir.mkdir(parents=True, exist_ok=True)
+# --------------------------------------------------------------------------- #
+# Intra-region extraction pipeline -- shared by `build()` and
+# `layout/pex/fullchip.py`'s `run_fullchip_extraction_and_report`.
+# --------------------------------------------------------------------------- #
+
+
+def _extract_leaves(outdir: Path) -> dict[str, dict]:
+    """Path 1's own extractions: every `LEAF_CELLS` stream, `{name: payload}`
+    in `LEAF_CELLS` order."""
     leaf_payloads: dict[str, dict] = {}
     for name, gds, top in LEAF_CELLS:
         leaf_payloads[name] = extract_leaf(name, gds, top, outdir)
+    return leaf_payloads
+
+
+def _extract_assembled_blocks(
+    outdir: Path, leaf_payloads: dict[str, dict]
+) -> tuple[dict[str, dict], dict[str, dict[int, str]], dict, dict[int, str]]:
+    """Path 2's own extractions and port resolution: both `ASSEMBLED_RINGS`
+    (in `ASSEMBLED_RINGS` order), then `combiner_sampler`, each resolved
+    against the leaf extractions it instantiates. Returns
+    `(ring_payloads, ring_ports, cs_payload, cs_ports)`."""
+    ring_payloads: dict[str, dict] = {}
+    ring_ports: dict[str, dict[int, str]] = {}
+    for name, gds, top, mod, nand_leaf, stage_leaf in ASSEMBLED_RINGS:
+        payload = extract_assembled(name, gds, top, outdir)
+        ring_payloads[name] = payload
+        ring_ports[name] = _resolve_ring_ports(payload, leaf_payloads[nand_leaf], leaf_payloads[stage_leaf], mod)
+
+    cs_payload = extract_assembled(
+        "combiner_sampler", COMBINER_SAMPLER_GDS, COMBINER_SAMPLER_TOP, outdir
+    )
+    cs_ports = _resolve_combiner_sampler_ports(
+        cs_payload, leaf_payloads["ro_buf"], leaf_payloads["sampler_dff"], _cs_mod
+    )
+    return ring_payloads, ring_ports, cs_payload, cs_ports
+
+
+def _extract_intra_region(
+    outdir: Path,
+) -> tuple[dict[str, dict], dict[str, dict[int, str]], dict, dict[int, str]]:
+    """Every intra-region extraction and port resolution, in the order
+    `build()` runs them (leaves, then rings, then `combiner_sampler`).
+
+    `_extract_leaves` + `_extract_assembled_blocks`, for a caller with nothing
+    to compose between the two stages -- `layout/pex/fullchip.py`'s
+    `run_fullchip_extraction_and_report`, so the report `--fullchip-extract`
+    commits and the staleness check every later `build()`/`--check` holds it
+    to come from the same extraction and port-resolution code (DR-0025)."""
+    return _extract_assembled_blocks(outdir, _extract_leaves(outdir))
+
+
+def build(outdir: Path) -> None:
+    outdir.mkdir(parents=True, exist_ok=True)
+    leaf_payloads = _extract_leaves(outdir)
 
     ro_array_core = (
         HEADER.format(source="design/ro_array_core.spice", pdk=PDK_VARIANT)
@@ -1172,22 +1216,36 @@ def build(outdir: Path) -> None:
     (outdir / "sampler_core.extracted.spice").write_text(sampler_core)
 
     # -- Routing-level composition (issue #217) -- see module docstring. --
-    ring_payloads = {}
-    ring_ports = {}
-    for name, gds, top, mod, nand_leaf, stage_leaf in ASSEMBLED_RINGS:
-        payload = extract_assembled(name, gds, top, outdir)
-        ring_payloads[name] = payload
-        ring_ports[name] = _resolve_ring_ports(payload, leaf_payloads[nand_leaf], leaf_payloads[stage_leaf], mod)
-
-    cs_payload = extract_assembled(
-        "combiner_sampler", COMBINER_SAMPLER_GDS, COMBINER_SAMPLER_TOP, outdir
-    )
-    cs_ports = _resolve_combiner_sampler_ports(
-        cs_payload, leaf_payloads["ro_buf"], leaf_payloads["sampler_dff"], _cs_mod
-    )
+    ring_payloads, ring_ports, cs_payload, cs_ports = _extract_assembled_blocks(outdir, leaf_payloads)
 
     ring1_payload = ring_payloads["ro_ring11"]
     ring2_payload = ring_payloads["ro_ring11_ring2"]
+
+    # Composed once, reused below: ro_array_core.routed and both sampler_core
+    # files instantiate the same two ring wrappers, and the two sampler_core
+    # files the same combiner/sampler wrapper behind the same three includes.
+    ring_wrappers = (
+        _ring_routed_subckt(
+            "ro_ring11_routed_extracted", "ro_ring11", ring1_payload["pin_count"], ring_ports["ro_ring11"]
+        )
+        + "\n"
+        + _ring_routed_subckt(
+            "ro_ring11_ring2_routed_extracted",
+            "ro_ring11_ring2",
+            ring2_payload["pin_count"],
+            ring_ports["ro_ring11_ring2"],
+        )
+    )
+    sampler_core_preamble = (
+        '.include "ro_ring11.routed.extracted.spice"\n'
+        + '.include "ro_ring11_ring2.routed.extracted.spice"\n'
+        + '.include "combiner_sampler.routed.extracted.spice"\n'
+        + "\n"
+        + ring_wrappers
+        + "\n"
+        + _combiner_sampler_routed_subckt(cs_payload["pin_count"], cs_ports)
+        + "\n"
+    )
 
     ro_array_core_routed = (
         ROUTED_HEADER.format(source="design/ro_array_core.spice", pdk=PDK_VARIANT)
@@ -1196,16 +1254,7 @@ def build(outdir: Path) -> None:
         + '.include "ro_buf.extracted.spice"\n'
         + '.include "xor2.extracted.spice"\n'
         + "\n"
-        + _ring_routed_subckt(
-            "ro_ring11_routed_extracted", "ro_ring11", ring1_payload["pin_count"], ring_ports["ro_ring11"]
-        )
-        + "\n"
-        + _ring_routed_subckt(
-            "ro_ring11_ring2_routed_extracted",
-            "ro_ring11_ring2",
-            ring2_payload["pin_count"],
-            ring_ports["ro_ring11_ring2"],
-        )
+        + ring_wrappers
         + "\n"
         + _ro_array_core_routed_subckt()
     )
@@ -1213,23 +1262,7 @@ def build(outdir: Path) -> None:
 
     sampler_core_routed = (
         ROUTED_HEADER.format(source="design/sampler_core.spice", pdk=PDK_VARIANT)
-        + '.include "ro_ring11.routed.extracted.spice"\n'
-        + '.include "ro_ring11_ring2.routed.extracted.spice"\n'
-        + '.include "combiner_sampler.routed.extracted.spice"\n'
-        + "\n"
-        + _ring_routed_subckt(
-            "ro_ring11_routed_extracted", "ro_ring11", ring1_payload["pin_count"], ring_ports["ro_ring11"]
-        )
-        + "\n"
-        + _ring_routed_subckt(
-            "ro_ring11_ring2_routed_extracted",
-            "ro_ring11_ring2",
-            ring2_payload["pin_count"],
-            ring_ports["ro_ring11_ring2"],
-        )
-        + "\n"
-        + _combiner_sampler_routed_subckt(cs_payload["pin_count"], cs_ports)
-        + "\n"
+        + sampler_core_preamble
         + _sampler_core_routed_subckt()
     )
     (outdir / "sampler_core.routed.extracted.spice").write_text(sampler_core_routed)
@@ -1321,23 +1354,7 @@ def build(outdir: Path) -> None:
 
     sampler_core_fullchip = (
         FULLCHIP_HEADER.format(source="design/sampler_core.spice", pdk=PDK_VARIANT)
-        + '.include "ro_ring11.routed.extracted.spice"\n'
-        + '.include "ro_ring11_ring2.routed.extracted.spice"\n'
-        + '.include "combiner_sampler.routed.extracted.spice"\n'
-        + "\n"
-        + _ring_routed_subckt(
-            "ro_ring11_routed_extracted", "ro_ring11", ring1_payload["pin_count"], ring_ports["ro_ring11"]
-        )
-        + "\n"
-        + _ring_routed_subckt(
-            "ro_ring11_ring2_routed_extracted",
-            "ro_ring11_ring2",
-            ring2_payload["pin_count"],
-            ring_ports["ro_ring11_ring2"],
-        )
-        + "\n"
-        + _combiner_sampler_routed_subckt(cs_payload["pin_count"], cs_ports)
-        + "\n"
+        + sampler_core_preamble
         + _sampler_core_fullchip_subckt(fullchip_report)
     )
     (outdir / "sampler_core.fullchip.extracted.spice").write_text(sampler_core_fullchip)
