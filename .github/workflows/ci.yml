@@ -303,6 +303,7 @@ name: CI
 #   sim/tools/pathload_guard.py --check (hand-copied path-loader guard, #553)
 #   sim/tools/workflow_yaml_guard.py --check (workflow name-scalar guard,
 #       #1003)
+#   sim/tools/testimport_guard.py --check (sim/tests import guard, #1085)
 #       RUN on every push/PR, folded into `npm run lint`'s chain (package.json)
 #       and so into the check list; all are stdlib-only and need no
 #       PDK. verify_markdown_links walks the git-tracked *.md files (outside
@@ -318,6 +319,10 @@ name: CI
 #       zero jobs and no required context ever reports (#1003); it is the
 #       one failure mode no check inside the workflow can see, because the
 #       workflow is what runs the checks.
+#       testimport_guard imports each tracked sim/tests/test_*.py as
+#       sim.tests.<name> in its own interpreter, the way `python3 -m unittest
+#       sim/tests/<file>.py` does, and fails naming every module that raises
+#       (#1082).
 #
 #   layout/testcells/build.py --check (layout test-cell staleness guard)
 #   layout/verify.py (DRC/LVS flow, self-skips without klt/the PDK)
@@ -414,7 +419,8 @@ jobs:
 
       # The PR-blocking check list, written once in sim/check.sh's `ci` group
       # (#1000): lint (Python/shell syntax, the schematic brace guard, the
-      # unused-name, pathload, markdown-link and workflow name-scalar guards),
+      # unused-name, pathload, markdown-link, workflow name-scalar and
+      # sim/tests import guards),
       # shell lint, the
       # harness and layout unit tests, the spec arithmetic, the
       # record/artifact/regmap/floorplan-netlist/digital-input/host-path

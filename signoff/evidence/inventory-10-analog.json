@@ -21,7 +21,7 @@
   "files": [
     {
       "path": ".github/workflows/ci.yml",
-      "sha256": "sha256:07cab97604e5fe0496581c6e53ce731c0f126a0b51d69c5748384e6d68e2c1f6"
+      "sha256": "sha256:5ce7bda3d63e73258f476d6450bb2ae804dbbcc6f3c0b8359fc523401c4df407"
     },
     {
       "path": "LICENSE",

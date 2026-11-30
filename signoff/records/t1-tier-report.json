@@ -649,7 +649,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:a5bf2f3a3fd4d287d45228a57acfc4a15d4d9f0af98a2856ff9235285e593090",
+        "content_hash": "sha256:20b245b090cb39137c603bb11f7b45a8ffb4f9b6bf6b5bd89473334f7f3efccd",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -658,7 +658,7 @@
             "path": "signoff/evidence/inventory-10-analog.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:a5bf2f3a3fd4d287d45228a57acfc4a15d4d9f0af98a2856ff9235285e593090",
+          "content_hash": "sha256:20b245b090cb39137c603bb11f7b45a8ffb4f9b6bf6b5bd89473334f7f3efccd",
           "input_verified": true,
           "summary": "Audited inventory for T1 item 10 (Repo hygiene), analog partition: 6 repo-hygiene files (README, LICENSE, the ratified spec table, sim/README.md, the check list sim/check.sh, the CI workflow) with the stated assertions. Every member file is listed with its sha256, so the bound hash proves the inventory is current and the member hashes prove the files it describes are. signoff/check.py re-derives the inventory from the live tree and runs none of the gates it names; PDK-free gates run by the PR-blocking CI job: `python3 signoff/check.py --require-tools`. It does not run a simulation, a regeneration gate or DRC/LVS, and it does not re-derive any measured value. CI status is not captured: the workflow file is hashed, whether its last run was green is not.",
           "source": "signoff/evidence/inventory-10-analog.json"
@@ -681,7 +681,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:f5ae5e41583caea8f8406459d56a76c2571c734e58399332706143569b96d633",
+        "content_hash": "sha256:e5c19fb2ba8f7e5beff77b1370049d3eca725135f5ecab80adc9b65f0184dbaf",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -690,7 +690,7 @@
             "path": "signoff/evidence/inventory-10-digital.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:f5ae5e41583caea8f8406459d56a76c2571c734e58399332706143569b96d633",
+          "content_hash": "sha256:e5c19fb2ba8f7e5beff77b1370049d3eca725135f5ecab80adc9b65f0184dbaf",
           "input_verified": true,
           "summary": "Audited inventory for T1 item 10 (Repo hygiene), digital partition: 6 repo-hygiene files (README, LICENSE, the ratified spec table, sim/README.md, the check list sim/check.sh, the CI workflow) with the stated assertions. Every member file is listed with its sha256, so the bound hash proves the inventory is current and the member hashes prove the files it describes are. signoff/check.py re-derives the inventory from the live tree and runs none of the gates it names; PDK-free gates run by the PR-blocking CI job: `python3 signoff/check.py --require-tools`. It does not run a simulation, a regeneration gate or DRC/LVS, and it does not re-derive any measured value. CI status is not captured: the workflow file is hashed, whether its last run was green is not.",
           "source": "signoff/evidence/inventory-10-digital.json"
