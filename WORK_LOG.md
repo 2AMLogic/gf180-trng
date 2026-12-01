@@ -1,6 +1,6 @@
 # Work Log
 
-Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-11-30.
+Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-01.
 Earlier history remains available in GitHub. Entries record repository activity,
 not independent verification of the claims in issue or PR titles.
 
@@ -10,6 +10,11 @@ not independent verification of the claims in issue or PR titles.
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 
 ## Entries
+
+### 2026-12-01
+
+- **PR #1100**: docs: name all six lint guards in README and re-pin signoff hashes
+- **Issue #1099** (closed): README's npm run lint bullet omits workflow_yaml_guard and testimport_guard
 
 ### 2026-11-30
 
