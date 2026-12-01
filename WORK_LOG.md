@@ -13,6 +13,7 @@ not independent verification of the claims in issue or PR titles.
 
 ### 2026-12-01
 
+- **PR #1097**: chore(loom): resync installed Loom to v0.20.59
 - **PR #1100**: docs: name all six lint guards in README and re-pin signoff hashes
 - **Issue #1099** (closed): README's npm run lint bullet omits workflow_yaml_guard and testimport_guard
 
