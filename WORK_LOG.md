@@ -1,12 +1,31 @@
 # Work Log
 
-Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-11-28.
+Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-11-30.
 Earlier history remains available in GitHub. Entries record repository activity,
 not independent verification of the claims in issue or PR titles.
 
 ## Archives
 
+- [2026-10](work_log/WORK_LOG_2026-10.md)
 - [2026-09](work_log/WORK_LOG_2026-09.md)
+
+## Entries
+
+### 2026-11-30
+
+- **PR #1093**: test(runner): fix tmpdir false hang; assert independence structurally
+- **PR #1078**: chore: resync installed Loom surfaces
+- **PR #1094**: ci: name testimport_guard in the lint-guard comments and re-pin the item-10 signoff hashes
+- **PR #1088**: lint: guard against sim/tests modules that do not import from the repo root
+- **Issue #1096** (closed): Loom resync lane re-proposes an operator-closed, conflicting head unchanged
+- **Issue #1092** (closed): test flake: test_parallel_hung_and_quick_runs_have_independent_timeouts times out on harness (python 3.10)
+- **Issue #1087** (closed): ci.yml: lint-guard comments do not list testimport_guard; a comment-only edit trips the T1 item-10 signoff pins
+- **Issue #1085** (closed): No check catches a sim/tests module that is unimportable from the repo root
+
+### 2026-11-29
+
+- **PR #1090**: refactor(pex): dedupe extraction, port lookup and routed wrappers
+- **Issue #1089** (closed): Deduplicate intra-region PEX extraction, port lookup, and routed wrapper assembly across layout/pex/
 
 ### 2026-11-28
 
@@ -760,9 +779,4 @@ not independent verification of the claims in issue or PR titles.
 
 - **PR #306**: fix(digital): rebuild place-and-route from the re-baselined netlist, guard the input hash (#293)
 - **Issue #293** (closed): Digital P&R evidence records a superseded input netlist: place_and_route.json pins the pre-#292 trng_top.synth.v hash
-
-### 2026-10-01
-
-- **Issue #294** (closed): ci: pdk-nightly's layout DRC/LVS staleness check fails on ro_ring11.extract.json (new step reached after #291)
-- **Issue #270** (closed): Main checkout stuck dirty since before 2026-09-20 — blocks resync-installed automation (202 aborted rebase cycles)
 

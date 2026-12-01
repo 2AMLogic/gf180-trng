@@ -4,12 +4,12 @@ Snapshot of the GitHub label state. Operator priority does not override a
 dependency block or an operator-only decision.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-11-28T11:50:00Z (snapshot; compare against live labels)_
+_Generated: 2026-12-01T05:01:49Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
-Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — only a human merge decision is missing.
+Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-- **#1078**: chore: resync installed Loom surfaces *(held)*
+- **#1097**: chore(loom): resync installed Loom to v0.20.59 *(held: champion merge-risk hold)*
 
 ## Very Important
 
@@ -21,15 +21,24 @@ Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — only a h
 
 `loom:important`; taken before unlabelled work.
 
-_None._
+- **#339**: Post-layout re-sims run on floating PMOS wells; quantify against a well-tied extracted netlist *(held)*
+- **#411**: Decide whether ring cells should draw n-well ties (floating wells make ring1 re-sims ~10-18 % too fast) *(held)*
+- **#701**: T1 item 11 (power delivery, analog): make the analog well/substrate ties declarable so the klt erc supply spec carries ties[] *(held)*
+- **#718**: Refresh sim/signoff evidence after digital tapcell re-placement (DR-0029 inventory, evidence unit of #487) *(held)*
 
 ## Ready
 
-Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues closed by an open `loom:pr` PR (listed under Approved).
+Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#717**: Digital tapcell pitch: configure in build.py, re-place, and re-measure tap distance (LU.3/LU.4 placement unit of #487)
-- **#942**: Item-7 source inventory: extra_files are not import-expanded, so run_demo.py's own imports are unpinned
-- **#991**: xschem pin migration: migrate gf180-trng to the fleet 3.4.7
+_None._
+
+## Issues with Open PRs (Not Dispatchable)
+
+`loom:issue` issues an open linked PR already holds — native admission would refuse them (`OPEN_PR`); listed with the PR and its stage, not counted above.
+
+- **#717**: Digital tapcell pitch: configure in build.py, re-place, and re-measure tap distance (LU.3/LU.4 placement unit of #487) — open PR #720 (held)
+- **#942**: Item-7 source inventory: extra_files are not import-expanded, so run_demo.py's own imports are unpinned — open PR #961 (held)
+- **#991**: xschem pin migration: migrate gf180-trng to the fleet 3.4.7 — open PR #992 (held)
 
 ## In Progress
 
@@ -37,8 +46,6 @@ Issues currently being built (`loom:building`).
 
 - **#520**: Replace ad-hoc sys.path.insert bootstraps with one import convention and a lint guard
 - **#1026**: T1 item 6 (digital): commit the hash-bound not_applicable statement against the pinned 0.8.0 grader, or record the mixed-signal refusal upstream
-- **#1080**: Consolidate supply_ripple.py and starved_hot_corner.py record ingestion onto reserve_record_stems and _power_cli.render_header
-- **#1082**: sim/tests: four power-tool test modules still fail the root-level `python3 -m unittest sim/tests/<file>.py` invocation
 
 ## PRs Awaiting Review
 
@@ -49,10 +56,9 @@ PRs waiting on Judge (`loom:review-requested`).
 
 ## Approved (Awaiting Merge)
 
-PRs that passed review and are queued for Champion auto-merge (`loom:pr`).
+PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-- **#1078**: chore: resync installed Loom surfaces *(held)*
-- **#1081**: refactor: mint supply_ripple and starved_hot_corner records through the shared header and stem allocator
+- **#1097**: chore(loom): resync installed Loom to v0.20.59 *(held: champion merge-risk hold)*
 
 ## Proposed
 
@@ -71,7 +77,6 @@ Issues carrying `loom:curated`.
 - **#942**: Item-7 source inventory: extra_files are not import-expanded, so run_demo.py's own imports are unpinned *(curated)*
 - **#991**: xschem pin migration: migrate gf180-trng to the fleet 3.4.7 *(curated)*
 - **#1026**: T1 item 6 (digital): commit the hash-bound not_applicable statement against the pinned 0.8.0 grader, or record the mixed-signal refusal upstream *(curated)*
-- **#1082**: sim/tests: four power-tool test modules still fail the root-level `python3 -m unittest sim/tests/<file>.py` invocation *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -87,12 +92,13 @@ _None._
 |------|-------|
 | Operator merge-risk holds | 1 |
 | Very important | 1 |
-| Important | 0 |
-| Ready (`loom:issue`, net of holds/building/merge-pending) | 3 |
-| In Progress (`loom:building`) | 4 |
+| Important | 4 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
+| In Progress (`loom:building`) | 2 |
+| Held, no other bucket | 6 |
 | PRs awaiting review | 2 |
-| Approved PRs awaiting merge | 2 |
-| Curated | 14 |
+| Approved PRs awaiting merge | 1 |
+| Curated | 13 |
 | Architect / Hermit proposals | 0 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
