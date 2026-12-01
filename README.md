@@ -344,8 +344,8 @@ shows which check failed under the workflow's single job step (#97 records
 what letting copies of the list drift used to cost):
 
 - **`npm run lint`** — Python/shell syntax and lightweight static guards for
-  schematic text blocks, unused Python names, path-based module loading, and
-  relative Markdown links;
+  schematic text blocks, unused Python names, path-based module loading,
+  relative Markdown links, GitHub workflow YAML, and test-module imports;
 - **`npm run test`** — the harness unit tests;
 - **`npm run check:spec`**, **twenty spec-arithmetic self-checks** — pure
   derivations over records already committed under `sim/records/`, so a newly
