@@ -308,6 +308,21 @@ class NoWriteScratchIsolationTests(_CliFixture, unittest.TestCase):
             status = cli.main(argv)
         return status, out.getvalue(), err.getvalue()
 
+    def test_run_without_writing_accepts_namespace_without_supersedes(self):
+        self._install_runner()
+        for jobs in ("1", "2"):
+            with self.subTest(jobs=jobs):
+                args = cli.build_parser().parse_args([
+                    str(self.tb_dir), "--no-write", "--corners", "tt", "ss",
+                    "--temps", "27", "--supply-tol", "0", "-j", jobs,
+                ])
+                del args.supersedes
+                with redirect_stdout(io.StringIO()) as out:
+                    status = cli.run(args)
+                self.assertEqual(status, cli.EXIT_OK)
+                self.assertEqual(out.getvalue().count("vout=1.65"), 2)
+                self.assertFalse(any(self.records_dir.glob("*.md")))
+
     def test_overlapping_invocations_use_disjoint_scratch_and_keep_each_others_files(self):
         seen: dict[str, Path] = {}
         inner: dict[str, tuple] = {}

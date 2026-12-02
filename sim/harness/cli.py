@@ -347,7 +347,7 @@ def run(args: argparse.Namespace) -> int:
     )
     ctx = _RunContext(
         plan=plan, jobs=max(1, int(args.jobs)), quiet=args.quiet, no_write=args.no_write,
-        supersedes=args.supersedes, timeout_s=args.timeout,
+        supersedes="" if args.no_write else args.supersedes, timeout_s=args.timeout,
         git=git, startup_snapshot=startup_snapshot, pre_manifests=pre_manifests,
         completed_utc=completed_utc,
         stems=stems, workdirs=workdirs, scratch_root=scratch_root,
