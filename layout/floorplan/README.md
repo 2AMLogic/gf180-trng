@@ -1418,10 +1418,11 @@ return.
 real `.SUBCKT trng_top` pins," not "leave the tie undrawn permanently"):**
 `layout/digital/lvs.py` now reads the two supply net names out of the
 committed `place_and_route.json`'s own `power` block and promotes both to
-real top-level pins on both sides of `digital`'s own standalone LVS (see
-that script's own module docstring's "`vddd`/`vss` are real top-level pins
-too" section and [`layout/digital/README.md#lvs`](../digital/README.md#lvs)
-for the re-run report). `design/floorplan_netlist.py` declares both as
+real top-level pins in the SPICE reference that the floorplan compares
+against (see [`layout/digital/README.md#power-pins-in-the-spice-reference`](../digital/README.md#power-pins-in-the-spice-reference)
+for how the two supply pins enter that header, and
+[`layout/digital/README.md#lvs`](../digital/README.md#lvs) for the re-run
+report). `design/floorplan_netlist.py` declares both as
 ordinary `endpoints` of `digital` — the `implicit_regions` field is gone
 entirely, because there is no longer a connection this module cannot
 mechanically check against a real `.SUBCKT` pin. `layout/floorplan/

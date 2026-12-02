@@ -42,8 +42,8 @@ that was, if anything, *more* correct.
 
 gf180-trng#224 resolved this on the reference side instead of leaving it
 undrawn permanently: `layout/digital/lvs.py` now promotes `vddd`/`vss` to
-real `.SUBCKT trng_top` pins on both sides of `digital`'s own standalone LVS
-(see that script's own module docstring), `design/floorplan_netlist.py`
+real `.SUBCKT trng_top` pins in the SPICE reference compared against the
+floorplan (see `layout/digital/README.md#power-pins-in-the-spice-reference`), `design/floorplan_netlist.py`
 declares both as ordinary `endpoints` of `digital` (the `implicit_regions`
 escape hatch is gone -- there is no longer a pin it needs to route around),
 and this module draws the tie: a Metal5 route from each net's own trunk,
