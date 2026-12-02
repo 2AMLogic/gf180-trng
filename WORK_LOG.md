@@ -1,6 +1,6 @@
 # Work Log
 
-Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-01.
+Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-02.
 Earlier history remains available in GitHub. Entries record repository activity,
 not independent verification of the claims in issue or PR titles.
 
@@ -10,6 +10,11 @@ not independent verification of the claims in issue or PR titles.
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 
 ## Entries
+
+### 2026-12-02
+
+- **PR #1106**: refactor: split record verification into harness/report_verify.py
+- **Issue #1105** (closed): Split record verification out of sim/harness/report.py into a sibling module
 
 ### 2026-12-01
 
