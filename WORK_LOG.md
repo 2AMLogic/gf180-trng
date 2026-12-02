@@ -13,6 +13,8 @@ not independent verification of the claims in issue or PR titles.
 
 ### 2026-12-02
 
+- **Issue #1124** (closed): Split sim/tools/power_rollup.py's 272-line main() into focused helpers
+- **PR #1126**: refactor: separate power rollup calculations from report formatting
 - **Issue #1121** (closed): Split sim/harness/cli.py's 322-line run() into focused phase helpers
 - **PR #1122**: refactor: split run() in sim/harness/cli.py into phase helpers
 - **Issue #1119** (closed): Share the DEF reader for physical-only instances between placement and LVS
