@@ -13,6 +13,10 @@ not independent verification of the claims in issue or PR titles.
 
 ### 2026-12-02
 
+- **Issue #1134** (closed): Split layout/floorplan/floorplan.py's 161-line main() into preflight, verdict, and artefact helpers
+- **PR #1137**: refactor: split floorplan main() into preflight, verdict and artefact helpers
+- **Issue #1132** (closed): Split sim/harness/runner.py's 179-line run_one() into staging, execution, and classification helpers
+- **PR #1138**: refactor: split run_one() in sim/harness/runner.py into phase helpers
 - **Issue #1131** (closed): Split sim/tools/digital_corner_characterization.py's 163-line report() into section helpers
 - **PR #1133**: refactor: decompose digital corner characterization report formatting
 - **Issue #1124** (closed): Split sim/tools/power_rollup.py's 272-line main() into focused helpers

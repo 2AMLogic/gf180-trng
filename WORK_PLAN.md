@@ -4,7 +4,7 @@ Snapshot of the GitHub label state. Operator priority does not override a
 dependency block or an operator-only decision.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-02T20:22:50Z (snapshot; compare against live labels)_
+_Generated: 2026-12-02T23:02:54Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -55,6 +55,7 @@ PRs waiting on Judge (`loom:review-requested`).
 - **#992**: ci: build the fleet-pinned xschem 3.4.7 from source in pdk-nightly *(held)*
 - **#1029**: feat(signoff): bind the item 6 digital not_applicable statement and record its refusal *(held)*
 - **#1129**: refactor: split digital IR-drop build_network(), add neighbors()
+- **#1139**: chore(loom): resync installed Loom to v0.20.69
 
 ## Approved (Awaiting Merge)
 
@@ -82,8 +83,7 @@ Issues carrying `loom:curated`.
 
 ## Proposed (Architect / Hermit)
 
-- **#1132**: Split sim/harness/runner.py's 179-line run_one() into staging, execution, and classification helpers *(hermit)*
-- **#1134**: Split layout/floorplan/floorplan.py's 161-line main() into preflight, verdict, and artefact helpers *(hermit)*
+_None._
 
 ## Epics
 
@@ -99,9 +99,9 @@ _None._
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 2 |
 | Held, no other bucket | 6 |
-| PRs awaiting review | 3 |
+| PRs awaiting review | 4 |
 | Approved PRs awaiting merge | 1 |
 | Curated | 13 |
-| Architect / Hermit proposals | 2 |
+| Architect / Hermit proposals | 0 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
