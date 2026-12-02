@@ -27,14 +27,25 @@ These tests hold that claim two ways:
    `layout/tests/test_verify.py` uses for a machine-local PDK absence --
    see `layout/pex/build.py`'s own docstring for why the full-chip
    extraction is never run unconditionally.
+
+A third group (issue #1109) holds `_fullchip_extract_args` to reading its
+declared pin list through the public design reader without loading the
+floorplan builder, keeps its argument list identical to the one the
+committed report records, and holds the two unreadable-reference cases to
+the `FlowError` the CLI catches.
 """
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 LAYOUT_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = LAYOUT_DIR.parent
@@ -44,6 +55,8 @@ FULLCHIP_NETLIST = PEX_DIR / "sampler_core.fullchip.extracted.spice"
 
 sys.path.insert(0, str(REPO_ROOT))
 
+from layout.pex import build as pex_build  # noqa: E402
+from layout.pex import fullchip  # noqa: E402
 from layout.pex.fullchip import (  # noqa: E402
     FlowError,
     _coupling_total_ff,
@@ -172,6 +185,144 @@ class FullchipCacheKeyTests(unittest.TestCase):
             _fullchip_cache_key(base),
             _fullchip_cache_key(["extract", "y.gds", "--parasitics", "--pins", "a,b"]),
         )
+
+
+#: What a fresh `import layout.pex.fullchip` must NOT pull in (issue #1109).
+#: Reaching into the floorplan builder for its private `_reference_top_pins`
+#: loaded all five: the builder itself, digital LVS, both the area and the
+#: digital power estimators, and the floorplan supply ERC. None has anything
+#: to do with parasitic extraction.
+FLOORPLAN_BUILDER_MODULES = (
+    "layout.floorplan.floorplan",
+    "layout.digital.lvs",
+    "area_estimate",
+    "digital_power_estimate",
+    "layout.floorplan.erc_supply",
+)
+
+_FRESH_IMPORT_PROBE = (
+    "import json, sys\n"
+    "sys.path.insert(0, %r)\n"
+    "import layout.pex.fullchip\n"
+    "args = layout.pex.fullchip._fullchip_extract_args(layout.pex.fullchip.FULLCHIP_WORK_DIR)\n"
+    "print(json.dumps({'args': args,\n"
+    "                  'loaded': sorted(m for m in sys.modules if m in %r)}))\n"
+) % (str(REPO_ROOT), FLOORPLAN_BUILDER_MODULES)
+
+
+def _fresh_import_probe() -> dict:
+    """Import full-chip PEX in a fresh interpreter and build its extractor
+    argument list there.
+
+    `sys.modules` is the only witness to what an import loads, and this
+    process has already loaded the floorplan builder through sibling test
+    modules -- so the probe has to run in a subprocess, or it would report
+    this process's history rather than the import's own footprint."""
+    done = subprocess.run(
+        [sys.executable, "-c", _FRESH_IMPORT_PROBE],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    if done.returncode != 0:
+        raise AssertionError(f"fresh-import probe failed:\n{done.stderr}")
+    return json.loads(done.stdout)
+
+
+class FullchipImportFootprintTests(unittest.TestCase):
+    """`_fullchip_extract_args` reads the declared pin list through
+    `design/floorplan_netlist.reference_top_pins` -- the public reader PEX
+    already reaches through -- not the floorplan builder's private
+    `_reference_top_pins`, and its argument list does not change."""
+
+    def test_a_fresh_import_does_not_load_the_floorplan_builder(self):
+        self.assertEqual(_fresh_import_probe()["loaded"], [])
+
+    @unittest.skipUnless(
+        FULLCHIP_REPORT.is_file(),
+        f"{FULLCHIP_REPORT.relative_to(REPO_ROOT)} does not exist yet -- its "
+        "recorded `extraction.command` is the baseline for this test",
+    )
+    def test_the_argument_list_is_the_one_the_committed_report_records(self):
+        """The committed report's own `extraction.command` was written from
+        the argument list the floorplan-builder path built: every pin, in
+        header order. The design reader must build that same list."""
+        recorded = json.loads(FULLCHIP_REPORT.read_text())["extraction"]["command"]
+        self.assertEqual("klt " + " ".join(_fresh_import_probe()["args"]), recorded)
+
+
+class FullchipExtractArgsErrorTests(unittest.TestCase):
+    """A reference whose top header cannot be read surfaces as the
+    `FlowError` `layout/pex/build.py`'s `main()` catches, naming both the
+    reference and the requested top -- not as the design reader's own
+    `FloorplanNetlistError`, and not as a bare `FileNotFoundError` for a
+    file that is not there at all."""
+
+    @staticmethod
+    def _args_under(reference: Path) -> list[str]:
+        with mock.patch.object(fullchip, "FULLCHIP_LVS_REFERENCE", reference):
+            return fullchip._fullchip_extract_args(fullchip.FULLCHIP_WORK_DIR)
+
+    def assert_names_reference_and_top(self, message: str, reference: Path) -> None:
+        self.assertIn(str(reference.relative_to(REPO_ROOT)), message)
+        self.assertIn("`.SUBCKT trng_floorplan`", message)
+
+    def test_a_missing_reference_file_raises_flowerror(self):
+        missing = REPO_ROOT / "layout" / "floorplan" / "no-such.lvs_reference.spice"
+        with self.assertRaises(FlowError) as caught:
+            self._args_under(missing)
+        self.assert_names_reference_and_top(str(caught.exception), missing)
+
+    def test_a_reference_without_the_top_header_raises_flowerror(self):
+        # Under REPO_ROOT, like the real reference: the reader formats its
+        # message with `path.relative_to(REPO_ROOT)`.
+        with tempfile.TemporaryDirectory(dir=REPO_ROOT) as tmp:
+            headerless = Path(tmp) / "ref.spice"
+            headerless.write_text(".SUBCKT other a b\n.ENDS other\n")
+            with self.assertRaises(FlowError) as caught:
+                self._args_under(headerless)
+            self.assert_names_reference_and_top(str(caught.exception), headerless)
+
+
+class FullchipCliReferenceErrorTests(unittest.TestCase):
+    """`layout/pex/build.py --fullchip-extract` reports an unreadable
+    reference through its `main()`'s `FlowError` handler -- `error: ...` on
+    stderr, exit status 1 -- never a traceback. The tools gate and the
+    intra-region extractions are stubbed: this is the CLI's error path, not
+    a `klt` run."""
+
+    @staticmethod
+    def _run_cli(reference: Path, work: Path) -> tuple[int, str]:
+        with (
+            mock.patch("shutil.which", return_value="/usr/bin/klt"),
+            mock.patch.object(pex_build, "resolve_pdk", return_value=object()),
+            mock.patch.object(fullchip, "FULLCHIP_WORK_DIR", work),
+            mock.patch.object(fullchip, "FULLCHIP_LVS_REFERENCE", reference),
+            mock.patch.object(fullchip, "_extract_intra_region", return_value=({}, {}, {}, {})),
+        ):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc = pex_build.main(["--fullchip-extract"])
+        return rc, err.getvalue()
+
+    def test_a_missing_reference_file_is_a_flow_error_on_the_cli(self):
+        with tempfile.TemporaryDirectory(dir=REPO_ROOT) as tmp:
+            rc, err = self._run_cli(Path(tmp) / "no-such.lvs_reference.spice", Path(tmp) / "work")
+        self.assertEqual(rc, 1)
+        self.assertTrue(err.startswith("error: "), err)
+        self.assertIn("no-such.lvs_reference.spice", err)
+        self.assertIn("`.SUBCKT trng_floorplan`", err)
+
+    def test_a_reference_without_the_top_header_is_a_flow_error_on_the_cli(self):
+        with tempfile.TemporaryDirectory(dir=REPO_ROOT) as tmp:
+            headerless = Path(tmp) / "ref.spice"
+            headerless.write_text(".SUBCKT other a b\n.ENDS other\n")
+            rc, err = self._run_cli(headerless, Path(tmp) / "work")
+        self.assertEqual(rc, 1)
+        self.assertTrue(err.startswith("error: "), err)
+        self.assertIn("ref.spice", err)
+        self.assertIn("`.SUBCKT trng_floorplan`", err)
 
 
 class ReconcileDeltaArithmeticTests(unittest.TestCase):

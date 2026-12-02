@@ -45,8 +45,11 @@ from layout.pex.build import (
     _extract_intra_region,
 )
 from layout._klt import FlowError, _run_klt, klt_version
-from design.floorplan_netlist import INTER_REGION_NETS
-from layout.floorplan.floorplan import _reference_top_pins
+from design.floorplan_netlist import (
+    INTER_REGION_NETS,
+    FloorplanNetlistError,
+    reference_top_pins,
+)
 from layout.floorplan.interregion import route_net_labels
 
 FULLCHIP_GDS = "layout/floorplan/trng_floorplan.gds"
@@ -311,8 +314,18 @@ def _fullchip_extract_args(outdir: Path) -> list[str]:
     """`layout/floorplan/floorplan.py`'s own `run_extract_composed` argument
     list, plus `--parasitics` -- DR-0025 step 1, verbatim. Built in one place
     so the run, the cache key and the provenance line in the committed report
-    can never describe three different invocations."""
-    pins = _reference_top_pins(FULLCHIP_LVS_REFERENCE, FULLCHIP_TOP)
+    can never describe three different invocations.
+
+    The declared pins come from `design/floorplan_netlist.reference_top_pins`
+    -- the public reader this module's own `INTER_REGION_NETS` import already
+    reaches through -- not from the floorplan builder, a layout-construction
+    module this extraction has no other use for (issue #1109). Raises
+    `FlowError`, the one type `layout/pex/build.py`'s `main()` catches, when
+    the reference is missing or carries no `.SUBCKT FULLCHIP_TOP` header."""
+    try:
+        pins = reference_top_pins(FULLCHIP_LVS_REFERENCE, FULLCHIP_TOP)
+    except FloorplanNetlistError as exc:
+        raise FlowError(f"cannot build the full-chip extraction's argument list -- {exc}") from exc
     out_path = outdir / "trng_floorplan.fullchip.extracted.spice"
     return [
         "extract",
