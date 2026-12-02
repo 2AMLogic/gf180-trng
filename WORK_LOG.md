@@ -13,6 +13,7 @@ not independent verification of the claims in issue or PR titles.
 
 ### 2026-12-02
 
+- **PR #1115**: Bump Repo Skills 0.26.1 -> 0.27.3
 - **PR #1110**: refactor(pex): read the full-chip extractor pins through the design netlist reader
 - **Issue #1109** (closed): Remove the floorplan builder import from full-chip PEX
 - **PR #1106**: refactor: split record verification into harness/report_verify.py
