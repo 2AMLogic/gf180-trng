@@ -2353,27 +2353,15 @@ def compare_artefacts(report: dict) -> list[str]:
     return drift
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--write", action="store_true",
-                        help="refresh the committed artefacts under layout/floorplan/")
-    parser.add_argument("--require-tools", action="store_true",
-                        help="fail instead of skipping when klt or the PDK is absent")
-    parser.add_argument("--list", action="store_true",
-                        help="print the region table and exit")
-    args = parser.parse_args(argv)
-
-    if args.list:
-        print_table()
-        return EXIT_OK
-
+def _preflight_checks(*, write: bool) -> bool:
+    """Tool-free preflight checks; print diagnostics and return False on failure."""
     # Issue #221's own self-check: the declared inter-region net list
     # (`design/floorplan_netlist.py`) against the four regions' own
     # committed reference netlists, and the committed composed LVS
     # reference against what that declaration currently generates. Neither
     # needs `klt` or a PDK, so both run before the tool-availability gate
-    # below and independently of it -- a broken declaration must fail this
-    # script even on a runner with no PDK installed, not silently SKIP.
+    # in `main` and independently of it -- a broken declaration must fail
+    # this script even on a runner with no PDK installed, not silently SKIP.
     netlist_problems = floorplan_netlist.validate_inter_region_nets()
     if netlist_problems:
         print(
@@ -2382,8 +2370,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         for problem in netlist_problems:
             print(f"  - {problem}")
-        return EXIT_FAIL
-    if args.write:
+        return False
+    if write:
         written_ref = floorplan_netlist.write_lvs_reference()
         print(f"wrote  {written_ref.relative_to(REPO_ROOT)}")
     else:
@@ -2395,49 +2383,27 @@ def main(argv: list[str] | None = None) -> int:
                 "design/floorplan_netlist.py's own declaration -- re-run "
                 "with --write to refresh it"
             )
-            return EXIT_FAIL
+            return False
     print()
 
     # Issue #447: the committed whole-block `klt erc` report must pin the
     # committed stream and spec by hash. Hash/JSON reads only -- no `klt`
     # needed -- so it runs before the tool gate, like the check above. Under
-    # `--write` the report is regenerated below instead.
-    if not args.write:
+    # `--write` the report is regenerated later instead.
+    if not write:
         erc_stale = erc_supply.freshness_problems()
         if erc_stale:
             print("FAIL: layout/floorplan/reports/erc-supply.json is not current evidence:")
             for problem in erc_stale:
                 print(f"  - {problem}")
-            return EXIT_FAIL
+            return False
         print("ok   reports/erc-supply.json pins the committed stream and spec")
         print()
+    return True
 
-    version = klt_version()
-    pdk = resolve_pdk()
-    skip = report_missing(
-        missing_tools(klt_version=version, pdk=pdk),
-        require_tools=args.require_tools,
-        what="floorplan build",
-        hint="Install them to rebuild the floorplan",
-    )
-    if skip is not None:
-        return skip
 
-    print(f"klt:  {version}")
-    print(f"pdk:  {pdk.variant} @ {pdk.version} ({pdk.source})")
-    print(f"deck: {DECK}")
-    print()
-
-    WORK_DIR.mkdir(parents=True, exist_ok=True)
-
-    try:
-        report = build(pdk)
-    except FlowError as exc:
-        print(f"FAIL: {exc}")
-        return EXIT_FAIL
-
-    print_report(report)
-
+def build_failures(report: dict) -> list[str]:
+    """Pure pass/fail evaluation of a build report; one message per failure."""
     failures: list[str] = []
     new_drc = report["drc_new_violations_from_composition"]
     if new_drc["count"]:
@@ -2482,19 +2448,28 @@ def main(argv: list[str] | None = None) -> int:
     # `check_interregion` collects them so each one fails with its own
     # message rather than as one opaque "connectivity check failed".
     failures.extend(report["interregion"]["check"]["problems"])
+    return failures
 
-    if args.write:
+
+def _reconcile_artefacts(report: dict, *, write: bool) -> list[str] | None:
+    """Write (``write``) or compare the committed artefacts.
+
+    Returns the failure messages, or None when the run must abort (the
+    ``FAIL: ...`` line has already been printed).
+    """
+    failures: list[str] = []
+    if write:
         written = write_artefacts(report)
         print(f"== artefacts ==\n  wrote {len(written)} files under layout/floorplan/")
         # Issue #447: whole-block supply ERC over the stream just written.
         # The report is written even when it carries findings (failed
-        # evidence is retained); the run then fails below.
+        # evidence is retained); the run then fails in the caller.
         print("== supply ERC (klt erc, one run; takes minutes) ==")
         try:
             erc_report = erc_supply.run_erc(_shared_run_klt)
         except (FlowError, RuntimeError) as exc:
             print(f"FAIL: {exc}")
-            return EXIT_FAIL
+            return None
         erc_supply.REPORT.write_text(json.dumps(erc_report, indent=2) + "\n")
         print(f"  wrote {erc_supply.REPORT.relative_to(REPO_ROOT)}")
         failures.extend(erc_supply.report_problems(erc_report))
@@ -2508,6 +2483,57 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print("  ok   committed artefacts match this run")
     print()
+    return failures
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--write", action="store_true",
+                        help="refresh the committed artefacts under layout/floorplan/")
+    parser.add_argument("--require-tools", action="store_true",
+                        help="fail instead of skipping when klt or the PDK is absent")
+    parser.add_argument("--list", action="store_true",
+                        help="print the region table and exit")
+    args = parser.parse_args(argv)
+
+    if args.list:
+        print_table()
+        return EXIT_OK
+
+    if not _preflight_checks(write=args.write):
+        return EXIT_FAIL
+
+    version = klt_version()
+    pdk = resolve_pdk()
+    skip = report_missing(
+        missing_tools(klt_version=version, pdk=pdk),
+        require_tools=args.require_tools,
+        what="floorplan build",
+        hint="Install them to rebuild the floorplan",
+    )
+    if skip is not None:
+        return skip
+
+    print(f"klt:  {version}")
+    print(f"pdk:  {pdk.variant} @ {pdk.version} ({pdk.source})")
+    print(f"deck: {DECK}")
+    print()
+
+    WORK_DIR.mkdir(parents=True, exist_ok=True)
+
+    try:
+        report = build(pdk)
+    except FlowError as exc:
+        print(f"FAIL: {exc}")
+        return EXIT_FAIL
+
+    print_report(report)
+
+    failures = build_failures(report)
+    reconciled = _reconcile_artefacts(report, write=args.write)
+    if reconciled is None:
+        return EXIT_FAIL
+    failures.extend(reconciled)
 
     if failures:
         print(f"FAIL: {len(failures)} check(s) not met")
