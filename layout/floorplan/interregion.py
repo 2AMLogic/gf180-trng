@@ -42,8 +42,8 @@ that was, if anything, *more* correct.
 
 gf180-trng#224 resolved this on the reference side instead of leaving it
 undrawn permanently: `layout/digital/lvs.py` now promotes `vddd`/`vss` to
-real `.SUBCKT trng_top` pins on both sides of `digital`'s own standalone LVS
-(see that script's own module docstring), `design/floorplan_netlist.py`
+real `.SUBCKT trng_top` pins in the SPICE reference compared against the
+floorplan (see `layout/digital/README.md#power-pins-in-the-spice-reference`), `design/floorplan_netlist.py`
 declares both as ordinary `endpoints` of `digital` (the `implicit_regions`
 escape hatch is gone -- there is no longer a pin it needs to route around),
 and this module draws the tie: a Metal5 route from each net's own trunk,
@@ -695,15 +695,11 @@ def digital_pdn_strap_bands(pin_name: str) -> list[tuple[float, float, float, fl
     always the *lowest* band, the one this module's own PDN tie docks
     against (shortest reach from the isolation channel below).
 
-    These are the real, placed PDN straps -- `layout/digital/README.md`'s
-    own "Power" section and this repository's own `layout/digital/lvs.py`
-    module docstring both record that `trng_top.def`'s `PINS` section has
-    carried `vddd`/`vss` as Metal5 straps since #171 -- not the single
-    reference point `digital_pin_positions()` returns for every other pin
-    (that generic reader only ever captures a PINS entry's own `+ FIXED`/
-    `+ PLACED` coordinate, which for `vddd`/`vss` is a placement *origin*
-    the `PORT LAYER` rectangles below are drawn relative to, not itself a
-    point on drawn metal -- see gf180-trng#224).
+    The `PINS` section of `trng_top.def` places `vddd` and `vss` on Metal5
+    straps (see `layout/digital/README.md#power`). `digital_pin_positions()`
+    returns each pin's `+ FIXED` or `+ PLACED` coordinate. For the supply
+    pins that coordinate is the origin of the `PORT LAYER` rectangles.
+    The rectangles give the extent of the drawn metal (gf180-trng#224).
     """
     text = DIGITAL_DEF.read_text(errors="replace")
     match = _DEF_UNITS_RE.search(text)

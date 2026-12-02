@@ -93,9 +93,8 @@ field.
 gf180-trng#224 closed that gap on the reference side: `layout/digital/
 lvs.py` now promotes both net names (read from the committed `place_and_
 route.json`'s own `power` block, `vddd`/`vss` as of this writing) to real
-`.SUBCKT trng_top` pins on both sides of `digital`'s own standalone LVS (see
-that script's own module docstring's "`vddd`/`vss` are real top-level pins
-too" section). `reference_top_pins()` below now reads a 111-pin header for
+`.SUBCKT trng_top` pins in the SPICE reference compared against the floorplan
+(see `layout/digital/README.md#power-pins-in-the-spice-reference`). `reference_top_pins()` below now reads a 111-pin header for
 `digital`, not 109 -- re-derived at run time, the same way this module has
 always treated `digital`'s own pin count (#219's own "~12-pin" note is a
 caution about trusting a stale figure instead of re-deriving it, and this
