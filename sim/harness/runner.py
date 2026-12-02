@@ -411,47 +411,17 @@ def validate_timeout_s(timeout_s: object) -> int:
     return timeout_s
 
 
-def run_one(
+def _stage_run(
     tb: Testbench,
     pdk: Pdk,
     point: PvtPoint,
     workdir: Path,
-    seed: int | None = None,
-    run_index: int = 0,
-    timeout_s: int = DEFAULT_TIMEOUT_S,
-    startup_snapshot: startup.Snapshot | None = None,
-) -> RunResult:
-    """Simulate one (PVT point, seed) pair. Never raises for sim failure.
-
-    ``workdir`` holds both the generated deck and the raw ngspice log --
-    it is the eventual ``sim/records/raw/<record-stem>/`` directory (or a
-    scratch directory for a ``--no-write`` run).
-
-    The ngspice invocation is bounded by ``timeout_s`` two ways at once
-    (see issue #83, filed after a hung ngspice ran ~4.5h undetected because
-    the harness process that launched it had itself been killed):
-
-    - An OS-level watchdog (``timeout(1)``/``gtimeout``, see
-      :func:`timeout_bin`) wraps the ngspice invocation directly. It runs
-      as ngspice's parent, independent of this Python process staying
-      alive, so it still fires even if this harness is itself killed
-      mid-run.
-    - ``Popen.communicate(timeout=...)`` is a secondary, in-process guard
-      for the common case (harness alive for the whole run), padded past
-      the watchdog's own bound so the watchdog gets first chance to act.
-
-    Both the ngspice invocation and (when present) the watchdog wrapping it
-    run in a fresh process session (``start_new_session=True``), so a kill
-    -- whether the watchdog's own default group-kill or this function's
-    :func:`_kill_process_group` fallback -- reaches every descendant, not
-    just the direct child.
-
-    Raises ``ValueError`` (before creating ``workdir`` or spawning anything)
-    if ``timeout_s`` is not a strictly positive integer; see
-    :func:`validate_timeout_s`.
-    """
-    validate_timeout_s(timeout_s)
-    validate_artifact_namespace(tb, [(point.corner_id, seed, run_index)])
+    *,
+    seed: int | None,
+    run_index: int,
+    startup_snapshot: startup.Snapshot | None,
+) -> tuple[Path, Path]:
+    """Materialize input snapshots, startup script, and composed deck in ``workdir``."""
     workdir.mkdir(parents=True, exist_ok=True)
     deck_name, log_name = run_artifact_names(point.corner_id, seed, run_index)
     deck_path = workdir / deck_name
@@ -467,7 +437,22 @@ def run_one(
         startup_snapshot = startup.capture()
     startup.write_snapshot(startup_snapshot, workdir)
     deck_path.write_text(compose_deck(tb, pdk, point, seed=seed, snapshot_dir=workdir))
+    return deck_path, log_path
 
+
+def _execute_ngspice(
+    deck_path: Path,
+    log_path: Path,
+    workdir: Path,
+    point: PvtPoint,
+    seed: int | None,
+    timeout_s: int,
+) -> tuple[str, int, float, int] | RunResult:
+    """Run ngspice under the dual OS-watchdog / in-process timeout guard.
+
+    Writes ``log_path`` and returns ``(output, returncode, elapsed, pid)`` on
+    normal exit, or returns a timeout :class:`RunResult` if either guard fires.
+    """
     watchdog = timeout_bin()
     cmd = ngspice_command(deck_path, watchdog, timeout_s)
     if watchdog is not None:
@@ -532,7 +517,21 @@ def run_one(
         )
 
     log_path.write_text(output)
+    return output, returncode, elapsed, proc.pid
 
+
+def _classify_run(
+    tb: Testbench,
+    point: PvtPoint,
+    seed: int | None,
+    deck_path: Path,
+    log_path: Path,
+    output: str,
+    returncode: int,
+    elapsed: float,
+    pid: int,
+) -> RunResult:
+    """Classify a completed ngspice log into a :class:`RunResult`."""
     measurements, invalid = _scan_measurements(output)
     # A requested value that is present but non-finite is invalid, not
     # absent: it fails the run under its own reason (issue #527).
@@ -577,7 +576,7 @@ def run_one(
             deck_name=deck_path.name,
             log_name=log_path.name,
             message="; ".join(parts),
-            pid=proc.pid,
+            pid=pid,
         )
 
     return RunResult(
@@ -588,7 +587,61 @@ def run_one(
         seconds=elapsed,
         deck_name=deck_path.name,
         log_name=log_path.name,
-        pid=proc.pid,
+        pid=pid,
+    )
+
+
+def run_one(
+    tb: Testbench,
+    pdk: Pdk,
+    point: PvtPoint,
+    workdir: Path,
+    seed: int | None = None,
+    run_index: int = 0,
+    timeout_s: int = DEFAULT_TIMEOUT_S,
+    startup_snapshot: startup.Snapshot | None = None,
+) -> RunResult:
+    """Simulate one (PVT point, seed) pair. Never raises for sim failure.
+
+    ``workdir`` holds both the generated deck and the raw ngspice log --
+    it is the eventual ``sim/records/raw/<record-stem>/`` directory (or a
+    scratch directory for a ``--no-write`` run).
+
+    The ngspice invocation is bounded by ``timeout_s`` two ways at once
+    (see issue #83, filed after a hung ngspice ran ~4.5h undetected because
+    the harness process that launched it had itself been killed):
+
+    - An OS-level watchdog (``timeout(1)``/``gtimeout``, see
+      :func:`timeout_bin`) wraps the ngspice invocation directly. It runs
+      as ngspice's parent, independent of this Python process staying
+      alive, so it still fires even if this harness is itself killed
+      mid-run.
+    - ``Popen.communicate(timeout=...)`` is a secondary, in-process guard
+      for the common case (harness alive for the whole run), padded past
+      the watchdog's own bound so the watchdog gets first chance to act.
+
+    Both the ngspice invocation and (when present) the watchdog wrapping it
+    run in a fresh process session (``start_new_session=True``), so a kill
+    -- whether the watchdog's own default group-kill or this function's
+    :func:`_kill_process_group` fallback -- reaches every descendant, not
+    just the direct child.
+
+    Raises ``ValueError`` (before creating ``workdir`` or spawning anything)
+    if ``timeout_s`` is not a strictly positive integer; see
+    :func:`validate_timeout_s`.
+    """
+    validate_timeout_s(timeout_s)
+    validate_artifact_namespace(tb, [(point.corner_id, seed, run_index)])
+    deck_path, log_path = _stage_run(
+        tb, pdk, point, workdir,
+        seed=seed, run_index=run_index, startup_snapshot=startup_snapshot,
+    )
+    executed = _execute_ngspice(deck_path, log_path, workdir, point, seed, timeout_s)
+    if isinstance(executed, RunResult):
+        return executed
+    output, returncode, elapsed, pid = executed
+    return _classify_run(
+        tb, point, seed, deck_path, log_path, output, returncode, elapsed, pid,
     )
 
 
