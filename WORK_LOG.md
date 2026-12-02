@@ -13,6 +13,8 @@ not independent verification of the claims in issue or PR titles.
 
 ### 2026-12-02
 
+- **PR #1110**: refactor(pex): read the full-chip extractor pins through the design netlist reader
+- **Issue #1109** (closed): Remove the floorplan builder import from full-chip PEX
 - **PR #1106**: refactor: split record verification into harness/report_verify.py
 - **Issue #1105** (closed): Split record verification out of sim/harness/report.py into a sibling module
 
