@@ -13,6 +13,8 @@ not independent verification of the claims in issue or PR titles.
 
 ### 2026-12-02
 
+- **Issue #1131** (closed): Split sim/tools/digital_corner_characterization.py's 163-line report() into section helpers
+- **PR #1133**: refactor: decompose digital corner characterization report formatting
 - **Issue #1124** (closed): Split sim/tools/power_rollup.py's 272-line main() into focused helpers
 - **PR #1126**: refactor: separate power rollup calculations from report formatting
 - **Issue #1121** (closed): Split sim/harness/cli.py's 322-line run() into focused phase helpers
