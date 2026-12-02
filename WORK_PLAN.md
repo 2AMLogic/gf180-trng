@@ -4,7 +4,7 @@ Snapshot of the GitHub label state. Operator priority does not override a
 dependency block or an operator-only decision.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-02T10:52:22Z (snapshot; compare against live labels)_
+_Generated: 2026-12-02T14:09:49Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -46,7 +46,7 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#1026**: T1 item 6 (digital): commit the hash-bound not_applicable statement against the pinned 0.8.0 grader, or record the mixed-signal refusal upstream
-- **#1112**: Condense the digital LVS guide and correct its comparison inputs
+- **#1124**: Split sim/tools/power_rollup.py's 272-line main() into focused helpers
 
 ## PRs Awaiting Review
 

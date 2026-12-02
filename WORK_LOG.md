@@ -13,6 +13,12 @@ not independent verification of the claims in issue or PR titles.
 
 ### 2026-12-02
 
+- **Issue #1121** (closed): Split sim/harness/cli.py's 322-line run() into focused phase helpers
+- **PR #1122**: refactor: split run() in sim/harness/cli.py into phase helpers
+- **Issue #1119** (closed): Share the DEF reader for physical-only instances between placement and LVS
+- **PR #1120**: refactor(layout): share the physical-only DEF reader between placement and LVS
+- **Issue #1112** (closed): Condense the digital LVS guide and correct its comparison inputs
+- **PR #1118**: docs: clarify the digital LVS and floorplan netlist inputs
 - **PR #1115**: Bump Repo Skills 0.26.1 -> 0.27.3
 - **PR #1110**: refactor(pex): read the full-chip extractor pins through the design netlist reader
 - **Issue #1109** (closed): Remove the floorplan builder import from full-chip PEX
