@@ -20,11 +20,13 @@ No ngspice, no PDK, no ``klt``, no network. They cover:
 from __future__ import annotations
 
 import fnmatch
+import io
 import re
 import subprocess
 import sys
 import json
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -229,9 +231,12 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(pr.inventory_check(insts)["uncovered"], ["xsr3"])
 
     def test_check_fails_on_an_uncovered_instance(self):
-        # --check wires inventory_problems into its exit status
-        src = (SIM_DIR / "tools" / "power_rollup.py").read_text()
-        self.assertIn("problems += inventory_problems(inv)", src)
+        instances = dict(pr.shipped_instances(), xsr3="sampler_dff")
+        stderr = io.StringIO()
+        with mock.patch.object(pr, "shipped_instances", return_value=instances), \
+                redirect_stdout(io.StringIO()), redirect_stderr(stderr):
+            self.assertEqual(pr.main(["--check", "--no-digital"]), 1)
+        self.assertIn("instantiated but in no required ledger term: xsr3", stderr.getvalue())
 
 
 class IdleScopeAndTapsTests(unittest.TestCase):
