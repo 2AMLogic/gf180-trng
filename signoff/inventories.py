@@ -461,6 +461,7 @@ def _build_item2_digital(root: Path) -> dict:
                 "layout/digital/trng_top.sdf",
                 "layout/digital/trng_top.lvs_reference.spice",
                 "layout/digital/build.py",
+                "layout/digital/_physical_only.py",
             ),
         ),
     }

@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -44,6 +43,10 @@ from layout._klt import (  # noqa: E402
     klt_version,
 )
 from spice_text import SUBCKT_HEADER_RE, join_spice_continuations  # noqa: E402
+from layout.digital._physical_only import (  # noqa: E402
+    component_rows,
+    physical_only_masters,
+)
 
 PNR_NETLIST_PATH = DIGITAL_DIR / "trng_top.pnr.v"
 GDS_PATH = DIGITAL_DIR / "trng_top.gds"
@@ -66,11 +69,6 @@ REFERENCE_LIBRARY = "gf180mcu_fd_sc_mcu9t5v0"
 #: Every abstract cell has these supply pins in its GDS labels. The SPICE
 #: bridge connects them to the net names from the P&R report (see `_power_nets`).
 POWER_PINS = ("VDD", "VSS")
-
-#: Matches a `COMPONENTS` entry's `- <instance> <master>` opening line --
-#: `_def_physical_only_instances` reads the tapcell/endcap/filler instances
-#: back out of the committed DEF through this.
-_COMPONENT_ENTRY_RE = re.compile(r"^\s*-\s+(\S+)\s+(\S+)", re.M)
 
 
 class LvsFlowError(RuntimeError):
@@ -121,18 +119,6 @@ def _power_pin_names(power: dict) -> list[str]:
     return names
 
 
-def _physical_only_masters(power: dict) -> tuple[str, ...]:
-    """The tapcell/endcap/filler masters this layout was built with.
-
-    Named by `klt place-and-route`'s own response rather than pattern-matched
-    out of the DEF: which masters are physical-only is the tool's fact about
-    the cell library, not something a name is allowed to imply here.
-    """
-    named = [power.get("tapcell_master"), power.get("endcap_master")]
-    named += list(power.get("filler_masters") or ())
-    return tuple(name for name in named if name)
-
-
 def _def_physical_only_instances(
     def_path: Path, masters: tuple[str, ...]
 ) -> list[tuple[str, str]]:
@@ -143,23 +129,23 @@ def _def_physical_only_instances(
     of `trng_top.pnr.v` (they carry no logical function) while leaving them
     in the DEF and therefore in the merged GDS -- so the DEF is the only
     place a reference generated from the netlist can learn about them.
+
+    The rows come from the shared physical-only reader
+    (`layout/digital/_physical_only.py`); the strictness is this caller's.
+    An empty master list means no read, and a DEF without a complete
+    `COMPONENTS` section, or one that instantiates none of the named masters,
+    cannot yield a reference that describes the layout.
     """
     if not masters:
         return []
-    text = def_path.read_text(errors="replace")
-    start = text.find("\nCOMPONENTS ")
-    end = text.find("\nEND COMPONENTS", start) if start != -1 else -1
-    if start == -1 or end == -1:
+    rows = component_rows(def_path.read_text(errors="replace"))
+    if rows is None:
         raise LvsFlowError(
             f"{def_path.relative_to(REPO_ROOT)} has no readable COMPONENTS "
             "section -- cannot recover this layout's physical-only instances"
         )
     wanted = set(masters)
-    found = [
-        (master, instance)
-        for instance, master in _COMPONENT_ENTRY_RE.findall(text[start:end])
-        if master in wanted
-    ]
+    found = [(master, instance) for instance, master in rows if master in wanted]
     if not found:
         raise LvsFlowError(
             f"{def_path.relative_to(REPO_ROOT)} instantiates none of the "
@@ -672,7 +658,7 @@ def build() -> int:
     try:
         power = _pnr_power()
         physical_only = _def_physical_only_instances(
-            DEF_PATH, _physical_only_masters(power)
+            DEF_PATH, physical_only_masters(power)
         )
         module = _yosys_netlist(PNR_NETLIST_PATH, yosys_json_path)["modules"][
             HDL_TOPLEVEL
