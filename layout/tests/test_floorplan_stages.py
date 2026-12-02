@@ -435,5 +435,64 @@ class BuildRollupTest(unittest.TestCase):
         self.assertEqual({k: v for k, v in rollup.items() if k != "excluded"}, expected)
 
 
+class BuildFailuresTest(unittest.TestCase):
+    """`build_failures` is a pure verdict over a build report (no klt)."""
+
+    @staticmethod
+    def _clean() -> dict:
+        return {
+            "drc_new_violations_from_composition": {"count": 0, "rule_counts": {}},
+            "ring_fit": {
+                "r1": {
+                    "ring_gds": "ring.gds",
+                    "new_violations_from_fit": 0,
+                    "new_violation_rule_counts_from_fit": {},
+                    "lvs": {"status": "match", "mismatch_count": 0},
+                    "lvs_unexpected_categories": [],
+                }
+            },
+            "interregion": {"check": {"problems": []}},
+        }
+
+    def test_clean_report_passes(self) -> None:
+        self.assertEqual(floorplan.build_failures(self._clean()), [])
+
+    def test_composition_drc(self) -> None:
+        r = self._clean()
+        r["drc_new_violations_from_composition"] = {"count": 2, "rule_counts": {"M1.1": 2}}
+        out = floorplan.build_failures(r)
+        self.assertEqual(len(out), 1)
+        self.assertIn("introduces 2 violation(s)", out[0])
+
+    def test_ring_fit_drc(self) -> None:
+        r = self._clean()
+        r["ring_fit"]["r1"]["new_violations_from_fit"] = 3
+        r["ring_fit"]["r1"]["new_violation_rule_counts_from_fit"] = {"M2.1": 3}
+        out = floorplan.build_failures(r)
+        self.assertEqual(len(out), 1)
+        self.assertIn("region 'r1'", out[0])
+        self.assertIn("3 new DRC violation(s)", out[0])
+
+    def test_ring_fit_lvs_status_and_categories(self) -> None:
+        r = self._clean()
+        r["ring_fit"]["r1"]["lvs"] = {"status": "mismatch", "mismatch_count": 4}
+        out = floorplan.build_failures(r)
+        self.assertEqual(len(out), 1)
+        self.assertIn("placed-ring LVS is mismatch", out[0])
+        r = self._clean()
+        r["ring_fit"]["r1"]["lvs_unexpected_categories"] = ["net"]
+        self.assertEqual(len(floorplan.build_failures(r)), 1)
+
+    def test_interregion_problems_appended(self) -> None:
+        r = self._clean()
+        r["interregion"]["check"]["problems"] = ["a", "b"]
+        self.assertEqual(floorplan.build_failures(r), ["a", "b"])
+
+    def test_missing_ring_fit_is_tolerated(self) -> None:
+        r = self._clean()
+        del r["ring_fit"]
+        self.assertEqual(floorplan.build_failures(r), [])
+
+
 if __name__ == "__main__":
     unittest.main()
