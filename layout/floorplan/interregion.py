@@ -695,15 +695,11 @@ def digital_pdn_strap_bands(pin_name: str) -> list[tuple[float, float, float, fl
     always the *lowest* band, the one this module's own PDN tie docks
     against (shortest reach from the isolation channel below).
 
-    These are the real, placed PDN straps -- `layout/digital/README.md`'s
-    own "Power" section and this repository's own `layout/digital/lvs.py`
-    module docstring both record that `trng_top.def`'s `PINS` section has
-    carried `vddd`/`vss` as Metal5 straps since #171 -- not the single
-    reference point `digital_pin_positions()` returns for every other pin
-    (that generic reader only ever captures a PINS entry's own `+ FIXED`/
-    `+ PLACED` coordinate, which for `vddd`/`vss` is a placement *origin*
-    the `PORT LAYER` rectangles below are drawn relative to, not itself a
-    point on drawn metal -- see gf180-trng#224).
+    The `PINS` section of `trng_top.def` places `vddd` and `vss` on Metal5
+    straps (see `layout/digital/README.md#power`). `digital_pin_positions()`
+    returns each pin's `+ FIXED` or `+ PLACED` coordinate. For the supply
+    pins that coordinate is the origin of the `PORT LAYER` rectangles.
+    The rectangles give the extent of the drawn metal (gf180-trng#224).
     """
     text = DIGITAL_DEF.read_text(errors="replace")
     match = _DEF_UNITS_RE.search(text)

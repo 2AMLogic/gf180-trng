@@ -2085,8 +2085,8 @@ mitigation possible and are recorded here only until fixed upstream):
    lvs`'s own ambiguous-net-pairing heuristic turned out to be sensitive to
    the mere *presence* of `digital`'s guard ring in the same top-level
    compare: a single-instance, genuinely-dangling-by-construction cell
-   (`clkload13`, already disclosed in `layout/digital/lvs.py`'s own module
-   docstring) that LVS-matches cleanly on its own flips to a hard,
+   ([`clkload13`](../digital/README.md#clock-load-pin-history))
+   that LVS-matches cleanly on its own flips to a hard,
    unrecoverable `net.split` once the guard ring's one extra, unrelated net
    joins the same comparison — confirmed the underlying digital geometry
    itself is untouched by re-extracting the same content sub-cell back out

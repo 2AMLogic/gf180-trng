@@ -1033,9 +1033,9 @@ def run_extract_abstract(gds_path: str, top: str, abstract_cells: str, pins: lis
     netlist as a guard ring's own small, unrelated body-tie net was found
     (issue #210) to destabilise `klt lvs`'s own ambiguous-net-pairing
     heuristic -- a single-instance, genuinely-dangling-by-construction cell
-    (`clkload13`, a CTS clock-load dummy already disclosed in `layout/
-    digital/lvs.py`'s own module docstring) that resolves cleanly on its own
-    flips to a hard, unrecoverable `net.split` once the guard ring's one
+    (`clkload13`, a CTS clock-load dummy documented in
+    `layout/digital/README.md#clock-load-pin-history`) that resolves cleanly
+    on its own flips to a hard, unrecoverable `net.split` once the guard ring's one
     extra candidate net is added to the same comparison -- with the
     underlying digital geometry itself unchanged either way (confirmed by
     extracting this same sub-cell back out of the composed GDS and getting

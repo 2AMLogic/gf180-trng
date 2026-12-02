@@ -214,10 +214,9 @@ Committed artefacts:
 | [`reports/place_and_route.json`](reports/place_and_route.json) | the full response, the request that produced it, provenance, and this script's own checks (`checks.gds_geometry.status: "ok"`) |
 | [`reports/drc.json`](reports/drc.json) | `klt drc` over `trng_top.gds` — the **full envelope**, `schema_version`/`violations`/`coverage`/`provenance` included ([#273][gf273]) |
 
-`layout/digital/lvs.py` (below) writes three more committed artefacts — the
-mechanically-generated LVS reference SPICE, the extracted layout-side SPICE,
-and [`reports/lvs.json`](reports/lvs.json) — see
-[GDS, DRC and LVS](#gds-drc-and-lvs).
+[`lvs.py`](lvs.py) also writes the extracted layout netlist, the standalone
+LVS request and report, and the SPICE reference for floorplan composition.
+See [LVS](#lvs).
 
 ## Timing
 
@@ -598,7 +597,7 @@ place-and-route with no pad/IO ring and no placement inside
 
 ```sh
 python3 layout/digital/build.py       # (the same command as above) also writes trng_top.gds + reports/drc.json now that the geometry check passes
-python3 layout/digital/lvs.py         # generate the LVS reference, extract the layout side, run klt lvs, write reports/lvs.json
+python3 layout/digital/lvs.py         # check the extracted layout against placed Verilog and write the floorplan SPICE
 ```
 
 Both were blocked from the start of this bring-up by the DEF→GDS merge
@@ -794,26 +793,24 @@ refresh it would require. #449 stays open.
 
 ### LVS
 
-[`layout/digital/lvs.py`](lvs.py) bridges `trng_top.pnr.v` (the as-built,
-post-CTS netlist — not `design/trng_top/trng_top.synth.v`'s pre-place
-mapping) into the black-box SPICE shape `klt extract --abstract-cells`
-already resolves for the layout side, then runs `klt lvs` between the two —
-see the script's own module docstring for the full pipeline and the
-reasoning for a cell-instance-granularity comparison rather than a
-transistor-level one. Result ([`reports/lvs.json`](reports/lvs.json) — the
-**full `klt lvs` envelope** since [#273][gf273], `schema_version`/
-`mismatches`/`power_connectivity`/`body_verification`/`provenance` included,
-where it used to be a five-field digest; this script's own record of how the
-reference netlist was generated keeps its place in the report under
-`reference_generation`, beside rather than shadowing the envelope's own
-`reference` field). Since [#662][gf662] the compare reads `trng_top.pnr.v`
-directly as `reference.form: "gate-level-verilog"` (library
-`gf180mcu_fd_sc_mcu9t5v0`), so `power_connectivity` is a computed `"match"`
-instead of `"unchecked"`; the SPICE bridge file is still written because
-`design/floorplan_netlist.py` composes from it, but `klt lvs` no longer
-compares against it:
+The [standalone LVS request](trng_top.lvs-request.json) compares
+[`trng_top.extracted.spice`](trng_top.extracted.spice), extracted from the
+routed GDS, against [`trng_top.pnr.v`](trng_top.pnr.v), the as-built Verilog
+after clock-tree synthesis and resizing. Since [#662][gf662], `klt lvs` reads
+the reference directly as `gate-level-verilog` and uses the
+`gf180mcu_fd_sc_mcu9t5v0` library to check power connectivity.
+The [committed report](reports/lvs.json) contains the full comparison and
+records a `match` for power connectivity.
 
-| | | #170 |
+[`lvs.py`](lvs.py) also transcribes the placed Verilog into
+[`trng_top.lvs_reference.spice`](trng_top.lvs_reference.spice).
+[Floorplan composition](../../design/floorplan_netlist.py) reads this SPICE
+file as the reference for its digital region. The report's `reference_generation`
+field includes the counts from this transcription.
+
+The table records earlier runs that used the SPICE reference for standalone LVS.
+
+| | After #187 and #224 | #170 |
 |---|---|---|
 | Verdict | `match` | `mismatch` |
 | Mismatch count | 6 (`error_count: 0`) | 7694 |
@@ -822,7 +819,9 @@ compares against it:
 | `topology` | 6, all severity `warning` | 3497 |
 | Nets (layout / reference) | 2547 / 2547, 2996 matched | 4165 / 7519 |
 | Pins (layout / reference) | 111 / 111 | 109 / 109 |
-| Devices (layout / reference) | 0 / 0 — comparison is cell-instance-granularity (`--abstract-cells`), not transistor-level; see the script's docstring | 0 / 0 |
+| Devices (layout / reference) | 0 / 0 — [cell abstraction](lvs.py) checks wiring between standard-cell pins | 0 / 0 |
+
+#### Power pins in the SPICE reference
 
 **Pin count is 111, not 109, since [#224][gf224].** `vddd`/`vss` are now
 promoted to real top-level `.SUBCKT trng_top` pins on both sides of this
@@ -852,6 +851,8 @@ physical-only tapcell/endcap/filler instances out of the committed DEF's
 `trng_top.pnr.v` while they remain real drawn geometry in the GDS. Both
 sides now carry the same 8594 instances with identical per-master counts
 (verified directly), and the `net.split`/`net.merged` cascade is gone.
+
+#### Clock-load pin history
 
 **What the original 8 residuals were, and what #186 fixed.** Six of the
 original seven `topology` entries were severity `warning`, not `error`:
@@ -908,9 +909,8 @@ rule out a real transistor-level gap either. Filed generically upstream as
 [klayout-tools#1181][klt1181] and tracked here as [#187][gf187] — see
 "Resolved" immediately below for how that upstream chain played out.
 
-`clkload13` is new to *this* clock tree; #170's run had no `inv_8` instance
-at all, which is the module docstring's own point about placement and CTS
-not being byte-reproducible run to run.
+The #170 clock tree had no `inv_8` instance. Placement and CTS can vary
+between runs (see [The one command](#the-one-command)).
 
 **Resolved (2026-09-05): klayout-tools v0.4.0 fixes the `clkload13`
 defect.** [#187][gf187]'s upstream chain
