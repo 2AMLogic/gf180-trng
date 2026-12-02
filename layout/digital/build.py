@@ -142,6 +142,10 @@ from layout._klt import (  # noqa: E402
     normalise_gds,
     resolve_pdk,
 )
+from layout.digital._physical_only import (  # noqa: E402
+    component_rows,
+    physical_only_masters,
+)
 
 #: The already-committed, already-synthesized digital-section netlist
 #: (design/synth.py, #143) -- read-only input to this script.
@@ -421,12 +425,11 @@ _COMPONENTS_RE = re.compile(r"^COMPONENTS\s+(\d+)\s*;", re.M)
 #: built no power delivery at all (klayout-tools#1091) -- see
 #: `layout/digital/README.md`.
 _SPECIALNETS_RE = re.compile(r"^SPECIALNETS\s+\d+\s*;", re.M)
-#: Each `SPECIALNETS` entry opens with a `- <net-name>` line, and each
-#: `COMPONENTS` entry with a `- <instance> <master>` line. `_specialnet_names`
-#: and `_def_component_counts_by_master` below read the DEF's own sections
-#: through these rather than trusting the request that produced it.
+#: Each `SPECIALNETS` entry opens with a `- <net-name>` line.
+#: `_specialnet_names` below reads the DEF's own section through this rather
+#: than trusting the request that produced it. `COMPONENTS` rows are read by
+#: the shared physical-only reader (`layout/digital/_physical_only.py`).
 _SPECIALNET_NAME_RE = re.compile(r"^\s*-\s+(\S+)", re.M)
-_COMPONENT_ENTRY_RE = re.compile(r"^\s*-\s+\S+\s+(\S+)", re.M)
 
 #: The three supplies `layout/floorplan/README.md`'s mitigation 2 requires
 #: the digital domain to stay off: the two ring supplies and the combiner/
@@ -606,34 +609,24 @@ def _netlist_instance_count(netlist_path: Path) -> int | None:
     return len(pattern.findall(netlist_path.read_text(errors="replace")))
 
 
-def _physical_only_masters(power: dict | None) -> tuple[str, ...]:
-    """The tapcell/endcap/filler masters this run inserted, named by `klt
-    place-and-route`'s own response.
-
-    These are physical-only cells: they carry no logical function, and the
-    `"route"` stage's `write_verilog` deliberately strips them from the
-    as-built netlist (`-remove_cells`, so `trng_top.pnr.v` stays diffable
-    against `klt synthesize`'s own netlist, which never contained them --
-    klayout-tools' "Power delivery" docs). They are therefore present in the
-    DEF's `COMPONENTS` count and absent from the netlist by design, which
-    `_component_check` has to subtract before comparing the two.
-    """
-    if not power:
-        return ()
-    named = [power.get("tapcell_master"), power.get("endcap_master")]
-    named += list(power.get("filler_masters") or ())
-    return tuple(name for name in named if name)
-
-
 def _def_component_counts_by_master(
     def_text: str, masters: tuple[str, ...]
 ) -> dict[str, int]:
-    """How many `COMPONENTS` entries instantiate each of `masters`."""
-    body = _def_section(def_text, "COMPONENTS")
-    if body is None or not masters:
+    """How many `COMPONENTS` entries instantiate each of `masters`.
+
+    The rows come from the shared physical-only reader
+    (`layout/digital/_physical_only.py`); the counting stays here. A named
+    master the DEF does not instantiate counts zero, and a DEF without a
+    complete `COMPONENTS` section gives an empty mapping -- this checker
+    records what it can read rather than failing on what it cannot.
+    """
+    if not masters:
+        return {}
+    rows = component_rows(def_text)
+    if rows is None:
         return {}
     counts = dict.fromkeys(masters, 0)
-    for master in _COMPONENT_ENTRY_RE.findall(body):
+    for _, master in rows:
         if master in counts:
             counts[master] += 1
     return counts
@@ -654,7 +647,7 @@ def _component_check(
     script commits, which downstream consumers (#145's STA, #147's
     gate-level re-run) have to be able to use together -- agree with each
     other, once the tapcell/endcap/filler instances `write_verilog` strips by
-    design (`_physical_only_masters`, #171) are subtracted from the DEF side
+    design (`physical_only_masters`, #171) are subtracted from the DEF side
     too. Without that subtraction a PDN doing exactly what it is supposed to
     do would report a `"mismatch"` on every run. The delta against the
     synthesized input is recorded alongside as information, not as a verdict.
@@ -871,7 +864,7 @@ def build() -> int:
         def_summary = _def_summary(DEF_PATH)
         checks["def"] = def_summary
         checks["components"] = _component_check(
-            DEF_PATH, def_summary, _physical_only_masters(report.get("power"))
+            DEF_PATH, def_summary, physical_only_masters(report.get("power"))
         )
         if checks["components"]["status"] == "mismatch":
             warnings.append(
