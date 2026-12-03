@@ -517,5 +517,55 @@ class StoredRecordTests(_TempRepoCase):
         self.assertIn("PASS: 2 record(s)", out)
 
 
+class ChangedDiscoveryTests(_TempRepoCase):
+    """`--changed` fails closed on bad bases and resolves valid diffs (#362)."""
+
+    def setUp(self):
+        super().setUp()
+        self.git("init", "-q", "-b", "main")
+        (self.records / ".keep").write_text("")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "base")
+
+    def test_cli_fails_closed_on_unknown_base(self):
+        rc, out, err = self.run_cli(["--changed", "nonexistent-base"])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("nonexistent-base", err)
+        self.assertNotIn("no records to check", out)
+
+    def test_cli_fails_closed_on_missing_base_history(self):
+        # A base that names an object this clone does not have.
+        rc, out, err = self.run_cli(["--changed", "0123456789abcdef0123456789abcdef01234567"])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("0123456789abcdef", err)
+        self.assertNotIn("no records to check", out)
+
+    def test_cli_fails_closed_on_unrelated_histories(self):
+        self.git("checkout", "-q", "--orphan", "other")
+        (self.repo / "other.txt").write_text("x\n")  # sim/records stays on disk
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "unrelated")
+        rc, out, err = self.run_cli(["--changed", "main"])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("'main'", err)
+        self.assertNotIn("no records to check", out)
+
+    def test_valid_base_with_empty_diff_succeeds(self):
+        (self.repo / "README").write_text("not a record\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "no record")
+        rc, out, err = self.run_cli(["--changed", "HEAD~1"])
+        self.assertEqual(rc, 0, err)
+        self.assertIn("no records to check", out)
+
+    def test_valid_base_with_added_record_is_discovered(self):
+        rec = self.records / "2026-01-01-x-01.md"
+        rec.write_text("# record\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "add record")
+        paths = vrc._changed_records("HEAD~1")
+        self.assertEqual([p.resolve() for p in paths], [rec.resolve()])
+
+
 if __name__ == "__main__":
     unittest.main()
