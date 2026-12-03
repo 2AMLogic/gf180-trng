@@ -398,5 +398,48 @@ class CompareReportsIntegrationTests(unittest.TestCase):
         self.assertEqual(drift, [])
 
 
+class MatchingLvsExpectationTests(unittest.TestCase):
+    """`_matching_lvs()` builds independent LVS expectation dicts without aliasing."""
+
+    def test_matching_lvs_returns_expected_fields(self):
+        self.assertEqual(
+            verify._matching_lvs("example.spice"),
+            {
+                "reference": "example.spice",
+                "status": "match",
+                "category_counts": {"topology": 1},
+                "body_unverified": {},
+                "power_connectivity": "unchecked",
+                "error_count": 0,
+            },
+        )
+
+    def test_matching_lvs_returns_fresh_outer_and_nested_dicts(self):
+        first = verify._matching_lvs("a.spice")
+        second = verify._matching_lvs("b.spice")
+        self.assertIsNot(first, second)
+        self.assertIsNot(first["category_counts"], second["category_counts"])
+        self.assertIsNot(first["body_unverified"], second["body_unverified"])
+        first["category_counts"]["topology"] = 99
+        first["body_unverified"]["nfet"] = 1
+        self.assertEqual(second["category_counts"], {"topology": 1})
+        self.assertEqual(second["body_unverified"], {})
+
+    def test_expectations_lvs_entries_do_not_alias(self):
+        seen_lvs: list[int] = []
+        seen_counts: list[int] = []
+        seen_body: list[int] = []
+        for stem, spec in verify.EXPECTATIONS.items():
+            lvs = spec.get("lvs")
+            if lvs is None:
+                continue
+            self.assertNotIn(id(lvs), seen_lvs, stem)
+            self.assertNotIn(id(lvs["category_counts"]), seen_counts, stem)
+            self.assertNotIn(id(lvs["body_unverified"]), seen_body, stem)
+            seen_lvs.append(id(lvs))
+            seen_counts.append(id(lvs["category_counts"]))
+            seen_body.append(id(lvs["body_unverified"]))
+
+
 if __name__ == "__main__":
     unittest.main()
