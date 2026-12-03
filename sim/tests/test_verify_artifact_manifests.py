@@ -10,18 +10,17 @@ import contextlib
 import hashlib
 import io
 import json
-import shutil
-import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
 SIM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM_DIR))
 sys.path.insert(0, str(SIM_DIR / "tools"))
+sys.path.append(str(SIM_DIR.parent))
 
 import verify_artifact_manifests as vam  # noqa: E402
+from sim.tests._temp_git_repo import TempGitRepoCase  # noqa: E402
 
 RAW = b"raw evidence bytes\n"
 SHA = hashlib.sha256(RAW).hexdigest()
@@ -36,23 +35,15 @@ def manifest(**override) -> str:
     return json.dumps({"schema_version": 1, "entries": [entry]})
 
 
-@unittest.skipIf(shutil.which("git") is None, "git is not installed")
-class ManifestCheckTests(unittest.TestCase):
+class ManifestCheckTests(TempGitRepoCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.repo = Path(tmp.name).resolve()
-        subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True)
+        super().setUp()
+        self.init_repo()
         self.path = self.repo / "manifests" / "artifacts" / "2026-01-01-demo-01.manifest.json"
         self.path.parent.mkdir(parents=True)
 
-    def put(self, rel: str, data: str | bytes) -> None:
-        p = self.repo / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_bytes(data if isinstance(data, bytes) else data.encode())
-
     def check(self) -> list[str]:
-        subprocess.run(["git", "add", "-A"], cwd=self.repo, check=True)
+        self.git("add", "-A")
         return vam.check(self.repo, vam.tracked_files(self.repo))
 
     def test_sound_manifest_passes(self):
@@ -74,7 +65,7 @@ class ManifestCheckTests(unittest.TestCase):
 
     def test_storage_name_in_a_non_manifest_file_under_manifests_fails(self):
         self.path.write_text(manifest())
-        self.put("manifests/artifacts/README.md", "see s3://somewhere\n")
+        self.write_file("manifests/artifacts/README.md", "see s3://somewhere\n")
         self.assertTrue(any("README.md" in p and "s3://" in p for p in self.check()))
 
     def test_schema_violations_fail(self):
@@ -93,7 +84,7 @@ class ManifestCheckTests(unittest.TestCase):
 
     def test_committed_bytes_of_a_stored_object_fail(self):
         self.path.write_text(manifest())
-        self.put("sim/records/raw/x/out.log", RAW)
+        self.write_file("sim/records/raw/x/out.log", RAW)
         problems = self.check()
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("sim/records/raw/x/out.log", problems[0])
@@ -102,7 +93,7 @@ class ManifestCheckTests(unittest.TestCase):
         for name in sorted(vam.INPUT_SNAPSHOT_NAMES):
             with self.subTest(name=name):
                 self.path.write_text(manifest(name=name))
-                self.put("sim/harness/input.copy", RAW)
+                self.write_file("sim/harness/input.copy", RAW)
                 self.assertEqual(self.check(), [])
 
     def test_snapshot_name_set_is_the_harness_constants(self):
@@ -118,7 +109,7 @@ class ManifestCheckTests(unittest.TestCase):
             for n in ("spinit", "out.log")
         ]
         self.path.write_text(json.dumps({"schema_version": 1, "entries": entries}))
-        self.put("leak.log", RAW)
+        self.write_file("leak.log", RAW)
         problems = self.check()
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("out.log", problems[0])
@@ -128,12 +119,12 @@ class ManifestCheckTests(unittest.TestCase):
         if deps is not None:
             lines.append(f"  netlist_dependencies: {deps}")
         lines += ["stored_evidence:", f"  manifest: manifests/artifacts/{stem}.manifest.json", "---", ""]
-        self.put(f"sim/records/{stem}.md", "\n".join(lines))
+        self.write_file(f"sim/records/{stem}.md", "\n".join(lines))
 
     def test_declared_dependency_may_equal_tracked_bytes(self):
         self.path.write_text(manifest(name="models.spice"))
         self.record("2026-01-01-demo-01", "other.spice, models.spice")
-        self.put("layout/models.spice", RAW)
+        self.write_file("layout/models.spice", RAW)
         self.assertEqual(self.check(), [])
 
     def test_declared_dependency_does_not_exempt_same_bytes_under_another_name(self):
@@ -144,7 +135,7 @@ class ManifestCheckTests(unittest.TestCase):
         ]
         self.path.write_text(json.dumps({"schema_version": 1, "entries": entries}))
         self.record("2026-01-01-demo-01", "models.spice")
-        self.put("leak.log", RAW)
+        self.write_file("leak.log", RAW)
         problems = self.check()
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("out.log", problems[0])
@@ -153,39 +144,39 @@ class ManifestCheckTests(unittest.TestCase):
         self.path.write_text(manifest(name="models.spice"))
         self.record("2026-01-01-demo-01", None)
         self.record("2026-02-02-other-01", "models.spice")
-        self.put("layout/models.spice", RAW)
+        self.write_file("layout/models.spice", RAW)
         self.assertEqual(len(self.check()), 1)
 
     def test_record_without_inputs_or_with_missing_manifest_is_tolerated(self):
         self.path.write_text(manifest())
-        self.put("sim/records/old.md", "---\nname: old\n---\n")
+        self.write_file("sim/records/old.md", "---\nname: old\n---\n")
         self.record("2026-03-03-gone-01", "x.spice")
         self.assertEqual(self.check(), [])
 
     def test_same_size_different_bytes_passes(self):
         self.path.write_text(manifest())
-        self.put("other.txt", b"x" * len(RAW))
+        self.write_file("other.txt", b"x" * len(RAW))
         self.assertEqual(self.check(), [])
 
     def test_empty_files_are_not_leaks(self):
         empty = hashlib.sha256(b"").hexdigest()
         self.path.write_text(manifest(sha256=empty, size=0, uri=f"artifact:evidence/r/{empty}"))
-        self.put("pkg/__init__.py", b"")
+        self.write_file("pkg/__init__.py", b"")
         self.assertEqual(self.check(), [])
 
     def test_tracked_file_under_staging_area_fails(self):
         self.path.write_text(manifest())
-        self.put("sim/.work/.stage/s/deck.cir", "* deck\n")
+        self.write_file("sim/.work/.stage/s/deck.cir", "* deck\n")
         self.assertTrue(any("staging area" in p for p in self.check()))
 
     def test_cli_exit_codes(self):
         self.path.write_text(manifest())
-        subprocess.run(["git", "add", "-A"], cwd=self.repo, check=True)
+        self.git("add", "-A")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(vam.main(["check", "--repo", str(self.repo)]), 0)
-        self.put("leak.log", RAW)
-        subprocess.run(["git", "add", "-A"], cwd=self.repo, check=True)
+        self.write_file("leak.log", RAW)
+        self.git("add", "-A")
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(vam.main(["check", "--repo", str(self.repo)]), 1)
         with contextlib.redirect_stderr(io.StringIO()):

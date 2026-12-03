@@ -15,7 +15,6 @@ import hashlib
 import io
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -25,11 +24,11 @@ from unittest import mock
 SIM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM_DIR))
 sys.path.insert(0, str(SIM_DIR / "tools"))
+sys.path.append(str(SIM_DIR.parent))
 
 import verify_record_checksums as vrc  # noqa: E402
+from sim.tests._temp_git_repo import TempGitRepoCase  # noqa: E402
 from harness import report  # noqa: E402
-
-GIT = shutil.which("git")
 
 STEM = "2026-01-01-example-01"
 
@@ -42,25 +41,11 @@ def _record_text(raw_rel: str, files: dict[str, bytes]) -> str:
     return "\n".join(lines)
 
 
-@unittest.skipIf(GIT is None, "git is not installed")
-class _TempRepoCase(unittest.TestCase):
+class _TempRepoCase(TempGitRepoCase):
     """A throwaway git repo laid out as sim/records/ + sim/records/raw/<stem>/."""
 
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.repo = Path(tmp.name).resolve()
-        # Keep git from walking up into an enclosing repository and from
-        # honouring a GIT_DIR/GIT_WORK_TREE inherited from the caller (e.g. a
-        # hook), so every git call below sees only the temporary repo.
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        env["GIT_CEILING_DIRECTORIES"] = str(self.repo.parent)
-        env["LC_ALL"] = "C"  # git messages asserted below are the untranslated ones
-        env.pop("LANGUAGE", None)
-        patcher = mock.patch.dict(os.environ, env, clear=True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
+        super().setUp()
         self.sim = self.repo / "sim"
         self.records = self.sim / "records"
         self.raw_dir = self.records / "raw" / STEM
@@ -71,16 +56,6 @@ class _TempRepoCase(unittest.TestCase):
             old = getattr(vrc, name)
             setattr(vrc, name, value)
             self.addCleanup(setattr, vrc, name, old)
-
-    def git(self, *args: str) -> None:
-        subprocess.run(
-            ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
-             "-c", "commit.gpgsign=false", *args],
-            cwd=self.repo, check=True, capture_output=True, text=True,
-        )
-
-    def init_repo(self) -> None:
-        self.git("init", "-q")
 
     def write_record(self, files: dict[str, bytes]) -> Path:
         for name, data in files.items():
@@ -103,8 +78,7 @@ class CommittedFileCheckTests(_TempRepoCase):
     def test_all_raw_files_committed_verifies(self):
         self.init_repo()
         record = self.write_record(self.FILES)
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "record")
+        self.commit_all("record")
         tracked = vrc.git_tracked_raw_files()
         self.assertEqual(
             tracked, {f"sim/records/raw/{STEM}/deck.cir", f"sim/records/raw/{STEM}/out.log"}
@@ -220,8 +194,7 @@ class MainExitPathTests(_TempRepoCase):
 
     def test_clean_committed_record_exits_0(self):
         self.write_record({"deck.cir": b"* deck\n"})
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "record")
+        self.commit_all("record")
         rc, out, err = self.run_cli([])  # default: every record under RECORDS_DIR
         self.assertEqual(rc, 0, err)
         self.assertIn(f"ok   {STEM}.md", out)
@@ -261,8 +234,7 @@ class RawPathContainmentTests(_TempRepoCase):
     def test_valid_record_passes_library_and_cli(self):
         self.init_repo()
         record = self.write_record({"deck.cir": self.DATA})
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "record")
+        self.commit_all("record")
         self.assertEqual(report.verify_record_file(record, self.repo), [])
         rc, _out, err = self.run_cli([str(record)])
         self.assertEqual(rc, 0, err)
@@ -316,8 +288,7 @@ class RawPathContainmentTests(_TempRepoCase):
         self.init_repo()
         good = self.write_record({"deck.cir": self.DATA})
         bad = self._record(str(self._outside()), ["deck.cir"], stem="2026-01-02-bad-01")
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "records")
+        self.commit_all("records")
         rc, out, err = self.run_cli([str(bad), str(good)])
         self.assertEqual(rc, 1, err)
         self.assertIn("FAIL 2026-01-02-bad-01.md", err)
@@ -331,10 +302,6 @@ class OrphanInventoryTests(_TempRepoCase):
     def setUp(self):
         super().setUp()
         self.init_repo()
-
-    def commit_all(self):
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "x")
 
     def stray(self, stem="2026-01-09-abandoned-01", name="out.log") -> str:
         d = self.records / "raw" / stem
@@ -510,8 +477,7 @@ class StoredRecordTests(_TempRepoCase):
         self.init_repo()
         self.write_record({"deck.cir": b"* d\n"})
         self.write_stored()
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "records")
+        self.commit_all("records")
         rc, out, err = self.run_cli(["--quiet"])
         self.assertEqual(rc, 0, err)
         self.assertIn("PASS: 2 record(s)", out)
@@ -522,10 +488,9 @@ class ChangedDiscoveryTests(_TempRepoCase):
 
     def setUp(self):
         super().setUp()
-        self.git("init", "-q", "-b", "main")
+        self.init_repo(branch="main")
         (self.records / ".keep").write_text("")
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "base")
+        self.commit_all("base")
 
     def test_cli_fails_closed_on_unknown_base(self):
         rc, out, err = self.run_cli(["--changed", "nonexistent-base"])
@@ -543,8 +508,7 @@ class ChangedDiscoveryTests(_TempRepoCase):
     def test_cli_fails_closed_on_unrelated_histories(self):
         self.git("checkout", "-q", "--orphan", "other")
         (self.repo / "other.txt").write_text("x\n")  # sim/records stays on disk
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "unrelated")
+        self.commit_all("unrelated")
         rc, out, err = self.run_cli(["--changed", "main"])
         self.assertNotEqual(rc, 0)
         self.assertIn("'main'", err)
@@ -552,8 +516,7 @@ class ChangedDiscoveryTests(_TempRepoCase):
 
     def test_valid_base_with_empty_diff_succeeds(self):
         (self.repo / "README").write_text("not a record\n")
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "no record")
+        self.commit_all("no record")
         rc, out, err = self.run_cli(["--changed", "HEAD~1"])
         self.assertEqual(rc, 0, err)
         self.assertIn("no records to check", out)
@@ -561,8 +524,7 @@ class ChangedDiscoveryTests(_TempRepoCase):
     def test_valid_base_with_added_record_is_discovered(self):
         rec = self.records / "2026-01-01-x-01.md"
         rec.write_text("# record\n")
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "add record")
+        self.commit_all("add record")
         paths = vrc._changed_records("HEAD~1")
         self.assertEqual([p.resolve() for p in paths], [rec.resolve()])
 
