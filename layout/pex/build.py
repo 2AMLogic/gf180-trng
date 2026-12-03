@@ -995,15 +995,9 @@ def _ring_routed_ntap_subckt(
     is restated in the generated file's own banner.
     """
     args = _positional_args(pin_count, port_map, "n")
-    tail: list[str] = []
-    tap_args: list[str] = []
-    for p in positions:
-        label = args[p]
-        if label != "ro":
-            tail.append(label)
-        tail.append(f"{label}__rx")
-        tap_args.append(f"{label}__rx")
-    lines = [f".subckt {name} en ro vddr vss " + " ".join(tail)]
+    port_order = _ntap_port_order(pin_count, port_map, positions)
+    tap_args = [f"{args[p]}__rx" for p in positions]
+    lines = [f".subckt {name} en ro vddr vss {port_order}"]
     lines.append(f"xcore {' '.join(args + tap_args)} {raw_subckt}_ntap")
     lines.append(".ends")
     return "\n".join(lines) + "\n"
