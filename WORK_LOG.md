@@ -1,6 +1,6 @@
 # Work Log
 
-Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-02.
+Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-03.
 Earlier history remains available in GitHub. Entries record repository activity,
 not independent verification of the claims in issue or PR titles.
 
@@ -10,6 +10,11 @@ not independent verification of the claims in issue or PR titles.
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 
 ## Entries
+
+### 2026-12-03
+
+- **Issue #1141** (closed): Split the tool-free SPICE inventory and area-rollup model out of layout/floorplan/floorplan.py
+- **PR #1144**: refactor: extract floorplan inventory and area calculations
 
 ### 2026-12-02
 
