@@ -89,6 +89,14 @@ class ResistorNetwork:
     def __contains__(self, node: Node) -> bool:
         return node in self._g
 
+    def neighbors(self, node: Node) -> tuple[Node, ...]:
+        """The nodes `node` is joined to, in the order they were first joined.
+        A snapshot, so the caller cannot reach the network through it. An
+        unknown node raises, as in `reachable()`."""
+        if node not in self._g:
+            raise NetworkError(f"node {node!r} is not in the network")
+        return tuple(self._g[node])
+
     def reachable(self, ref: Node) -> set[Node]:
         if ref not in self._g:
             raise NetworkError(f"reference node {ref!r} is not in the network")
