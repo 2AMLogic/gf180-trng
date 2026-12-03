@@ -878,12 +878,222 @@ class ComposedInterfaceExpectation(unittest.TestCase):
             _fake_extraction(self.declared, self.plan), lvs)["problems"])
         self.assertIn("composed LVS", text)
 
+    def test_the_verdicts_are_reported_in_their_documented_order(self):
+        # one extraction failing every verdict at once: an extra `clk`, a
+        # wrong `en1` label set and a `vdd`/`vddd` shared strap (which the
+        # connectivity and label-table checks each see too), plus an LVS
+        # mismatch. Each line is led by the verdict that reports it, in the
+        # order the docstring numbers them.
+        extraction = _fake_extraction(self.declared, self.plan, extra=[("clk", True)])
+        renames = {"en|en1": "en|en1|zz", "vddd": "vdd|vddd"}
+        for net in extraction["nets"]:
+            net["name"] = renames.get(net["name"], net["name"])
+        lvs = {"status": "mismatch", "mismatch_count": 1,
+               "category_counts": {"net.split": 1}}
+        problems = self._check(extraction, lvs)["problems"]
+        leads = [
+            "drawn net 'clk' is carried by 2",      # 1. connectivity
+            "drawn net 'vdd' is carried by 2",
+            "chip-pin net 'en1' came back labelled",  # 2. chip-pin label table
+            "chip-pin net 'vdd' came back labelled",
+            "chip-pin net 'vddd' came back labelled",
+            "extracted net(s) carrying two supply-branch labels",  # 3. supply separation
+            "klt extract promoted top-level pin(s)",  # derived interface
+            "klt extract did not promote declared pin(s)",
+            "klt extract --top trng_floorplan reports",
+            "composed LVS is mismatch",             # 4. LVS
+        ]
+        self.assertEqual(
+            [next(lead for lead in leads if problem.startswith(lead)) for problem in problems],
+            leads)
+
     def test_compare_interface_reports_extras_and_omissions_together(self):
         expected = Counter({"a": 1, "b": 1})
         report = {"nets": [{"name": "a", "pin": True}, {"name": "c", "pin": True}]}
         text = "\n".join(floorplan.compare_interface(report, expected, 2))
         self.assertIn("{'c': 1}", text)
         self.assertIn("{'b': 1}", text)
+
+
+# --------------------------------------------------------------------------- #
+# The four verdicts, each driven through the helper that owns it (gf180-trng#1154)
+# --------------------------------------------------------------------------- #
+
+class InterregionCheckHelpers(unittest.TestCase):
+    """Each verdict `check_interregion` reports, called directly on the
+    module-private helper that owns it -- a handful of net names and route
+    records, no extraction report or LVS reply fixture. The class above
+    stays the end-to-end oracle for the assembled coordinator, problem order
+    included; what is asserted here is the rule each helper applies."""
+
+    #: a `wiring_plan()` route record for a net reaching `digital`, reduced
+    #: to the two keys `interregion.route_net_labels` reads
+    RING_BIT2 = {"net": "ring_bit2",
+                 "endpoints": [{"region": "digital", "pin": "ring_bit[1]"}]}
+
+    NOT_JOINED = ("drawn net 'ring_bit2' is carried by 2 extracted net(s) "
+                  "['ring_bit[1]', 'q|ring_bit2'] -- expected 1; more than "
+                  "that means its declared endpoints are not electrically joined")
+
+    def _connectivity(self, net_names, promotions=()):
+        return floorplan._check_drawn_connectivity(
+            [self.RING_BIT2], net_names, promotions)
+
+    def test_nets_by_label_splits_a_joined_name_into_its_label_set(self):
+        self.assertEqual(
+            floorplan._nets_by_label(["en|en1", "clk", "q|raw_bit", "en|en2"]),
+            {"en": ["en|en1", "en|en2"], "en1": ["en|en1"], "en2": ["en|en2"],
+             "clk": ["clk"], "q": ["q|raw_bit"], "raw_bit": ["q|raw_bit"]})
+
+    def test_nets_by_label_lists_every_carrier_of_a_label_in_extraction_order(self):
+        self.assertEqual(floorplan._nets_by_label(["q|ro1", "ro1"]),
+                         {"q": ["q|ro1"], "ro1": ["q|ro1", "ro1"]})
+
+    def test_nets_by_label_of_no_nets_is_empty(self):
+        self.assertEqual(floorplan._nets_by_label([]), {})
+
+    def test_a_joined_digital_endpoint_under_its_def_name_is_one_carrier(self):
+        self.assertEqual(self._connectivity(["ring_bit[1]"]), [])
+
+    def test_an_unjoined_digital_endpoint_under_its_def_name_is_two_carriers(self):
+        self.assertEqual(self._connectivity(["ring_bit[1]", "q|ring_bit2"]),
+                         [self.NOT_JOINED])
+
+    def test_a_label_on_no_conductor_is_zero_carriers(self):
+        self.assertEqual(
+            self._connectivity([]),
+            ["drawn net 'ring_bit2' is carried by 0 extracted net(s) [] -- expected 1; "
+             "more than that means its declared endpoints are not electrically joined"])
+
+    def test_without_a_promotion_a_second_carrier_of_one_label_is_a_failure(self):
+        problems = floorplan._check_drawn_connectivity(
+            [{"net": "vss", "endpoints": []}], ["vss", "vss"], ())
+        self.assertEqual(problems, [
+            "drawn net 'vss' is carried by 2 extracted net(s) ['vss', 'vss'] -- "
+            "expected 1; more than that means its declared endpoints are not "
+            "electrically joined"])
+
+    def test_a_promotion_expects_exactly_two_carriers(self):
+        vss = [{"net": "vss", "endpoints": []}]
+        self.assertEqual(floorplan._check_drawn_connectivity(vss, ["vss", "vss"], ("vss",)), [])
+        self.assertEqual(floorplan._check_drawn_connectivity(vss, ["vss"], ("vss",)), [
+            "drawn net 'vss' is carried by 1 extracted net(s) ['vss'] -- expected 2; "
+            "more than that means its declared endpoints are not electrically joined"])
+        self.assertEqual(
+            floorplan._check_drawn_connectivity(vss, ["vss", "vss", "vss"], ("vss",)), [
+                "drawn net 'vss' is carried by 3 extracted net(s) ['vss', 'vss', 'vss'] "
+                "-- expected 2; more than that means its declared endpoints are not "
+                "electrically joined"])
+
+    def test_problems_follow_the_route_order_and_name_the_net(self):
+        # ro2 has no carrier and ro1 has two; both are reported, in the
+        # order the plan lists them
+        problems = floorplan._check_drawn_connectivity(
+            [{"net": "ro2", "endpoints": []}, {"net": "ro1", "endpoints": []}],
+            ["q|ro1", "ro1"], ())
+        self.assertEqual([problem.split("'")[1] for problem in problems], ["ro2", "ro1"])
+
+    def test_a_chip_pin_under_its_predicted_label_set_passes(self):
+        routes = [{"net": "en1", "chip_pin": True}, {"net": "ro1", "chip_pin": False}]
+        self.assertEqual(
+            floorplan._check_chip_pin_labels(routes, floorplan._nets_by_label(["en|en1", "q|ro1"])),
+            [])
+
+    def test_a_wrong_chip_pin_label_set_fails_naming_both_sets(self):
+        problems = floorplan._check_chip_pin_labels(
+            [{"net": "en1", "chip_pin": True}], floorplan._nets_by_label(["en|en1|zz"]))
+        self.assertEqual(problems, [
+            "chip-pin net 'en1' came back labelled ['en', 'en1', 'zz']; "
+            "interregion.REGION_CELL_LABELS predicts ['en', 'en1'] -- the predicted "
+            "set is what the expected pin count is derived from, so it has to be "
+            "corrected rather than ignored"])
+
+    def test_every_carrier_of_a_chip_pin_label_is_held_to_the_table(self):
+        problems = floorplan._check_chip_pin_labels(
+            [{"net": "en1", "chip_pin": True}], floorplan._nets_by_label(["en|en1", "en1|zz"]))
+        self.assertEqual(problems, [
+            "chip-pin net 'en1' came back labelled ['en1', 'zz']; "
+            "interregion.REGION_CELL_LABELS predicts ['en', 'en1'] -- the predicted "
+            "set is what the expected pin count is derived from, so it has to be "
+            "corrected rather than ignored"])
+
+    def test_a_chip_pin_with_no_carrier_is_left_to_the_interface_comparison(self):
+        # an absent net is `compare_interface`'s own report ("did not
+        # promote"), not a disagreement with the label table
+        self.assertEqual(
+            floorplan._check_chip_pin_labels(
+                [{"net": "en1", "chip_pin": True}], floorplan._nets_by_label(["clk"])),
+            [])
+
+    SUPPLIES = ("vddr|vddr1", "vddr|vddr2", "d|vdd", "vddd")
+    RESOLVED = {"vddr1": "vddr|vddr1", "vddr2": "vddr|vddr2", "vdd": "d|vdd", "vddd": "vddd"}
+
+    def _supplies(self, net_names):
+        return floorplan._check_supply_separation(
+            list(net_names), floorplan._nets_by_label(list(net_names)))
+
+    def test_four_distinct_supply_nets_pass_and_resolve_by_label(self):
+        self.assertEqual(self._supplies(self.SUPPLIES), (self.RESOLVED, []))
+
+    def test_a_shared_strap_is_reported_as_a_merged_net_and_as_two_branches_on_one_net(self):
+        names = ("vdd|vddd", "d|vdd", "vddr|vddr1", "vddr|vddr2")
+        self.assertEqual(self._supplies(names), (
+            {**self.RESOLVED, "vdd": "vdd|vddd", "vddd": "vdd|vddd"},
+            ["extracted net(s) carrying two supply-branch labels at once (a shared "
+             "strap before the star point): ['vdd|vddd']",
+             "two supply branches resolve to the same extracted net: {'vddr1': "
+             "'vddr|vddr1', 'vddr2': 'vddr|vddr2', 'vdd': 'vdd|vddd', "
+             "'vddd': 'vdd|vddd'}"]))
+
+    def test_supply_labels_are_whole_labels_not_substrings(self):
+        # `vddr` is not a supply branch and `vddr1` contains `vdd`: only the
+        # net carrying both `vddr1` and `vddr2` is a merged strap
+        names = ("vddr|vddr1", "vddr1|vddr2", "vddr|vddr2", "d|vdd", "vddd")
+        self.assertEqual(self._supplies(names), (
+            {**self.RESOLVED, "vddr2": "vddr1|vddr2"},
+            ["extracted net(s) carrying two supply-branch labels at once (a shared "
+             "strap before the star point): ['vddr1|vddr2']"]))
+
+    def test_an_absent_supply_resolves_to_none_without_being_a_merge(self):
+        names = ("vddr|vddr1", "vddr|vddr2", "d|vdd")
+        self.assertEqual(self._supplies(names), ({**self.RESOLVED, "vddd": None}, []))
+
+    def _lvs(self, reply: dict):
+        with mock.patch.object(floorplan, "run_lvs", return_value=reply) as run:
+            verdict = floorplan._check_composed_lvs(
+                floorplan_netlist.LVS_REFERENCE_PATH, floorplan_netlist.TOP_CELL)
+        return verdict, run
+
+    def test_lvs_compares_the_composed_extraction_flat_against_the_reference(self):
+        verdict, run = self._lvs(_MATCH)
+        self.assertEqual(verdict, (_MATCH, [], []))
+        run.assert_called_once_with(
+            None, "trng_floorplan",
+            floorplan_netlist.LVS_REFERENCE_PATH, floorplan_netlist.TOP_CELL, "trng_floorplan",
+            layout_netlist=floorplan.WORK_DIR / "trng_floorplan.extracted.spice",
+            options={"flatten_layout": True, "flatten_reference": True})
+
+    def test_disclosed_categories_do_not_fail_lvs(self):
+        (_, bad, problems), _ = self._lvs({
+            "status": "match", "mismatch_count": 3,
+            "category_counts": {"topology.flattened": 1, "topology": 1,
+                                "device.body_unverified": 1}})
+        self.assertEqual((bad, problems), ([], []))
+
+    def test_an_unexpected_category_fails_lvs_sorted_even_on_a_match(self):
+        (_, bad, problems), _ = self._lvs({
+            "status": "match", "mismatch_count": 3,
+            "category_counts": {"net.split": 1, "device.unmatched": 2}})
+        self.assertEqual((bad, problems), (
+            ["device.unmatched", "net.split"],
+            ["composed LVS is match with 3 mismatch(es); unexpected categories "
+             "['device.unmatched', 'net.split']"]))
+
+    def test_a_non_match_status_fails_lvs_with_no_unexpected_category(self):
+        (_, bad, problems), _ = self._lvs(
+            {"status": "mismatch", "mismatch_count": 1, "category_counts": {}})
+        self.assertEqual((bad, problems), (
+            [], ["composed LVS is mismatch with 1 mismatch(es); unexpected categories []"]))
 
 
 if __name__ == "__main__":
