@@ -13,6 +13,37 @@ not independent verification of the claims in issue or PR titles.
 
 ### 2026-12-03
 
+- **PR #1172**: chore(loom): resync installed Loom to v0.20.78
+- **PR #1175**: refactor(sim): reuse run_sta's OpenROAD runner in both timing probes
+- **PR #1173**: test: isolate temporary Git repositories across sim checks
+- **PR #1129**: refactor: split digital IR-drop build_network(), add neighbors()
+- **PR #1169**: refactor(layout): extract _matching_lvs helper for shared LVS expectations
+- **PR #1166**: test: isolate the ring-2 PEX command in temporary scratch
+- **PR #1168**: refactor: extract entropy report CLI parsing, corner summary, and checks
+- **PR #1167**: test: reuse _TempRepoCase for changed-record discovery tests
+- **PR #1160**: refactor: split array_liveness_tap_phase_variants main() into report helpers
+- **PR #1159**: refactor: extract the four inter-region verdicts from check_interregion()
+- **PR #1158**: refactor: split array sizing main() into argument parsing, report rendering and the check gate
+- **PR #1152**: refactor(pex): reuse _ntap_port_order in _ring_routed_ntap_subckt
+- **PR #1153**: test: cover wrap-slot ordering across nets with mixed pin edges
+- **PR #1150**: refactor: extract slot counting, anchor resolution and per-net routing from wiring_plan()
+- **PR #1149**: test(pdk): isolate discovery tests from the host's PDK environment
+- **PR #1143**: refactor: extract starved-cell jitter reports and share the spread check
+- **Issue #1174** (closed): Reuse the STA sweep’s OpenROAD runner in both timing probes
+- **Issue #1171** (closed): Consolidate seven temporary-Git-repository test fixtures onto one isolated TempGitRepoCase
+- **Issue #1127** (closed): Split sim/tools/digital_supply_ir_drop.py's 185-line build_network() into focused helpers
+- **Issue #1162** (closed): Consolidate 11 repeated matching LVS expectations in layout/verify.py
+- **Issue #1163** (closed): Combine the ring-2 PEX command tests to prevent truncating a local response
+- **Issue #1161** (closed): Decompose sim/tools/worst_corner_entropy.py main() into CLI, binding-corner summary, and --check helpers
+- **Issue #1165** (closed): Reuse the checksum CLI Git fixture for five changed-record discovery tests
+- **Issue #1155** (closed): Decompose array_liveness_tap_phase_variants.py main() into report sections and a shared ring-2 ratio helper
+- **Issue #1154** (closed): Decompose layout/floorplan/floorplan.py's 172-line check_interregion() into focused check helpers
+- **Issue #1156** (closed): Extract CLI parsing, report rendering, and --check gate from sim/tools/array_sizing.py main()
+- **Issue #1148** (closed): Share the noise-tap port order between the SPICE wrapper and its banner
+- **Issue #1151** (closed): Exercise cross-net wrap-slot ordering with mixed digital pin placements
+- **Issue #1146** (closed): Decompose wiring_plan() in layout/floorplan/interregion.py into anchor-resolution and per-net routing helpers
+- **Issue #1145** (closed): Isolate the PDK discovery test environment in one fixture
+- **Issue #1142** (closed): Decompose starved_cell_jitter_energy.py main() into report sections and a shared spread-tolerance check
 - **Issue #1141** (closed): Split the tool-free SPICE inventory and area-rollup model out of layout/floorplan/floorplan.py
 - **PR #1144**: refactor: extract floorplan inventory and area calculations
 
