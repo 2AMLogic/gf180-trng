@@ -774,7 +774,7 @@ def report_bias_margins(rate_bps: float) -> None:
 
 # --------------------------------------------------------------------------
 
-def main(argv: list[str] | None = None) -> int:
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="worst_corner_entropy.py",
         description="Issue #13: the entropy-binding PVT corner over the covered grid, "
@@ -807,8 +807,85 @@ def main(argv: list[str] | None = None) -> int:
              f"entropy-binding corner ({MEASURED_MIN_Q_CORNER}), the covered grid is "
              "complete, and the two array record families still agree where they overlap",
     )
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
 
+
+def _report_binding_corner_summary(
+    worsts: list[tuple[str, ArrayPoint]], rate_bps: float, total: int,
+) -> bool:
+    """Print the binding corners and return whether all match the stated corner."""
+    print(f"\nDR-0012-sampler-fixed-external-clock predicted minimum-Q corner: "
+          f"{PREDICTED_MIN_Q_CORNER} (from 3 measured PVT points)")
+    print(f"this repository's stated entropy-binding corner (DR-0015, from the "
+          f"{total}-point grid): {MEASURED_MIN_Q_CORNER}")
+    corners_match = True
+    for label, worst in worsts:
+        if worst.rec.corner == MEASURED_MIN_Q_CORNER:
+            match = "matches"
+        else:
+            match = "DOES NOT MATCH"
+            corners_match = False
+        print(f"  measured minimum-Q corner ({label}): {worst.rec.corner}  "
+              f"-- {match} the stated corner")
+    print("\n  a multiplies every corner's Q identically, so the three agree by "
+          "construction; they are all printed because the MARGIN, not the ranking, "
+          "is what the constant moves.")
+    if MEASURED_MIN_Q_CORNER != PREDICTED_MIN_Q_CORNER:
+        by_corner = {p.rec.corner: p for p in shipped_points(PVT_Q_GLOB, A_PLAIN_CELL)}
+        pred = by_corner.get(PREDICTED_MIN_Q_CORNER)
+        meas = by_corner.get(MEASURED_MIN_Q_CORNER)
+        if pred is not None and meas is not None:
+            print(f"\n  The measured minimum is NOT the predicted one. At "
+                  f"{PREDICTED_MIN_Q_CORNER}, Q = {pred.q_array(rate_bps):.4e}; at "
+                  f"{MEASURED_MIN_Q_CORNER}, Q = {meas.q_array(rate_bps):.4e} "
+                  f"({100 * (1 - meas.g / pred.g):.1f}% lower). The prediction was "
+                  f"made over a 3-point set that did not contain the hot corner: "
+                  f"Q ~ T_K/(P*T0^2), and going from -40 C to +125 C at ss/3.63 V "
+                  f"lengthens T0 from {pred.periods[0] * 1e9:.2f} ns to "
+                  f"{meas.periods[0] * 1e9:.2f} ns, whose 1/T0^2 term outweighs both "
+                  f"the higher kT and the lower ring power. DR-0015 records this; "
+                  f"DR-0012-sampler-fixed-external-clock's own 'Revisit if' clause "
+                  f"names this exact outcome as its trigger.")
+    return corners_match
+
+
+def _run_check(
+    corners_match: bool, measured: int, total: int, missing: list[str], agreement: float,
+) -> int:
+    problems = []
+    if not corners_match:
+        problems.append(
+            f"the measured minimum-Q corner is not the stated "
+            f"{MEASURED_MIN_Q_CORNER}. That is a reportable result, not a "
+            f"constant to edit: DR-0012-sampler-fixed-external-clock's own "
+            f"'Revisit if' clause names this exact case, and it routes through "
+            f"spec/ with a decision record."
+        )
+    if missing:
+        problems.append(
+            f"the covered PVT grid is incomplete ({measured}/{total}); a MINIMUM "
+            f"over a partial grid is not the claim this script states. Missing: "
+            + ", ".join(missing)
+        )
+    if agreement > FAMILY_AGREEMENT_TOL:
+        problems.append(
+            f"the two array record families differ by {agreement:.2%} at a shared "
+            f"PVT point (tolerance {FAMILY_AGREEMENT_TOL:.0%}); the corner table "
+            f"above reads one family and is cross-checked against the other, so "
+            f"they cannot be allowed to drift apart silently."
+        )
+    if problems:
+        for problem in problems:
+            print(f"\nFAIL: {problem}", file=sys.stderr)
+        return 1
+    print(f"\nOK: {MEASURED_MIN_Q_CORNER} minimizes Q over all {total} covered "
+          f"grid points at every constant checked, and the two array record "
+          f"families agree to {agreement:.2e} where they overlap.")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
     a_lag1, a_asym = starved_cell_constants()
     print("issue #13: entropy-binding corner over the covered PVT grid, and "
           "Monte Carlo mismatch bias")
@@ -839,37 +916,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\nERROR: {exc}", file=sys.stderr)
         return 2
 
-    print(f"\nDR-0012-sampler-fixed-external-clock predicted minimum-Q corner: "
-          f"{PREDICTED_MIN_Q_CORNER} (from 3 measured PVT points)")
-    print(f"this repository's stated entropy-binding corner (DR-0015, from the "
-          f"{total}-point grid): {MEASURED_MIN_Q_CORNER}")
-    ok = True
-    for label, worst in worsts:
-        match = "matches" if worst.rec.corner == MEASURED_MIN_Q_CORNER else "DOES NOT MATCH"
-        if worst.rec.corner != MEASURED_MIN_Q_CORNER:
-            ok = False
-        print(f"  measured minimum-Q corner ({label}): {worst.rec.corner}  "
-              f"-- {match} the stated corner")
-    print("\n  a multiplies every corner's Q identically, so the three agree by "
-          "construction; they are all printed because the MARGIN, not the ranking, "
-          "is what the constant moves.")
-    if MEASURED_MIN_Q_CORNER != PREDICTED_MIN_Q_CORNER:
-        pred = next((p for p in shipped_points(PVT_Q_GLOB, A_PLAIN_CELL)
-                     if p.rec.corner == PREDICTED_MIN_Q_CORNER), None)
-        meas = next((p for p in shipped_points(PVT_Q_GLOB, A_PLAIN_CELL)
-                     if p.rec.corner == MEASURED_MIN_Q_CORNER), None)
-        if pred is not None and meas is not None:
-            print(f"\n  The measured minimum is NOT the predicted one. At "
-                  f"{PREDICTED_MIN_Q_CORNER}, Q = {pred.q_array(args.rate):.4e}; at "
-                  f"{MEASURED_MIN_Q_CORNER}, Q = {meas.q_array(args.rate):.4e} "
-                  f"({100 * (1 - meas.g / pred.g):.1f}% lower). The prediction was "
-                  f"made over a 3-point set that did not contain the hot corner: "
-                  f"Q ~ T_K/(P*T0^2), and going from -40 C to +125 C at ss/3.63 V "
-                  f"lengthens T0 from {pred.periods[0] * 1e9:.2f} ns to "
-                  f"{meas.periods[0] * 1e9:.2f} ns, whose 1/T0^2 term outweighs both "
-                  f"the higher kT and the lower ring power. DR-0015 records this; "
-                  f"DR-0012-sampler-fixed-external-clock's own 'Revisit if' clause "
-                  f"names this exact outcome as its trigger.")
+    corners_match = _report_binding_corner_summary(worsts, args.rate, total)
 
     if args.supply_sweep:
         report_supply_sweep(args.rate)
@@ -881,35 +928,7 @@ def main(argv: list[str] | None = None) -> int:
     report_bias_margins(args.rate)
 
     if args.check:
-        problems = []
-        if not ok:
-            problems.append(
-                f"the measured minimum-Q corner is not the stated "
-                f"{MEASURED_MIN_Q_CORNER}. That is a reportable result, not a "
-                f"constant to edit: DR-0012-sampler-fixed-external-clock's own "
-                f"'Revisit if' clause names this exact case, and it routes through "
-                f"spec/ with a decision record."
-            )
-        if missing:
-            problems.append(
-                f"the covered PVT grid is incomplete ({measured}/{total}); a MINIMUM "
-                f"over a partial grid is not the claim this script states. Missing: "
-                + ", ".join(missing)
-            )
-        if agreement > FAMILY_AGREEMENT_TOL:
-            problems.append(
-                f"the two array record families differ by {agreement:.2%} at a shared "
-                f"PVT point (tolerance {FAMILY_AGREEMENT_TOL:.0%}); the corner table "
-                f"above reads one family and is cross-checked against the other, so "
-                f"they cannot be allowed to drift apart silently."
-            )
-        if problems:
-            for problem in problems:
-                print(f"\nFAIL: {problem}", file=sys.stderr)
-            return 1
-        print(f"\nOK: {MEASURED_MIN_Q_CORNER} minimizes Q over all {total} covered "
-              f"grid points at every constant checked, and the two array record "
-              f"families agree to {agreement:.2e} where they overlap.")
+        return _run_check(corners_match, measured, total, missing, agreement)
     return 0
 
 
