@@ -589,6 +589,68 @@ class TopEdgeLegsAreReported(unittest.TestCase):
         self.assertEqual(self._legs(plan), {})
 
 
+class TopEdgeSlotsAreAllocatedAcrossNets(unittest.TestCase):
+    """gf180-trng#1151: which east-flank wrap column a top-edge `digital`
+    endpoint takes is settled net by net in encounter order, and each PDN
+    riser is placed east of the *last* of those columns -- including one
+    routed after it. The committed DEF places all six signal pins on one
+    edge (`_committed_pin_edges`), and in declaration order every supply net
+    follows every signal net, so nothing else in this file routes a top-edge
+    endpoint past a supply: a slot counter that restarted on every net, or a
+    supply riser that counted only the top pins already visited, would pass
+    every other test. This one forces the order top, bottom, supply, top
+    through the same `_plan()` fixture."""
+
+    _LEGS = [("metal4", "stub"), ("metal5", "track"), ("metal3", "riser")]
+
+    def test_a_bottom_pin_and_a_supply_between_two_top_pins_consume_no_slot(self):
+        bbox = interregion.digital_die_bbox()
+        placed = interregion.digital_pin_positions()
+        top_y = bbox["y1"] - interregion.DIGITAL_PIN_H / 2
+        bottom_y = bbox["y0"] + interregion.DIGITAL_PIN_H / 2
+        mixed = dict(placed)
+        mixed.update({pin: (placed[pin][0], top_y if pin in ("clk", "raw_bit") else bottom_y)
+                      for pin in _SIGNAL_ENDPOINTS})
+        nets = interregion.drawn_nets()
+        reordered = [net for net in nets if net["name"] != "vss"]
+        at = next(i for i, net in enumerate(reordered) if net["name"] == "raw_bit")
+        reordered.insert(at, next(net for net in nets if net["name"] == "vss"))
+        with mock.patch.object(interregion, "digital_pin_positions", return_value=mixed), \
+                mock.patch.object(interregion, "drawn_nets", return_value=reordered):
+            plan = _plan()
+
+        visited = [(e["pin"], e["anchor"]) for r in plan["routes"] for e in r["endpoints"]
+                   if e["region"] == "digital"]
+        self.assertEqual(visited, [
+            ("clk", "digital_pin_top"), ("rst_n", "digital_pin"),
+            ("vss", "digital_pdn_strap"), ("raw_bit", "digital_pin_top"),
+            ("raw_valid", "digital_pin"), ("ring_bit[0]", "digital_pin"),
+            ("ring_bit[1]", "digital_pin"), ("vddd", "digital_pdn_strap"),
+        ])
+
+        endpoints = {(r["net"], e["pin"]): e for r in plan["routes"] for e in r["endpoints"]
+                     if e["region"] == "digital"}
+        first_wrap = (_content_origins()["digital"]["x"] + bbox["x1"]
+                      + interregion.EAST_RISER_CLEAR_UM)
+        clk = endpoints[("clk", "clk")]
+        self.assertAlmostEqual(clk["riser_x_um"], first_wrap, places=4)
+        raw_bit = endpoints[("raw_bit", "raw_bit")]
+        self.assertAlmostEqual(raw_bit["riser_x_um"],
+                               first_wrap + interregion.EAST_RISER_PITCH_UM, places=4)
+        for endpoint in (clk, raw_bit):
+            self.assertEqual([(leg["layer"], leg["role"]) for leg in endpoint["legs"]],
+                             self._LEGS)
+        rst_n, vss = endpoints[("rst_n", "rst_n")], endpoints[("vss", "vss")]
+        for endpoint in (rst_n, vss):
+            self.assertNotIn("legs", endpoint)
+
+        self.assertLess(vss["riser_x_um"], endpoints[("vddd", "vddd")]["riser_x_um"],
+                        "vss is not the supply riser nearer the last wrap column")
+        gap = ((vss["riser_x_um"] - interregion.PDN_RISER_W_UM / 2)
+               - (raw_bit["riser_x_um"] + interregion.WIRE_W / 2))
+        self.assertAlmostEqual(gap, interregion.PDN_RISER_GAP_UM, places=4)
+
+
 class CompositionCarriesTheWiring(unittest.TestCase):
     def test_the_committed_composition_places_the_wiring_block(self):
         request = _composition()
