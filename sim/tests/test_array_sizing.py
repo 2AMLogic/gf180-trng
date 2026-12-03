@@ -9,8 +9,9 @@ synthetic record sets in a temporary directory (``RECORDS`` is patched; the
 design netlist ring count and the re-derivation of ``a`` are patched too, so no
 committed record, netlist or ngspice is involved).
 
-Three parts: the arithmetic against hand-computed values; ``main(["--check"])``
-returning non-zero on a violating set and zero on a satisfying one; and the
+Three parts: the arithmetic against hand-computed values; ``main`` against a
+synthetic corpus -- ``main(["--check"])`` returning non-zero on a violating set
+and zero on a satisfying one, and the report sections those runs print; and the
 stated constant and default rate held to the accepted decision, including
 that the re-derivation reads the starved cell's binding-corner asymptotic
 constant rather than the plain cell, a mean or a lag-1 figure.
@@ -52,6 +53,15 @@ def array_record_text(*, period: float, temp_c: float = 27.0, vdd: float = 3.3,
     return (
         "---\nstatus: valid\ncorner:\n  process: tt\n"
         f"  voltage: {vdd}\n  temperature: {temp_c}\n---\n\n## Result\n\n{body}\n"
+    )
+
+
+def bullet_record_text(bullets: dict[str, float]) -> str:
+    """A tt/27/3.30 record carrying only ``bullets``."""
+    body = "\n".join(f"- `{k}`: {v!r}" for k, v in bullets.items())
+    return (
+        "---\nstatus: valid\ncorner:\n  process: tt\n"
+        f"  voltage: 3.3\n  temperature: 27\n---\n\n## Result\n\n{body}\n"
     )
 
 
@@ -190,6 +200,40 @@ class CheckGateTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("OVERRIDDEN via --rate", out)
 
+    def test_constant_override_is_labelled(self) -> None:
+        self.write("2026-01-01-ro-array-core-power-01.md", array_record_text(period=1.0e-9))
+        code, out, err = self.run_main("--a", "1.79")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("sizing constant a = 1.79  <-- OVERRIDDEN via --a (0.24x the stated 7.32). "
+                      "Nothing published is quoted at this value.", out)
+        self.assertNotIn("OVERRIDDEN via --rate", out)
+        self.assertNotIn("OK:", out)
+
+    def test_sanity_table_lists_each_record_paired_with_a_noise_corner(self) -> None:
+        self.write("2026-01-01-ro-array-core-power-01.md", array_record_text(period=1.0e-9))
+        self.write("2026-01-01-rostage-noise-01.md",
+                   bullet_record_text({"inoise_dens_1g": 2.0e-8}))
+        self.write("2026-01-01-ro-array-sanity-jitter-01.md",
+                   bullet_record_text({"period_r1": 1.0e-9, "sigma_r1_1": 1.0e-10,
+                                       "i_r1_a": -1.0e-4}))
+        code, out, _ = self.run_main("--check")
+        self.assertEqual(code, 0)
+        self.assertIn("jitter-energy law checked against the transient-noise array records:\n"
+                      "  2026-01-01-ro-array-sanity-jitter-01: kappa^2 measured 4.0000e-11 s, "
+                      "from the law 9.1922e-17 s, ratio 435152.24x", out)
+        self.assertNotIn("no ro-array-sanity-jitter records", out)
+
+    def test_sanity_placeholder_is_printed_without_a_paired_noise_corner(self) -> None:
+        self.write("2026-01-01-ro-array-core-power-01.md", array_record_text(period=1.0e-9))
+        self.write("2026-01-01-ro-array-sanity-jitter-01.md",
+                   bullet_record_text({"period_r1": 1.0e-9, "sigma_r1_1": 1.0e-10,
+                                       "i_r1_a": -1.0e-4}))
+        code, out, _ = self.run_main("--check")
+        self.assertEqual(code, 0)
+        self.assertIn("(no ro-array-sanity-jitter records paired with a rostage-noise corner yet)",
+                      out)
+        self.assertNotIn("kappa^2 measured", out)
+
     def test_impossible_rate_or_constant_is_rejected(self) -> None:
         self.write("2026-01-01-ro-array-core-power-01.md", array_record_text(period=1.0e-9))
         for args in (("--rate", "0"), ("--rate", "-5"), ("--rate", "nan"),
@@ -295,6 +339,17 @@ class CheckGateTests(unittest.TestCase):
         code, _, err = self.run_main("--check")
         self.assertEqual(code, 2)
         self.assertIn("no record measures the shipped 2-ring array", err)
+
+    def test_other_array_sizes_are_listed_in_the_report(self) -> None:
+        self.write("2026-01-01-ro-array-core-power-01.md", array_record_text(period=1.0e-9))
+        self.write("2026-01-01-ro-array-core-pvt-q-01.md",
+                   array_record_text(period=1.0e-9, rings=3, temp_c=125.0, vdd=2.97))
+        self.write("2026-01-01-ro-array-core-power-03.md",
+                   array_record_text(period=1.0e-9, rings=4, temp_c=-40.0))
+        code, out, _ = self.run_main("--check")
+        self.assertEqual(code, 0)
+        self.assertIn("(2 record(s) measure a different array size than the 2-ring cell in "
+                      "design/ and are excluded: 3-ring, 4-ring)", out)
 
     def test_no_records_is_an_error(self) -> None:
         self.assertEqual(self.run_main("--check")[0], 2)

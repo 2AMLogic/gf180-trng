@@ -141,15 +141,14 @@ class Item7RunPex(Scratch):
         self.assertEqual(argv[-2:], ["--backend", "local"])
 
     def test_ring2_uses_its_own_args_and_scratch(self):
-        argv, _ = self.argv({"KLT": "klt"}, "ring2", "batch")
-        self.assertEqual(argv, ["klt", *item7.RING2_KLT_PEX_ARGS, "--backend", "batch"])
         self.assertTrue(item7.RING2_SCRATCH.name.endswith("ring2-pex"))
-
-    def test_stdout_goes_to_the_response_file(self):
+        scratch = self.root / "r2"
         with mock.patch.dict(os.environ, {"KLT": "klt"}), mock.patch.object(common.subprocess, "run") as run, \
-                mock.patch.object(item7, "RING2_SCRATCH", self.root / "r2"):
-            out, _ = self.run_quiet(item7.run_pex, "ring2")
-        self.assertEqual(out, self.root / "r2" / "klt_pex_response.json")
+                mock.patch.object(item7, "RING2_SCRATCH", scratch):
+            out, _ = self.run_quiet(item7.run_pex, "ring2", "batch")
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0], ["klt", *item7.RING2_KLT_PEX_ARGS, "--backend", "batch"])
+        self.assertEqual(out, scratch / "klt_pex_response.json")
         self.assertEqual(run.call_args.kwargs["stdout"].name, str(out))
 
 

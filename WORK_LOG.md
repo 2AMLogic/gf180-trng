@@ -1,6 +1,6 @@
 # Work Log
 
-Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-02.
+Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-03.
 Earlier history remains available in GitHub. Entries record repository activity,
 not independent verification of the claims in issue or PR titles.
 
@@ -11,8 +11,21 @@ not independent verification of the claims in issue or PR titles.
 
 ## Entries
 
+### 2026-12-03
+
+- **Issue #1141** (closed): Split the tool-free SPICE inventory and area-rollup model out of layout/floorplan/floorplan.py
+- **PR #1144**: refactor: extract floorplan inventory and area calculations
+
 ### 2026-12-02
 
+- **Issue #1134** (closed): Split layout/floorplan/floorplan.py's 161-line main() into preflight, verdict, and artefact helpers
+- **PR #1137**: refactor: split floorplan main() into preflight, verdict and artefact helpers
+- **Issue #1132** (closed): Split sim/harness/runner.py's 179-line run_one() into staging, execution, and classification helpers
+- **PR #1138**: refactor: split run_one() in sim/harness/runner.py into phase helpers
+- **Issue #1131** (closed): Split sim/tools/digital_corner_characterization.py's 163-line report() into section helpers
+- **PR #1133**: refactor: decompose digital corner characterization report formatting
+- **Issue #1124** (closed): Split sim/tools/power_rollup.py's 272-line main() into focused helpers
+- **PR #1126**: refactor: separate power rollup calculations from report formatting
 - **Issue #1121** (closed): Split sim/harness/cli.py's 322-line run() into focused phase helpers
 - **PR #1122**: refactor: split run() in sim/harness/cli.py into phase helpers
 - **Issue #1119** (closed): Share the DEF reader for physical-only instances between placement and LVS

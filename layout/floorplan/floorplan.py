@@ -89,7 +89,6 @@ import hashlib
 import json
 import math
 import os
-import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -107,12 +106,9 @@ WORK_DIR = LAYOUT_DIR / ".work"
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "sim"))
 sys.path.insert(0, str(REPO_ROOT / "design"))
-sys.path.insert(0, str(REPO_ROOT / "design" / "conditioner"))
 
-import area_estimate  # noqa: E402  (design/conditioner/area_estimate.py)
-import digital_power_estimate as digital  # noqa: E402  (design/)
 import floorplan_netlist  # noqa: E402  (design/floorplan_netlist.py, issue #221)
-from spice_text import join_spice_continuations, subckt_pins  # noqa: E402  (design/spice_text.py)
+from spice_text import subckt_pins  # noqa: E402  (design/spice_text.py)
 from layout._klt import (  # noqa: E402
     FlowError,
     committed_pdk_provenance,
@@ -125,6 +121,29 @@ from layout._klt import (  # noqa: E402
 from layout._klt import _run_klt as _shared_run_klt  # noqa: E402
 from layout.floorplan import erc_supply  # noqa: E402  (issue #447)
 from layout.floorplan import interregion  # noqa: E402  (issue #222, phase 2)
+from layout.floorplan.area_model import (  # noqa: E402, F401 -- preserve floorplan's model API
+    AREA_BUDGET_UM2,
+    CELL_MODEL,
+    GEOMETRY_UTILISATION,
+    ISOLATION_CHANNEL_UM,
+    REGIONS,
+    UTILISATION,
+    all_instances_of,
+    area_estimate,
+    build_rollup,
+    digital_inventory,
+    expand_instance,
+    instance_counts,
+    isolation_channels,
+    load_stdcell_areas,
+    read_subckts,
+    region_inventories,
+    starve_area,
+    starve_geometries,
+    starve_geometry,
+    stdcell_area,
+)
+from layout.floorplan.area_model import _UNITS, _params, _subtotal, _to_float  # noqa: E402
 
 # The standard-cell glob `digital`'s own standalone LVS (`layout/digital/
 # lvs.py`) abstracts every library cell behind -- reused rather than
@@ -154,21 +173,6 @@ COMPOSED_ABSTRACT_CELLS = DIGITAL_ABSTRACT_CELL_GLOB
 
 EXIT_OK = 0
 EXIT_FAIL = 1
-
-#: The README `Area` row this block is budgeted against, in um^2.
-AREA_BUDGET_UM2 = 0.05 * 1e6
-
-#: Placement utilisation range. Both ends are reported; the floorplan geometry
-#: is built at the conservative end. Same convention as DR-0008.
-UTILISATION = (0.60, 0.80)
-GEOMETRY_UTILISATION = 0.60
-
-#: Width of the isolation channel left between neighbouring guarded regions,
-#: in um. This is a **routing-derived floor, not a coupling-derived one**: it
-#: is what each supply domain needs to reach its own region without sharing a
-#: channel with another domain's straps. No substrate-coupling attenuation is
-#: claimed for it -- see README.md, "What this floorplan does not establish".
-ISOLATION_CHANNEL_UM = 20.0
 
 #: Guard-ring tap thickness, um, and the target spacing between tap contacts
 #: along a ring side. 2 um keeps the ring's series resistance low enough that
@@ -362,220 +366,6 @@ RING_PLACEMENT_CLEARANCE_UM = 0.4
 #: footprint an over-estimate, which is the safe direction, and it is filed
 #: upstream rather than worked around silently (README.md, "Tool friction").
 GEN_MIN_W_UM = 0.42
-
-
-# --------------------------------------------------------------------------- #
-# The design cells, and what each is priced as
-# --------------------------------------------------------------------------- #
-#
-# `stdcell` is the nearest gf180mcu_fd_sc_mcu7t5v0 equivalent, priced at its
-# LEF area. `starve` counts the long-channel series devices the cell adds on
-# top of that shape, which no standard cell has; each is measured with
-# `klt gen mos_array`.
-CELL_MODEL: dict[str, dict] = {
-    "ro_stage": {
-        "stdcell": "inv_1",
-        "starve": ["nfet", "pfet"],
-        "note": "minimum-width 3.3 V inverter + two always-on series starve devices",
-    },
-    "ro_nand2": {
-        "stdcell": "nand2_1",
-        "starve": ["nfet", "pfet"],
-        "note": "the ring's stoppable stage: same cell with a second input",
-    },
-    "xor2": {
-        "stdcell": "xor2_1",
-        "starve": [],
-        "note": "the combining gate -- static CMOS, minimum width",
-    },
-    "ro_buf": {
-        "stdcell": "inv_1",
-        "starve": [],
-        "note": (
-            "DR-0018's per-ring output buffer: one unstarved minimum-width "
-            "inverter (pfet W=0.44u / nfet W=0.22u, both L=0.28u), "
-            "instantiated twice (xb1/xb2) and run off the block supply vdd "
-            "-- never off either ring's vddr, which is why it is inventoried "
-            "with the vdd-supplied combiner_sampler region and not with the "
-            "ring that feeds it"
-        ),
-    },
-    "sampler_dff": {
-        "stdcell": "dffrnq_1",
-        "starve": [],
-        "note": "transmission-gate master-slave DFF, async reset (DR-0014)",
-    },
-}
-
-#: Isolation regions, in the order they are placed. `cells` is resolved from
-#: the netlists at run time for the analog regions; the digital region reads
-#: `design/digital_power_estimate.py`'s inventories.
-#:
-#: `supply` names the region's own supply node. Regions with different supply
-#: names are separate branches of the star -- that is what "star routing" means
-#: here, and the schematic already provides the pins (`vddr1`, `vddr2`).
-REGIONS = [
-    {
-        "id": "ring1",
-        "title": "Entropy ring 1",
-        "source": ("netlist", "ro_array_core", "xr1"),
-        "supply": "vddr1",
-        "role": "entropy",
-    },
-    {
-        "id": "ring2",
-        "title": "Entropy ring 2",
-        "source": ("netlist", "ro_array_core", "xr2"),
-        "supply": "vddr2",
-        "role": "entropy",
-    },
-    {
-        # The two DR-0018 output buffers (`xb1`/`xb2`) are inventoried here
-        # rather than with the ring each one buffers: DR-0018 runs both off
-        # the block supply `vdd` -- deliberately, so that neither ring's own
-        # `vddr1`/`vddr2` branch carries the buffer's switching current --
-        # and this is the `vdd` region. The region's *guarded* footprint is
-        # sized from the assembled `combiner_sampler` GDS (`build()`'s own
-        # note), and, as of issue #151, that assembly places and wires both
-        # buffers too -- see `ASSEMBLY_INVENTORY_GAP`'s own docstring for
-        # the gap this closed.
-        "id": "combiner_sampler",
-        "title": "XOR combiner + buffers + samplers",
-        "source": (
-            "netlist+",
-            ("ro_array_core", "xa1"),
-            ("ro_array_core", "ro_buf"),
-            ("sampler_core", "sampler_dff"),
-        ),
-        "supply": "vdd",
-        "role": "boundary",
-    },
-    {
-        "id": "digital",
-        "title": "Conditioner + health tests + interface",
-        "source": ("digital",),
-        "supply": "vddd",
-        "role": "deterministic",
-    },
-]
-
-
-# --------------------------------------------------------------------------- #
-# Netlist reading -- the analog inventory comes from the committed netlist
-# --------------------------------------------------------------------------- #
-
-_UNITS = {"t": 1e12, "g": 1e9, "meg": 1e6, "k": 1e3, "m": 1e-3, "u": 1e-6, "n": 1e-9,
-          "p": 1e-12, "f": 1e-15, "a": 1e-18}
-
-
-def _to_float(token: str, env: dict[str, float]) -> float:
-    """Resolve a SPICE numeric token, following one level of parameter name."""
-    token = token.strip()
-    if token in env:
-        return env[token]
-    match = re.fullmatch(r"([+-]?[\d.]+(?:[eE][+-]?\d+)?)\s*([a-zA-Z]*)", token)
-    if not match:
-        raise FlowError(f"cannot read numeric token {token!r}")
-    value = float(match.group(1))
-    suffix = match.group(2).lower()
-    if suffix:
-        for name, scale in sorted(_UNITS.items(), key=lambda kv: -len(kv[0])):
-            if suffix.startswith(name):
-                return value * scale
-        raise FlowError(f"unknown unit suffix in {token!r}")
-    return value
-
-
-def read_subckts(path: Path) -> dict[str, list[str]]:
-    """Return {subckt name: body lines}, with `+` continuations joined."""
-    text = join_spice_continuations(path.read_text())
-    blocks: dict[str, list[str]] = {}
-    for match in re.finditer(r"^\.subckt\s+(\S+)(.*?)^\.ends", text, re.M | re.S):
-        name = match.group(1)
-        body = [
-            line.strip()
-            for line in match.group(2).splitlines()
-            if line.strip() and not line.strip().startswith("*")
-        ]
-        blocks[name] = body
-    return blocks
-
-
-def _params(tokens: list[str], env: dict[str, float]) -> dict[str, float]:
-    out: dict[str, float] = {}
-    for token in tokens:
-        if "=" in token:
-            key, _, value = token.partition("=")
-            out[key.strip().lower()] = _to_float(value, env)
-    return out
-
-
-def expand_instance(
-    subckts: dict[str, list[str]], name: str, env: dict[str, float]
-) -> Counter:
-    """Count `CELL_MODEL` leaf cells beneath one subcircuit instance."""
-    if name in CELL_MODEL:
-        return Counter({name: 1})
-    counts: Counter = Counter()
-    for line in subckts.get(name, []):
-        tokens = line.split()
-        if not tokens or not tokens[0].lower().startswith("x"):
-            continue
-        positional = [t for t in tokens[1:] if "=" not in t]
-        if not positional:
-            continue
-        child = positional[-1]
-        if child not in subckts and child not in CELL_MODEL:
-            continue  # a primitive device card, not a subcircuit instance
-        child_env = dict(env)
-        child_env.update(_params(tokens[1:], env))
-        counts.update(expand_instance(subckts, child, child_env))
-    return counts
-
-
-def instance_counts(subckts: dict[str, list[str]], parent: str, instance: str) -> Counter:
-    """Expand exactly one named instance inside `parent` (e.g. `xr1`)."""
-    for line in subckts.get(parent, []):
-        tokens = line.split()
-        if not tokens or tokens[0] != instance:
-            continue
-        positional = [t for t in tokens[1:] if "=" not in t]
-        return expand_instance(subckts, positional[-1], _params(tokens[1:], {}))
-    raise FlowError(f"instance {instance!r} not found in .subckt {parent}")
-
-
-def all_instances_of(subckts: dict[str, list[str]], parent: str, child: str) -> Counter:
-    """Expand every instance of `child` directly inside `parent`."""
-    counts: Counter = Counter()
-    found = False
-    for line in subckts.get(parent, []):
-        tokens = line.split()
-        if not tokens or not tokens[0].lower().startswith("x"):
-            continue
-        positional = [t for t in tokens[1:] if "=" not in t]
-        if positional and positional[-1] == child:
-            found = True
-            counts.update(expand_instance(subckts, child, _params(tokens[1:], {})))
-    if not found:
-        raise FlowError(f"no instance of {child!r} inside .subckt {parent}")
-    return counts
-
-
-def starve_geometry(subckts: dict[str, list[str]], parent: str, instance: str) -> dict:
-    """The drawn W/L of the starve devices under one ring instance."""
-    for line in subckts.get(parent, []):
-        tokens = line.split()
-        if not tokens or tokens[0] != instance:
-            continue
-        params = _params(tokens[1:], {})
-        # Rounded because these come back through a float unit conversion
-        # (0.220u -> 0.21999999999999997) and they end up in a committed
-        # artefact; 1 nm is well under the PDK's 5 nm grid.
-        return {
-            "w_um": round(params["wstv"] * 1e6, 3),
-            "l_um": round(params["lstv"] * 1e6, 3),
-        }
-    raise FlowError(f"instance {instance!r} not found in .subckt {parent}")
 
 
 # --------------------------------------------------------------------------- #
@@ -1345,6 +1135,147 @@ def compare_interface(extracted: dict, expected_names: Counter, pin_count) -> li
     return problems
 
 
+def _nets_by_label(net_names: list[str]) -> dict[str, list[str]]:
+    """`{label: [every extracted net name carrying that label, in extraction
+    order]}`. KLayout joins the labels found on one electrical net into a
+    single `'|'`-separated name, so splitting that name back apart recovers
+    the label set -- which is what the chip-pin and supply checks are
+    actually about."""
+    nets_by_label: dict[str, list[str]] = {}
+    for name in net_names:
+        for label in name.split("|"):
+            nets_by_label.setdefault(label, []).append(name)
+    return nets_by_label
+
+
+def _check_drawn_connectivity(
+    routes: list[dict], net_names: list[str], promotions: tuple[str, ...],
+) -> list[str]:
+    """Verdict 1 of `check_interregion`: every drawn net carries its own
+    label on its trunk, so exactly one extracted net must carry that label.
+    Two nets carrying it means an endpoint pair never joined (the unrouted
+    floorplan's own signature: two nets named `clk`, two named `rst_n`,
+    four named `vss`); zero means the label landed on no conductor at all.
+
+    A drawn net that reaches `digital` may come back under `digital`'s DEF
+    net name instead of its trunk label (`--def-net-names`; measured under
+    klt 0.6.0, gf180-trng#315: the joined `ring_bit1` net is reported as
+    `ring_bit[0]`), so the carriers are the extracted nets carrying *any*
+    label in `interregion.route_net_labels`. Counting the trunk label alone
+    read a joined `ring_bit*` net as zero carriers and an unjoined one
+    (`ring_bit[1]` plus `q|ring_bit2`) as one -- inverted. This is still a
+    label check; per-endpoint conductor membership is evidenced separately
+    (layout/floorplan/README.md, gf180-trng#315).
+
+    `promotions` names the labels two electrically separate nets
+    legitimately share (`DUPLICATE_PIN_NAME_PROMOTIONS`); each of those
+    expects exactly two carriers, so `vss`'s own three region returns
+    failing to join (four carriers, the unrouted floorplan's measured
+    signature) is still caught."""
+    problems: list[str] = []
+    for route in routes:
+        accepted = interregion.route_net_labels(
+            {"name": route["net"], "endpoints": route["endpoints"]})
+        carriers = [name for name in net_names if accepted & set(name.split("|"))]
+        expected_carriers = 2 if route["net"] in promotions else 1
+        if len(carriers) != expected_carriers:
+            problems.append(
+                f"drawn net {route['net']!r} is carried by {len(carriers)} "
+                f"extracted net(s) {carriers} -- expected {expected_carriers}; "
+                "more than that means its declared endpoints are not "
+                "electrically joined"
+            )
+    return problems
+
+
+def _check_chip_pin_labels(
+    routes: list[dict], nets_by_label: dict[str, list[str]],
+) -> list[str]:
+    """Verdict 2 of `check_interregion`: the chip-pin label table itself
+    (`interregion.REGION_CELL_LABELS`), which the expected pin count is
+    derived from. Checked against what the extraction actually reports
+    rather than assumed, so a cell that gains or loses a pin label fails
+    here instead of quietly moving the expected count.
+
+    A chip-pin net with no carrier at all is not a disagreement with the
+    table -- an absent net is the interface comparison's own report
+    (`compare_interface`)."""
+    problems: list[str] = []
+    for route in routes:
+        if not route["chip_pin"]:
+            continue
+        expected = interregion.extracted_label_set(route["net"])
+        for carrier in nets_by_label.get(route["net"], []):
+            found = set(carrier.split("|"))
+            if found != expected:
+                problems.append(
+                    f"chip-pin net {route['net']!r} came back labelled "
+                    f"{sorted(found)}; interregion.REGION_CELL_LABELS predicts "
+                    f"{sorted(expected)} -- the predicted set is what the "
+                    "expected pin count is derived from, so it has to be "
+                    "corrected rather than ignored"
+                )
+    return problems
+
+
+def _check_supply_separation(
+    net_names: list[str], nets_by_label: dict[str, list[str]],
+) -> tuple[dict[str, str | None], list[str]]:
+    """Verdict 3 of `check_interregion`: supply separation (phase 1's
+    DO-NOT-MERGE invariant, `SUPPLY_NETS`). Returns `(supply_names,
+    problems)`, where `supply_names` is `{supply net: the extracted net
+    carrying its label, or None when none does}`. A shared strap shows up
+    as one extracted net carrying two supply-branch labels, or as two
+    branches resolving to the same extracted net."""
+    problems: list[str] = []
+    merged_supplies = sorted(
+        name for name in net_names
+        if sum(token in name.split("|") for token in SUPPLY_NETS) > 1
+    )
+    if merged_supplies:
+        problems.append(
+            "extracted net(s) carrying two supply-branch labels at once (a "
+            f"shared strap before the star point): {merged_supplies}"
+        )
+    supply_names = {
+        name: (nets_by_label.get(name) or [None])[0] for name in SUPPLY_NETS
+    }
+    resolved = [name for name, found in supply_names.items() if found is not None]
+    if len(set(supply_names[name] for name in resolved)) != len(resolved):
+        problems.append(
+            f"two supply branches resolve to the same extracted net: {supply_names}"
+        )
+    return supply_names, problems
+
+
+def _check_composed_lvs(ref_path: Path, ref_top: str) -> tuple[dict, list[str], list[str]]:
+    """Verdict 4 of `check_interregion`: `klt lvs` over the netlist
+    `run_extract_composed` wrote, against `ref_path`/`ref_top`, both sides
+    flattened (`options.flatten_layout`/`flatten_reference`) -- the layout
+    side is flat by construction once the standard cells are abstracted,
+    while the reference is four `.SUBCKT` instantiations, so neither can
+    pair against the other hierarchically.
+
+    Returns `(report, unexpected categories, problems)`: a status other
+    than `match`, or any mismatch category outside `ALLOWED_LVS_CATEGORIES`
+    other than `topology.flattened`, is a problem."""
+    lvs = run_lvs(
+        None, "trng_floorplan", ref_path, ref_top, "trng_floorplan",
+        layout_netlist=WORK_DIR / "trng_floorplan.extracted.spice",
+        options={"flatten_layout": True, "flatten_reference": True},
+    )
+    lvs_categories = set((lvs.get("category_counts") or {}).keys())
+    lvs_bad = sorted(lvs_categories - ALLOWED_LVS_CATEGORIES - {"topology.flattened"})
+    problems: list[str] = []
+    if lvs["status"] != "match" or lvs_bad:
+        problems.append(
+            f"composed LVS is {lvs['status']} with "
+            f"{lvs.get('mismatch_count')} mismatch(es); unexpected categories "
+            f"{lvs_bad}"
+        )
+    return lvs, lvs_bad, problems
+
+
 def check_interregion(wiring_plan: dict) -> dict:
     """Hold the composed, routed floorplan to phase 1's own declaration:
     the nets it says cross a region boundary are electrically joined, the
@@ -1396,108 +1327,21 @@ def check_interregion(wiring_plan: dict) -> dict:
 
     extracted = run_extract_composed(declared)
     net_names = [net.get("name") or "" for net in extracted.get("nets") or ()]
-
-    # `{label: [every extracted net name carrying that label]}`. KLayout
-    # joins the labels found on one electrical net into a single `'|'`-
-    # separated name, so splitting that name back apart recovers the label
-    # set -- which is what the two checks below are actually about.
-    nets_by_label: dict[str, list[str]] = {}
-    for name in net_names:
-        for label in name.split("|"):
-            nets_by_label.setdefault(label, []).append(name)
+    nets_by_label = _nets_by_label(net_names)
 
     problems: list[str] = []
-
-    # 1. Connectivity. Every drawn net carries its own label on its trunk,
-    # so exactly one extracted net must carry that label. Two nets carrying
-    # it means an endpoint pair never joined (the unrouted floorplan's own
-    # signature: two nets named `clk`, two named `rst_n`, four named `vss`);
-    # zero means the label landed on no conductor at all.
-    #
-    # A drawn net that reaches `digital` may come back under `digital`'s DEF
-    # net name instead of its trunk label (`--def-net-names`; measured under
-    # klt 0.6.0, gf180-trng#315: the joined `ring_bit1` net is reported as
-    # `ring_bit[0]`), so the carriers are the extracted nets carrying *any*
-    # label in `interregion.route_net_labels`. Counting the trunk label alone
-    # read a joined `ring_bit*` net as zero carriers and an unjoined one
-    # (`ring_bit[1]` plus `q|ring_bit2`) as one -- inverted. This is still a
-    # label check; per-endpoint conductor membership is evidenced separately
-    # (layout/floorplan/README.md, gf180-trng#315).
-    for route in wiring_plan["routes"]:
-        accepted = interregion.route_net_labels(
-            {"name": route["net"], "endpoints": route["endpoints"]})
-        carriers = [name for name in net_names if accepted & set(name.split("|"))]
-        # One carrier each, except the one label two electrically separate
-        # nets legitimately share -- see `DUPLICATE_PIN_NAME_PROMOTIONS`.
-        # Even then the count is exact, so `vss`'s own three region returns
-        # failing to join (four carriers, the unrouted floorplan's measured
-        # signature) is still caught.
-        expected_carriers = 2 if route["net"] in DUPLICATE_PIN_NAME_PROMOTIONS else 1
-        if len(carriers) != expected_carriers:
-            problems.append(
-                f"drawn net {route['net']!r} is carried by {len(carriers)} "
-                f"extracted net(s) {carriers} -- expected {expected_carriers}; "
-                "more than that means its declared endpoints are not "
-                "electrically joined"
-            )
-
-    # 2. The chip-pin label table itself (`interregion.REGION_CELL_LABELS`),
-    # which the expected pin count above is derived from. Checked against
-    # what the extraction actually reports rather than assumed, so a cell
-    # that gains or loses a pin label fails here instead of quietly moving
-    # the expected count.
-    for route in wiring_plan["routes"]:
-        if not route["chip_pin"]:
-            continue
-        expected = interregion.extracted_label_set(route["net"])
-        for carrier in nets_by_label.get(route["net"], []):
-            found = set(carrier.split("|"))
-            if found != expected:
-                problems.append(
-                    f"chip-pin net {route['net']!r} came back labelled "
-                    f"{sorted(found)}; interregion.REGION_CELL_LABELS predicts "
-                    f"{sorted(expected)} -- the predicted set is what the "
-                    "expected pin count is derived from, so it has to be "
-                    "corrected rather than ignored"
-                )
-
-    # 3. Supply separation (phase 1's DO-NOT-MERGE invariant). A shared
-    # strap would show up as one extracted net carrying two supply labels.
-    merged_supplies = sorted(
-        name for name in net_names
-        if sum(token in name.split("|") for token in SUPPLY_NETS) > 1
-    )
-    if merged_supplies:
-        problems.append(
-            "extracted net(s) carrying two supply-branch labels at once (a "
-            f"shared strap before the star point): {merged_supplies}"
-        )
-    supply_names = {
-        name: (nets_by_label.get(name) or [None])[0] for name in SUPPLY_NETS
-    }
-    resolved = [name for name, found in supply_names.items() if found is not None]
-    if len(set(supply_names[name] for name in resolved)) != len(resolved):
-        problems.append(
-            f"two supply branches resolve to the same extracted net: {supply_names}"
-        )
+    problems.extend(_check_drawn_connectivity(
+        wiring_plan["routes"], net_names, DUPLICATE_PIN_NAME_PROMOTIONS))
+    problems.extend(_check_chip_pin_labels(wiring_plan["routes"], nets_by_label))
+    supply_names, supply_problems = _check_supply_separation(net_names, nets_by_label)
+    problems.extend(supply_problems)
 
     pin_count = extracted.get("pin_count")
     problems.extend(interface_problems)
     problems.extend(compare_interface(extracted, expected_names, pin_count))
 
-    lvs = run_lvs(
-        None, "trng_floorplan", ref_path, ref_top, "trng_floorplan",
-        layout_netlist=WORK_DIR / "trng_floorplan.extracted.spice",
-        options={"flatten_layout": True, "flatten_reference": True},
-    )
-    lvs_categories = set((lvs.get("category_counts") or {}).keys())
-    lvs_bad = sorted(lvs_categories - ALLOWED_LVS_CATEGORIES - {"topology.flattened"})
-    if lvs["status"] != "match" or lvs_bad:
-        problems.append(
-            f"composed LVS is {lvs['status']} with "
-            f"{lvs.get('mismatch_count')} mismatch(es); unexpected categories "
-            f"{lvs_bad}"
-        )
+    lvs, lvs_bad, lvs_problems = _check_composed_lvs(ref_path, ref_top)
+    problems.extend(lvs_problems)
 
     return {
         "declared_pins": len(declared),
@@ -1520,88 +1364,11 @@ def check_interregion(wiring_plan: dict) -> dict:
 
 
 # --------------------------------------------------------------------------- #
-# Area model
-# --------------------------------------------------------------------------- #
-
-
-def load_stdcell_areas(pdk) -> tuple[dict[str, float], Path]:
-    lef = (
-        pdk.path
-        / "libs.ref"
-        / area_estimate.STDCELL_LIB
-        / "lef"
-        / f"{area_estimate.STDCELL_LIB}.lef"
-    )
-    if not lef.is_file():
-        raise FlowError(f"standard-cell LEF not found at {lef}")
-    return area_estimate.load_cell_areas(lef), lef
-
-
-def stdcell_area(areas: dict[str, float], suffix: str) -> float:
-    key = f"{area_estimate.STDCELL_LIB}__{suffix}"
-    if key not in areas:
-        raise FlowError(f"{key} not found in the LEF")
-    return areas[key]
-
-
-def digital_inventory() -> tuple[Counter, list[tuple[str, Counter, bool]]]:
-    """The three digital blocks' cell inventories, from the one copy of them."""
-    per_block: list[tuple[str, Counter, bool]] = []
-    shipped: Counter = Counter()
-    for name, inventory, is_shipped in digital.BLOCKS:
-        counts: Counter = Counter()
-        for entry in inventory:
-            counts.update(entry[1])
-        per_block.append((name, counts, is_shipped))
-        if is_shipped:
-            shipped.update(counts)
-    return shipped, per_block
-
-
-# --------------------------------------------------------------------------- #
-# The flow, stage by stage
+# Floorplan build stages
 #
-# `build()` at the end of this section is the sequence of these, and nothing
-# else. Each function below is one of the numbered stages that function used
-# to carry inline, taking and returning exactly the values the later stages
-# read. Stages 1 and 5 -- the inventories and the area rollup -- shell out to
-# no tool, so they are exercised on every push by
-# `layout/tests/test_floorplan_stages.py`; every other stage needs `klt` and
-# an installed PDK and is covered by the whole-report comparison this script
-# performs in its default mode.
+# `build()` calls the inventory and area rollup stages in `area_model` and
+# uses the stages below to measure devices and compose and check the GDS.
 # --------------------------------------------------------------------------- #
-
-
-def region_inventories(
-    core: dict[str, list[str]], sampler: dict[str, list[str]]
-) -> dict[str, Counter]:
-    """Stage 1: each isolation region's cell inventory, expanded from the
-    committed netlists rather than typed in here. Tool-free."""
-    inventories: dict[str, Counter] = {
-        "ring1": instance_counts(core, "ro_array_core", "xr1"),
-        "ring2": instance_counts(core, "ro_array_core", "xr2"),
-        # `ro_buf` (issue #144): `design/ro_array_core.spice`'s `xb1`/`xb2`
-        # are `vdd`-supplied per DR-0018, so they are inventoried in this
-        # region and not in `ring1`/`ring2`. Read from the netlist by cell
-        # name -- `all_instances_of` -- rather than by instance name, so a
-        # third buffer appearing in a future export is counted without an
-        # edit here.
-        "combiner_sampler": (
-            instance_counts(core, "ro_array_core", "xa1")
-            + all_instances_of(core, "ro_array_core", "ro_buf")
-            + all_instances_of(sampler, "sampler_core", "sampler_dff")
-        ),
-    }
-    return inventories
-
-
-def starve_geometries(core: dict[str, list[str]]) -> dict[str, dict]:
-    """Stage 1: the two rings' series starve-device geometry, from the same
-    netlist. Tool-free -- stage 2 is what measures a footprint for it."""
-    return {
-        "ring1": starve_geometry(core, "ro_array_core", "xr1"),
-        "ring2": starve_geometry(core, "ro_array_core", "xr2"),
-    }
 
 
 def measure_starve_devices(starve: dict[str, dict], variant: str) -> dict[str, dict]:
@@ -1636,18 +1403,6 @@ def measure_starve_devices(starve: dict[str, dict], variant: str) -> dict[str, d
             )
     print()
     return device_footprints
-
-
-def starve_area(
-    starve: dict[str, dict],
-    device_footprints: dict[str, dict],
-    region_id: str,
-    flavor: str,
-) -> float:
-    """One starve device's measured footprint, as stage 3 prices it."""
-    geometry = starve[region_id]
-    key = f"{flavor}_w{geometry['w_um']:.3f}_l{geometry['l_um']:.3f}"
-    return device_footprints[key]["footprint_um2"]
 
 
 def build_regions(
@@ -1985,109 +1740,6 @@ def report_interregion(wiring: dict) -> dict:
     return interregion_check
 
 
-def isolation_channels(regions: list[dict]) -> list[dict]:
-    """Stage 5: the isolation channel between each pair of neighbours.
-
-    A channel is charged at its declared width times the height of the taller
-    of the two regions it separates. Charging every channel the full row
-    height instead would bill the two 17 um rings for the digital block's
-    354 um -- an artefact of the 1-D row the composer supports, not a
-    property of the floorplan. Tool-free.
-    """
-    channels = []
-    for left, right in zip(regions, regions[1:]):
-        span = max(left["guarded_h_um"], right["guarded_h_um"])
-        channels.append({
-            "between": [left["id"], right["id"]],
-            "width_um": ISOLATION_CHANNEL_UM,
-            "span_um": span,
-            "area_um2": round(ISOLATION_CHANNEL_UM * span, 2),
-        })
-    return channels
-
-
-def _subtotal(regions: list[dict], channels: list[dict], predicate) -> dict:
-    """One `rollup.subtotals` entry: the regions `predicate` picks, plus only
-    the channels that lie wholly between two of them."""
-    picked = [r for r in regions if predicate(r)]
-    ids = {r["id"] for r in picked}
-    channel_area = sum(
-        c["area_um2"] for c in channels if set(c["between"]) <= ids
-    )
-    guarded = sum(r["guarded_area_um2"] for r in picked)
-    return {
-        "regions": sorted(ids),
-        "cell_area_um2": round(sum(r["cell_area_um2"] for r in picked), 2),
-        "guarded_area_um2": round(guarded, 2),
-        "isolation_channel_area_um2": round(channel_area, 2),
-        "area_um2": round(guarded + channel_area, 2),
-        "share_of_budget_pct": round(
-            100.0 * (guarded + channel_area) / AREA_BUDGET_UM2, 2
-        ),
-    }
-
-
-def build_rollup(
-    regions: list[dict],
-    channels: list[dict],
-    row_bbox: dict,
-    digital_blocks: list[tuple[str, Counter, bool]],
-    stdcells: dict[str, float],
-) -> dict:
-    """Stage 5: the area rollup against the README `Area` row. Tool-free --
-    every input is already measured by the stages above."""
-    guarded_total = sum(region["guarded_area_um2"] for region in regions)
-    channel_total = sum(channel["area_um2"] for channel in channels)
-    cell_total = sum(region["cell_area_um2"] for region in regions)
-
-    rollup = {
-        "budget_um2": AREA_BUDGET_UM2,
-        "cell_area_um2": round(cell_total, 2),
-        "isolation_channel_um": ISOLATION_CHANNEL_UM,
-        "channels": channels,
-        "guarded_region_area_um2": round(guarded_total, 2),
-        "isolation_channel_area_um2": round(channel_total, 2),
-        "floorplan_area_um2": round(guarded_total + channel_total, 2),
-        "row_bbox_um": {
-            "w": round(row_bbox["x1"] - row_bbox["x0"], 3),
-            "h": round(row_bbox["y1"] - row_bbox["y0"], 3),
-        },
-        "placed_area_um2": {
-            f"{int(u * 100)}pct": round(sum(r["placed_area_um2"][f"{int(u*100)}pct"] for r in regions), 2)
-            for u in UTILISATION
-        },
-        "subtotals": {
-            "analog": _subtotal(regions, channels, lambda r: r["role"] in ("entropy", "boundary")),
-            "digital": _subtotal(regions, channels, lambda r: r["role"] == "deterministic"),
-        },
-    }
-    rollup["share_of_budget_pct"] = round(
-        100.0 * rollup["floorplan_area_um2"] / AREA_BUDGET_UM2, 1
-    )
-
-    # The DR-0016 per-ring liveness monitor is shipped RTL (#71) but
-    # `digital_power_estimate.BLOCKS` still carries it as not-shipped, so it
-    # is not in the totals above. Priced separately rather than either
-    # silently included or silently dropped.
-    liveness = next(
-        (counts for name, counts, shipped in digital_blocks if not shipped), Counter()
-    )
-    liveness_area = sum(stdcell_area(stdcells, k) * v for k, v in liveness.items())
-    rollup["excluded"] = {
-        "ring_liveness_monitor_DR0016": {
-            "cells": sum(liveness.values()),
-            "cell_area_um2": round(liveness_area, 2),
-            "note": (
-                "shipped by #71 but flagged shipped=False in "
-                "design/digital_power_estimate.BLOCKS; excluded from the "
-                "totals above so this script reports exactly what that "
-                "inventory declares"
-            ),
-        }
-    }
-    return rollup
-
-
 def write_normalised_gds() -> str:
     """Timestamp-normalise the composed stream, keep the normalised copy
     beside it, and return the sha256 the report commits."""
@@ -2097,9 +1749,7 @@ def write_normalised_gds() -> str:
 
 
 def build(pdk) -> dict:
-    """Run every stage, in order, and return the report that gets
-    committed/compared. Each stage is one function above, named for the
-    numbered banner it used to be introduced by."""
+    """Run the floorplan stages in order and return the report for comparison."""
     variant = pdk.variant
     stdcells, lef = load_stdcell_areas(pdk)
 
@@ -2353,27 +2003,15 @@ def compare_artefacts(report: dict) -> list[str]:
     return drift
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--write", action="store_true",
-                        help="refresh the committed artefacts under layout/floorplan/")
-    parser.add_argument("--require-tools", action="store_true",
-                        help="fail instead of skipping when klt or the PDK is absent")
-    parser.add_argument("--list", action="store_true",
-                        help="print the region table and exit")
-    args = parser.parse_args(argv)
-
-    if args.list:
-        print_table()
-        return EXIT_OK
-
+def _preflight_checks(*, write: bool) -> bool:
+    """Tool-free preflight checks; print diagnostics and return False on failure."""
     # Issue #221's own self-check: the declared inter-region net list
     # (`design/floorplan_netlist.py`) against the four regions' own
     # committed reference netlists, and the committed composed LVS
     # reference against what that declaration currently generates. Neither
     # needs `klt` or a PDK, so both run before the tool-availability gate
-    # below and independently of it -- a broken declaration must fail this
-    # script even on a runner with no PDK installed, not silently SKIP.
+    # in `main` and independently of it -- a broken declaration must fail
+    # this script even on a runner with no PDK installed, not silently SKIP.
     netlist_problems = floorplan_netlist.validate_inter_region_nets()
     if netlist_problems:
         print(
@@ -2382,8 +2020,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         for problem in netlist_problems:
             print(f"  - {problem}")
-        return EXIT_FAIL
-    if args.write:
+        return False
+    if write:
         written_ref = floorplan_netlist.write_lvs_reference()
         print(f"wrote  {written_ref.relative_to(REPO_ROOT)}")
     else:
@@ -2395,49 +2033,27 @@ def main(argv: list[str] | None = None) -> int:
                 "design/floorplan_netlist.py's own declaration -- re-run "
                 "with --write to refresh it"
             )
-            return EXIT_FAIL
+            return False
     print()
 
     # Issue #447: the committed whole-block `klt erc` report must pin the
     # committed stream and spec by hash. Hash/JSON reads only -- no `klt`
     # needed -- so it runs before the tool gate, like the check above. Under
-    # `--write` the report is regenerated below instead.
-    if not args.write:
+    # `--write` the report is regenerated later instead.
+    if not write:
         erc_stale = erc_supply.freshness_problems()
         if erc_stale:
             print("FAIL: layout/floorplan/reports/erc-supply.json is not current evidence:")
             for problem in erc_stale:
                 print(f"  - {problem}")
-            return EXIT_FAIL
+            return False
         print("ok   reports/erc-supply.json pins the committed stream and spec")
         print()
+    return True
 
-    version = klt_version()
-    pdk = resolve_pdk()
-    skip = report_missing(
-        missing_tools(klt_version=version, pdk=pdk),
-        require_tools=args.require_tools,
-        what="floorplan build",
-        hint="Install them to rebuild the floorplan",
-    )
-    if skip is not None:
-        return skip
 
-    print(f"klt:  {version}")
-    print(f"pdk:  {pdk.variant} @ {pdk.version} ({pdk.source})")
-    print(f"deck: {DECK}")
-    print()
-
-    WORK_DIR.mkdir(parents=True, exist_ok=True)
-
-    try:
-        report = build(pdk)
-    except FlowError as exc:
-        print(f"FAIL: {exc}")
-        return EXIT_FAIL
-
-    print_report(report)
-
+def build_failures(report: dict) -> list[str]:
+    """Pure pass/fail evaluation of a build report; one message per failure."""
     failures: list[str] = []
     new_drc = report["drc_new_violations_from_composition"]
     if new_drc["count"]:
@@ -2482,19 +2098,28 @@ def main(argv: list[str] | None = None) -> int:
     # `check_interregion` collects them so each one fails with its own
     # message rather than as one opaque "connectivity check failed".
     failures.extend(report["interregion"]["check"]["problems"])
+    return failures
 
-    if args.write:
+
+def _reconcile_artefacts(report: dict, *, write: bool) -> list[str] | None:
+    """Write (``write``) or compare the committed artefacts.
+
+    Returns the failure messages, or None when the run must abort (the
+    ``FAIL: ...`` line has already been printed).
+    """
+    failures: list[str] = []
+    if write:
         written = write_artefacts(report)
         print(f"== artefacts ==\n  wrote {len(written)} files under layout/floorplan/")
         # Issue #447: whole-block supply ERC over the stream just written.
         # The report is written even when it carries findings (failed
-        # evidence is retained); the run then fails below.
+        # evidence is retained); the run then fails in the caller.
         print("== supply ERC (klt erc, one run; takes minutes) ==")
         try:
             erc_report = erc_supply.run_erc(_shared_run_klt)
         except (FlowError, RuntimeError) as exc:
             print(f"FAIL: {exc}")
-            return EXIT_FAIL
+            return None
         erc_supply.REPORT.write_text(json.dumps(erc_report, indent=2) + "\n")
         print(f"  wrote {erc_supply.REPORT.relative_to(REPO_ROOT)}")
         failures.extend(erc_supply.report_problems(erc_report))
@@ -2508,6 +2133,57 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print("  ok   committed artefacts match this run")
     print()
+    return failures
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--write", action="store_true",
+                        help="refresh the committed artefacts under layout/floorplan/")
+    parser.add_argument("--require-tools", action="store_true",
+                        help="fail instead of skipping when klt or the PDK is absent")
+    parser.add_argument("--list", action="store_true",
+                        help="print the region table and exit")
+    args = parser.parse_args(argv)
+
+    if args.list:
+        print_table()
+        return EXIT_OK
+
+    if not _preflight_checks(write=args.write):
+        return EXIT_FAIL
+
+    version = klt_version()
+    pdk = resolve_pdk()
+    skip = report_missing(
+        missing_tools(klt_version=version, pdk=pdk),
+        require_tools=args.require_tools,
+        what="floorplan build",
+        hint="Install them to rebuild the floorplan",
+    )
+    if skip is not None:
+        return skip
+
+    print(f"klt:  {version}")
+    print(f"pdk:  {pdk.variant} @ {pdk.version} ({pdk.source})")
+    print(f"deck: {DECK}")
+    print()
+
+    WORK_DIR.mkdir(parents=True, exist_ok=True)
+
+    try:
+        report = build(pdk)
+    except FlowError as exc:
+        print(f"FAIL: {exc}")
+        return EXIT_FAIL
+
+    print_report(report)
+
+    failures = build_failures(report)
+    reconciled = _reconcile_artefacts(report, write=args.write)
+    if reconciled is None:
+        return EXIT_FAIL
+    failures.extend(reconciled)
 
     if failures:
         print(f"FAIL: {len(failures)} check(s) not met")

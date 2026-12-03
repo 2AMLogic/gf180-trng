@@ -256,6 +256,76 @@ class ParseTests(unittest.TestCase):
         )
 
 
+class ClassifyRunTests(unittest.TestCase):
+    """Direct unit tests for the pure log-classification helper ``_classify_run``."""
+
+    def setUp(self):
+        self.tb = testbench.Testbench(
+            directory=Path("/tmp/tb"),
+            slug="x",
+            netlist=Path("/tmp/tb/x.spice"),
+            measure={"vout": "v(out)", "iq": "-i(v1)"},
+        )
+        self.point = corners.build_grid(corners.resolve_corners(["tt"]), (27,), [3.3])[0]
+        self.deck = Path("/tmp/work/tt_27c_3.30v.spice")
+        self.log = Path("/tmp/work/tt_27c_3.30v.log")
+
+    def test_clean_output_returns_ok_result(self):
+        result = runner._classify_run(
+            self.tb, self.point, 7, self.deck, self.log,
+            "m_vout = 1.65\nm_iq = -1.2e-5\n", 0, 0.42, 4321,
+        )
+        self.assertEqual(result.status, "ok")
+        self.assertEqual(result.measurements, {"vout": 1.65, "iq": -1.2e-5})
+        self.assertEqual(result.missing, [])
+        self.assertEqual(result.non_finite, [])
+        self.assertEqual(result.seed, 7)
+        self.assertEqual(result.seconds, 0.42)
+        self.assertEqual(result.deck_name, "tt_27c_3.30v.spice")
+        self.assertEqual(result.log_name, "tt_27c_3.30v.log")
+        self.assertEqual(result.message, "")
+        self.assertEqual(result.pid, 4321)
+
+    def test_no_measurements_parsed_when_all_missing(self):
+        result = runner._classify_run(
+            self.tb, self.point, None, self.deck, self.log,
+            "Circuit: * x\n", 0, 0.1, 100,
+        )
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.missing, ["vout", "iq"])
+        self.assertEqual(result.message, "no measurements parsed")
+
+    def test_partial_missing_names_only_absent_measurements(self):
+        result = runner._classify_run(
+            self.tb, self.point, None, self.deck, self.log,
+            "m_vout = 3.3\n", 0, 0.1, 100,
+        )
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.measurements, {"vout": 3.3})
+        self.assertEqual(result.missing, ["iq"])
+        self.assertEqual(result.message, "missing measurements: iq")
+
+    def test_all_failure_reasons_join_in_order(self):
+        output = "\n".join([
+            "Error: transient step too small",
+            "m_vout = nan",
+        ])
+        result = runner._classify_run(
+            self.tb, self.point, None, self.deck, self.log,
+            output, 2, 1.5, 999,
+        )
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.non_finite, ["vout"])
+        self.assertEqual(result.missing, ["iq"])
+        self.assertEqual(
+            result.message,
+            "ngspice exit 2; Error: transient step too small; "
+            "non-finite measurements: vout (vout = nan); "
+            "missing measurements: iq",
+        )
+        self.assertEqual(result.pid, 999)
+
+
 class RunPointContractTests(unittest.TestCase):
     """run_point enforces the 'no seed, no evidence' rule at the API level
     (before ever invoking ngspice)."""

@@ -44,6 +44,7 @@ from layout.pex.build import (  # noqa: E402
     _match_positional,
     _ntap_port_order,
     _positional_args,
+    _ring_routed_ntap_subckt,
     _tap_positions,
 )
 
@@ -204,7 +205,7 @@ class GateNodesTests(unittest.TestCase):
 
 
 class PortOrderTests(unittest.TestCase):
-    """`_positional_args` and `_ntap_port_order`."""
+    """`_positional_args`, `_ntap_port_order`, and `_ring_routed_ntap_subckt`."""
 
     def test_identified_positions_keep_names_others_numbered(self):
         args = _positional_args(6, {1: "en", 4: "ro"}, "n")
@@ -240,6 +241,32 @@ class PortOrderTests(unittest.TestCase):
             self.assertNotIn(name, order)
             self.assertNotIn(f"{name}__rx", order)
         self.assertEqual(len(order), 2 * TAP_COUNT - 1)
+
+    def test_ring_routed_ntap_subckt_matches_port_order_and_xcore_receivers(self):
+        port_map = _ring_port_map(14)
+        positions = _tap_positions(14, port_map)
+        order = _ntap_port_order(14, port_map, positions)
+        subckt = _ring_routed_ntap_subckt(
+            "ro_ring11_routed_ntap", "ro_ring11", 14, port_map, positions
+        )
+
+        # Header: en n1 n2 ro n3 n4 vddr n5 n6 n7 vss n8 n9 n10
+        expected_args = [
+            "en", "n1", "n2", "ro", "n3", "n4", "vddr",
+            "n5", "n6", "n7", "vss", "n8", "n9", "n10",
+        ]
+        expected_receivers = [
+            "n1__rx", "n2__rx", "ro__rx", "n3__rx", "n4__rx",
+            "n5__rx", "n6__rx", "n7__rx", "n8__rx", "n9__rx", "n10__rx",
+        ]
+        self.assertEqual(
+            subckt.splitlines(),
+            [
+                f".subckt ro_ring11_routed_ntap en ro vddr vss {order}",
+                f"xcore {' '.join(expected_args + expected_receivers)} ro_ring11_ntap",
+                ".ends",
+            ],
+        )
 
 
 class CommentSplitHeaderTests(unittest.TestCase):

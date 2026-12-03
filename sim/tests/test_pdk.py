@@ -4,6 +4,7 @@ resolution order."""
 
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,8 @@ sys.path.insert(0, str(SIM_DIR))
 
 from harness import pdk as pdk_mod  # noqa: E402
 
+PDK_ENV_VARS = ("PDK", "PDK_ROOT", "GF180_PDK_PATH")
+
 
 def _make_variant(root: Path, name: str = "gf180mcuD") -> Path:
     variant = root / name
@@ -23,12 +26,23 @@ def _make_variant(root: Path, name: str = "gf180mcuD") -> Path:
     return variant
 
 
-class ResolutionOrderTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+class _PdkDiscoveryCase(unittest.TestCase):
+    """A temporary search root plus an environment with the caller's PDK
+    selection (PDK, PDK_ROOT, GF180_PDK_PATH) removed, so the host cannot
+    change which temporary directory a test resolves; a test that exercises
+    one of those overrides sets it explicitly."""
 
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        env = {k: v for k, v in os.environ.items() if k not in PDK_ENV_VARS}
+        patcher = mock.patch.dict("os.environ", env, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class ResolutionOrderTests(_PdkDiscoveryCase):
     def test_gf180_pdk_path_wins_first(self):
         variant = _make_variant(self.root, "gf180mcuC")
         with mock.patch.dict(
@@ -48,14 +62,9 @@ class ResolutionOrderTests(unittest.TestCase):
                     pdk_mod.find_pdk()
 
     def test_pdk_root_plus_pdk_env_used_when_no_direct_path(self):
-        import os
-
         _make_variant(self.root, "gf180mcuD")
-        env = dict(os.environ)
-        env.pop("GF180_PDK_PATH", None)
-        env["PDK_ROOT"] = str(self.root)
-        env["PDK"] = "gf180mcuD"
-        with mock.patch.dict("os.environ", env, clear=True):
+        env = {"PDK_ROOT": str(self.root), "PDK": "gf180mcuD"}
+        with mock.patch.dict("os.environ", env, clear=False):
             with mock.patch.object(pdk_mod, "_load_config", return_value={}):
                 found = pdk_mod.find_pdk()
         self.assertEqual(found.source, "PDK_ROOT")
@@ -63,17 +72,11 @@ class ResolutionOrderTests(unittest.TestCase):
 
     def test_search_roots_from_committed_config_are_tried(self):
         _make_variant(self.root, "gf180mcuD")
-        import os
-
-        env = dict(os.environ)
-        env.pop("GF180_PDK_PATH", None)
-        env.pop("PDK_ROOT", None)
-        with mock.patch.dict("os.environ", env, clear=True):
-            with mock.patch.object(
-                pdk_mod, "_load_config",
-                return_value={"variant": "gf180mcuD", "search_roots": [str(self.root)]},
-            ):
-                found = pdk_mod.find_pdk()
+        with mock.patch.object(
+            pdk_mod, "_load_config",
+            return_value={"variant": "gf180mcuD", "search_roots": [str(self.root)]},
+        ):
+            found = pdk_mod.find_pdk()
         self.assertTrue(found.source.startswith("search_root:"))
 
     def test_ciel_wins_over_volare_when_both_present(self):
@@ -83,19 +86,13 @@ class ResolutionOrderTests(unittest.TestCase):
         volare_root = self.root / "volare_store"
         _make_variant(ciel_root, "gf180mcuD")
         _make_variant(volare_root, "gf180mcuD")
-        import os
-
-        env = dict(os.environ)
-        env.pop("GF180_PDK_PATH", None)
-        env.pop("PDK_ROOT", None)
-        with mock.patch.dict("os.environ", env, clear=True):
+        with mock.patch.object(
+            pdk_mod, "_load_config", return_value={"variant": "gf180mcuD", "search_roots": []}
+        ):
             with mock.patch.object(
-                pdk_mod, "_load_config", return_value={"variant": "gf180mcuD", "search_roots": []}
+                pdk_mod, "BUILTIN_SEARCH_ROOTS", (str(ciel_root), str(volare_root))
             ):
-                with mock.patch.object(
-                    pdk_mod, "BUILTIN_SEARCH_ROOTS", (str(ciel_root), str(volare_root))
-                ):
-                    found = pdk_mod.find_pdk()
+                found = pdk_mod.find_pdk()
         self.assertEqual(found.path, ciel_root / "gf180mcuD")
         self.assertEqual(found.source, f"search_root:{ciel_root}")
 
@@ -104,37 +101,25 @@ class ResolutionOrderTests(unittest.TestCase):
         # still resolve -- the escape hatch for existing volare users.
         volare_root = self.root / "volare_store"
         _make_variant(volare_root, "gf180mcuD")
-        import os
-
-        env = dict(os.environ)
-        env.pop("GF180_PDK_PATH", None)
-        env.pop("PDK_ROOT", None)
-        with mock.patch.dict("os.environ", env, clear=True):
+        with mock.patch.object(
+            pdk_mod, "_load_config", return_value={"variant": "gf180mcuD", "search_roots": []}
+        ):
             with mock.patch.object(
-                pdk_mod, "_load_config", return_value={"variant": "gf180mcuD", "search_roots": []}
+                pdk_mod,
+                "BUILTIN_SEARCH_ROOTS",
+                (str(self.root / "ciel_store_absent"), str(volare_root)),
             ):
-                with mock.patch.object(
-                    pdk_mod,
-                    "BUILTIN_SEARCH_ROOTS",
-                    (str(self.root / "ciel_store_absent"), str(volare_root)),
-                ):
-                    found = pdk_mod.find_pdk()
+                found = pdk_mod.find_pdk()
         self.assertEqual(found.path, volare_root / "gf180mcuD")
         self.assertEqual(found.source, f"search_root:{volare_root}")
 
     def test_not_found_raises_with_a_helpful_message(self):
-        import os
-
-        env = dict(os.environ)
-        env.pop("GF180_PDK_PATH", None)
-        env.pop("PDK_ROOT", None)
-        with mock.patch.dict("os.environ", env, clear=True):
-            with mock.patch.object(
-                pdk_mod, "_load_config", return_value={"variant": "gf180mcuD", "search_roots": []}
-            ):
-                with mock.patch.object(pdk_mod, "BUILTIN_SEARCH_ROOTS", (str(self.root / "empty"),)):
-                    with self.assertRaises(pdk_mod.PdkNotFound) as ctx:
-                        pdk_mod.find_pdk()
+        with mock.patch.object(
+            pdk_mod, "_load_config", return_value={"variant": "gf180mcuD", "search_roots": []}
+        ):
+            with mock.patch.object(pdk_mod, "BUILTIN_SEARCH_ROOTS", (str(self.root / "empty"),)):
+                with self.assertRaises(pdk_mod.PdkNotFound) as ctx:
+                    pdk_mod.find_pdk()
         message = str(ctx.exception)
         # The hint must lead with ciel (maintained) and still name volare as a
         # recognized alternative for anyone with an existing volare install.
@@ -142,14 +127,9 @@ class ResolutionOrderTests(unittest.TestCase):
         self.assertIn("volare", message)
 
 
-class FindAllVariantDirsTests(unittest.TestCase):
+class FindAllVariantDirsTests(_PdkDiscoveryCase):
     """Tests for the all-roots-walk helper (#39) used only by --check-env
     to surface a PDK variant shadowed under a losing search root."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
 
     def test_no_hits_returns_empty_list(self):
         with mock.patch.object(
@@ -224,17 +204,13 @@ class FindAllVariantDirsTests(unittest.TestCase):
         volare_root = self.root / "volare_store"
         _make_variant(ciel_root, "gf180mcuD")
         _make_variant(volare_root, "gf180mcuD")
-        env = dict(__import__("os").environ)
-        env.pop("GF180_PDK_PATH", None)
-        env.pop("PDK_ROOT", None)
-        with mock.patch.dict("os.environ", env, clear=True):
+        with mock.patch.object(
+            pdk_mod, "_load_config", return_value={"variant": "gf180mcuD", "search_roots": []}
+        ):
             with mock.patch.object(
-                pdk_mod, "_load_config", return_value={"variant": "gf180mcuD", "search_roots": []}
+                pdk_mod, "BUILTIN_SEARCH_ROOTS", (str(ciel_root), str(volare_root))
             ):
-                with mock.patch.object(
-                    pdk_mod, "BUILTIN_SEARCH_ROOTS", (str(ciel_root), str(volare_root))
-                ):
-                    found = pdk_mod.find_pdk()
+                found = pdk_mod.find_pdk()
         self.assertEqual(found.path, ciel_root / "gf180mcuD")
 
 

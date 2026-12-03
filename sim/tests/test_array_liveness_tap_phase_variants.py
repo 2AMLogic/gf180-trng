@@ -19,6 +19,9 @@ shipped-array experiment: the shipped-array residual
    (issue #427): a ``status: superseded`` record is skipped before the latest
    is chosen, so a superseded-only variant is ``None`` when optional and a
    ``RecordError`` when required.
+4. ``_sigma_r2_ratio``, the optional ring-2 lag-1 ratio that ``classify_xsb``
+   and the within-topology ratio table share (issue #1155): present on both
+   sides it is the quotient, absent on either it is ``None``.
 
 Stdlib only: no ngspice, no PDK, no committed record is read.
 """
@@ -186,6 +189,23 @@ class ClassifyXsbTests(unittest.TestCase):
         by_key["xsb-static"].sigma_r2 = {1: 2.0}
         self.assertIn("ring 2: 2.00x", alt.classify_xsb(by_key, REF)[1])
         self.assertIn("ring 2: nanx", self.xsb(1.0, sigma_r2=None)[1])
+
+
+class SigmaR2RatioTests(unittest.TestCase):
+    """``_sigma_r2_ratio`` is the one ring-2 guard ``classify_xsb`` and the
+    ratio table share (issue #1155)."""
+
+    def ratio(self, num: float | None, den: float | None) -> float | None:
+        return alt._sigma_r2_ratio(
+            fv("3 xsb", 1.0, sigma_r2=num), fv("4 xsb-static", 1.0, sigma_r2=den))
+
+    def test_both_sides_present_is_lag_one_over_lag_one(self) -> None:
+        self.assertEqual(self.ratio(4.0, 2.0), 2.0)
+
+    def test_absent_on_either_side_is_none(self) -> None:
+        for num, den in ((None, 2.0), (4.0, None), (None, None)):
+            with self.subTest(num=num, den=den):
+                self.assertIsNone(self.ratio(num, den))
 
 
 class MainCheckTests(unittest.TestCase):
