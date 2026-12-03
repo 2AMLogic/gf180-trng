@@ -206,6 +206,16 @@ class CheckGateTests(StarvedCellTestCase):
         self.write_corpus(spread_1=REF_SPREAD / 30)
         self.assertEqual(self.run_main()[0], 0)
 
+    def test_bad_reduced_supply_spread_fails_only_when_included_in_check(self) -> None:
+        self.write_corpus(spread_1=REF_SPREAD)
+        self.write("2026-08-02-ro-ring5-starved-jitter-redsup-01.md",
+                   jitter_text(spread_1=REF_SPREAD / 30))
+        self.assertEqual(self.run_main("--check")[0], 0)
+        self.assertEqual(self.run_main("--reduced-supply")[0], 0)
+        code, _, err = self.run_main("--check", "--reduced-supply")
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL", err)
+
     def test_missing_corpus_is_an_error(self) -> None:
         code, _, err = self.run_main("--check")
         self.assertEqual(code, 2)
