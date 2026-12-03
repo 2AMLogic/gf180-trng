@@ -213,22 +213,34 @@ EXIT_FAIL = 1
 #                         does not apply". Pinned so the day it changes is
 #                         visible; "unchecked" is not "match", and nothing
 #                         here should be read as a power-delivery verdict.
+
+
+def _matching_lvs(reference: str) -> dict:
+    """Common LVS expectation for a clean MOS cell or block.
+
+    Returns fresh outer and nested dicts pinning the shared deck verdict
+    documented above: match, the single deck-level `topology` warning,
+    verified bodies (`{}`), unchecked power connectivity, and zero errors.
+    """
+    return {
+        "reference": reference,
+        "status": "match",
+        "category_counts": {"topology": 1},
+        "body_unverified": {},
+        "power_connectivity": "unchecked",
+        # Nothing the tool calls an error. That, not `status: match`
+        # alone, is what "the flow accepts a correct cell" means now.
+        "error_count": 0,
+    }
+
+
 EXPECTATIONS: dict[str, dict] = {
     "trng_tc_inv": {
         "why": "known-good: the flow must pass a correct cell",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "trng_tc_inv.spice",
-            "status": "match",
-            # One inverter: 1 NMOS + 1 PMOS, both bodies tied to the drawn
-            # taps, so `body_verification` is `verified` (see above).
-            "category_counts": {"topology": 1},
-            "body_unverified": {},
-            "power_connectivity": "unchecked",
-            # Nothing the tool calls an error. That, not `status: match`
-            # alone, is what "the flow accepts a correct cell" means now.
-            "error_count": 0,
-        },
+        # One inverter: 1 NMOS + 1 PMOS, both bodies tied to the drawn
+        # taps, so `body_verification` is `verified` (see above).
+        "lvs": _matching_lvs("trng_tc_inv.spice"),
     },
     "trng_tc_inv_drcbad": {
         "why": "known-bad geometry: DRC must flag these two rules and no others",
@@ -278,19 +290,9 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/cells/ro_stage",
         "top": "ro_stage",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "ro_stage.spice",
-            "status": "match",
-            # Same one deck-level disclosure (`topology`) every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- this
-            # cell's four devices are all MOS, so nothing else is declared.
-            # Starved inverter: 2 NMOS + 2 PMOS, all four bodies tied to the
-            # drawn taps.
-            "category_counts": {"topology": 1},
-            "body_unverified": {},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Four devices, all MOS (starved inverter: 2 NMOS + 2 PMOS), all four
+        # bodies tied to the drawn taps.
+        "lvs": _matching_lvs("ro_stage.spice"),
     },
     "ro_stage_ring2": {
         # A real design cell, not a flow-bringup fixture -- see
@@ -308,19 +310,10 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/cells/ro_stage_ring2",
         "top": "ro_stage_ring2",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "ro_stage_ring2.spice",
-            "status": "match",
-            # Same one deck-level disclosure (`topology`) every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- this
-            # cell's four devices are all MOS, so nothing else is declared.
-            # Same topology as ro_stage at a different starve width: 2 NMOS
-            # + 2 PMOS, all four bodies tied to the drawn taps.
-            "category_counts": {"topology": 1},
-            "body_unverified": {},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Four devices, all MOS (same topology as ro_stage at a different
+        # starve width: 2 NMOS + 2 PMOS), all four bodies tied to the drawn
+        # taps.
+        "lvs": _matching_lvs("ro_stage_ring2.spice"),
     },
     "ro_nand2": {
         # A real design cell, not a flow-bringup fixture -- see
@@ -336,18 +329,9 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/cells/ro_nand2",
         "top": "ro_nand2",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "ro_nand2.spice",
-            "status": "match",
-            # Same one deck-level disclosure (`topology`) every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- this
-            # cell's six devices are all MOS, so nothing else is declared.
-            # Starved NAND2: 3 NMOS + 3 PMOS as extracted, all bodies tied to the drawn taps.
-            "category_counts": {"topology": 1},
-            "body_unverified": {},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Six devices, all MOS (starved NAND2: 3 NMOS + 3 PMOS as extracted),
+        # all bodies tied to the drawn taps.
+        "lvs": _matching_lvs("ro_nand2.spice"),
     },
     "ro_nand2_ring2": {
         # A real design cell, not a flow-bringup fixture -- see
@@ -366,19 +350,9 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/cells/ro_nand2_ring2",
         "top": "ro_nand2_ring2",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "ro_nand2_ring2.spice",
-            "status": "match",
-            # Same one deck-level disclosure (`topology`) every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- this
-            # cell's six devices are all MOS, so nothing else is declared.
-            # Same topology as ro_nand2 at ring2's starve width: 3 NMOS + 3
-            # PMOS, all bodies tied to the drawn taps.
-            "category_counts": {"topology": 1},
-            "body_unverified": {},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Six devices, all MOS (same topology as ro_nand2 at ring2's starve
+        # width: 3 NMOS + 3 PMOS), all bodies tied to the drawn taps.
+        "lvs": _matching_lvs("ro_nand2_ring2.spice"),
     },
     "ro_buf": {
         # A real design cell, not a flow-bringup fixture -- see
@@ -399,18 +373,9 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/cells/ro_buf",
         "top": "ro_buf",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "ro_buf.spice",
-            "status": "match",
-            # Same one deck-level disclosure (`topology`) every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- this
-            # cell's two devices are both MOS, so nothing else is declared.
-            # One inverter stage: 1 NMOS + 1 PMOS, both tied to the drawn taps.
-            "category_counts": {"topology": 1},
-            "body_unverified": {},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Two devices, both MOS (one inverter stage: 1 NMOS + 1 PMOS), both
+        # tied to the drawn taps.
+        "lvs": _matching_lvs("ro_buf.spice"),
     },
     "power_switch": {
         # A real design cell (issue #707): the PMOS header for the gated digital
@@ -451,18 +416,9 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/cells/xor2",
         "top": "xor2",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "xor2.spice",
-            "status": "match",
-            # Same one deck-level disclosure (`topology`) every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- this
-            # cell's twelve devices are all MOS, so nothing else is
-            # declared. 6 NMOS + 6 PMOS, all bodies tied to the drawn taps.
-            "category_counts": {"topology": 1},
-            "body_unverified": {},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Twelve devices, all MOS (6 NMOS + 6 PMOS), all bodies tied to the
+        # drawn taps.
+        "lvs": _matching_lvs("xor2.spice"),
     },
     "sampler_dff": {
         # A real design cell, not a flow-bringup fixture -- see
@@ -480,19 +436,9 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/cells/sampler_dff",
         "top": "sampler_dff",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "sampler_dff.spice",
-            "status": "match",
-            # Same one deck-level disclosure (`topology`) every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- this
-            # cell's twenty-two devices are all MOS, so nothing else is
-            # declared. 11 NMOS + 11 PMOS (transmission gates count one of
-            # each), all bodies tied to the drawn taps.
-            "category_counts": {"topology": 1},
-            "body_unverified": {},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Twenty-two devices, all MOS (11 NMOS + 11 PMOS; transmission gates
+        # count one of each), all bodies tied to the drawn taps.
+        "lvs": _matching_lvs("sampler_dff.spice"),
     },
     "ro_ring11": {
         # An assembled block, not a hand-drawn single cell -- see
@@ -511,21 +457,11 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/rings/ro_ring11",
         "top": "ro_ring11",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "ro_ring11.spice",
-            "status": "match",
-            # Same one deck-level disclosure (`topology`) every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- all
-            # forty-six devices here are MOS, so nothing else is declared.
-            # 10 x ro_stage (2+2) + 1 x ro_nand2 (3+3) = 23 NMOS + 23 PMOS:
-            # exactly the leaf cells' counts summed -- the assembly adds no
-            # tap of its own; the leaves' own drawn taps already resolve
-            # every body.
-            "category_counts": {"topology": 1},
-            "body_unverified": {},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Forty-six devices, all MOS: 10 x ro_stage (2+2) + 1 x ro_nand2
+        # (3+3) = 23 NMOS + 23 PMOS -- exactly the leaf cells' counts summed;
+        # the assembly adds no tap of its own, and the leaves' own drawn taps
+        # already resolve every body.
+        "lvs": _matching_lvs("ro_ring11.spice"),
     },
     "ro_ring11_ring2": {
         # An assembled block, not a hand-drawn single cell -- see
@@ -545,19 +481,10 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/rings/ro_ring11_ring2",
         "top": "ro_ring11_ring2",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "ro_ring11_ring2.spice",
-            "status": "match",
-            # Same one deck-level disclosure (`topology`) every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- all
-            # forty-six devices here are MOS, so nothing else is declared.
-            # 10 x ro_stage_ring2 (2+2) + 1 x ro_nand2_ring2 (3+3) = 23
-            # NMOS + 23 PMOS, the leaf counts summed, as for ro_ring11.
-            "category_counts": {"topology": 1},
-            "body_unverified": {},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Forty-six devices, all MOS: 10 x ro_stage_ring2 (2+2) + 1 x
+        # ro_nand2_ring2 (3+3) = 23 NMOS + 23 PMOS, the leaf counts summed,
+        # as for ro_ring11.
+        "lvs": _matching_lvs("ro_ring11_ring2.spice"),
     },
     "combiner_sampler": {
         # An assembled block, not a hand-drawn single cell -- see
@@ -583,22 +510,12 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/blocks/combiner_sampler",
         "top": "combiner_sampler",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "combiner_sampler.spice",
-            "status": "match",
-            # Same one deck-level disclosure (`topology`) every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- all
-            # one hundred and four devices here are MOS, so nothing else is
-            # declared. 2 x ro_buf (1+1) + 1 x xor2 (6+6) + 4 x sampler_dff
-            # (11+11) = 52 NMOS + 52 PMOS, the leaf counts summed. This is
-            # the envelope signoff/block-manifest.json cites for T1 item 4
-            # (analog), so its `body_verification` and `power_connectivity`
-            # verdicts are quoted in signoff/README.md.
-            "category_counts": {"topology": 1},
-            "body_unverified": {},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # One hundred and four devices, all MOS: 2 x ro_buf (1+1) + 1 x xor2
+        # (6+6) + 4 x sampler_dff (11+11) = 52 NMOS + 52 PMOS, the leaf
+        # counts summed. This is the envelope signoff/block-manifest.json
+        # cites for T1 item 4 (analog), so its `body_verification` and
+        # `power_connectivity` verdicts are quoted in signoff/README.md.
+        "lvs": _matching_lvs("combiner_sampler.spice"),
     },
 }
 
