@@ -1135,6 +1135,147 @@ def compare_interface(extracted: dict, expected_names: Counter, pin_count) -> li
     return problems
 
 
+def _nets_by_label(net_names: list[str]) -> dict[str, list[str]]:
+    """`{label: [every extracted net name carrying that label, in extraction
+    order]}`. KLayout joins the labels found on one electrical net into a
+    single `'|'`-separated name, so splitting that name back apart recovers
+    the label set -- which is what the chip-pin and supply checks are
+    actually about."""
+    nets_by_label: dict[str, list[str]] = {}
+    for name in net_names:
+        for label in name.split("|"):
+            nets_by_label.setdefault(label, []).append(name)
+    return nets_by_label
+
+
+def _check_drawn_connectivity(
+    routes: list[dict], net_names: list[str], promotions: tuple[str, ...],
+) -> list[str]:
+    """Verdict 1 of `check_interregion`: every drawn net carries its own
+    label on its trunk, so exactly one extracted net must carry that label.
+    Two nets carrying it means an endpoint pair never joined (the unrouted
+    floorplan's own signature: two nets named `clk`, two named `rst_n`,
+    four named `vss`); zero means the label landed on no conductor at all.
+
+    A drawn net that reaches `digital` may come back under `digital`'s DEF
+    net name instead of its trunk label (`--def-net-names`; measured under
+    klt 0.6.0, gf180-trng#315: the joined `ring_bit1` net is reported as
+    `ring_bit[0]`), so the carriers are the extracted nets carrying *any*
+    label in `interregion.route_net_labels`. Counting the trunk label alone
+    read a joined `ring_bit*` net as zero carriers and an unjoined one
+    (`ring_bit[1]` plus `q|ring_bit2`) as one -- inverted. This is still a
+    label check; per-endpoint conductor membership is evidenced separately
+    (layout/floorplan/README.md, gf180-trng#315).
+
+    `promotions` names the labels two electrically separate nets
+    legitimately share (`DUPLICATE_PIN_NAME_PROMOTIONS`); each of those
+    expects exactly two carriers, so `vss`'s own three region returns
+    failing to join (four carriers, the unrouted floorplan's measured
+    signature) is still caught."""
+    problems: list[str] = []
+    for route in routes:
+        accepted = interregion.route_net_labels(
+            {"name": route["net"], "endpoints": route["endpoints"]})
+        carriers = [name for name in net_names if accepted & set(name.split("|"))]
+        expected_carriers = 2 if route["net"] in promotions else 1
+        if len(carriers) != expected_carriers:
+            problems.append(
+                f"drawn net {route['net']!r} is carried by {len(carriers)} "
+                f"extracted net(s) {carriers} -- expected {expected_carriers}; "
+                "more than that means its declared endpoints are not "
+                "electrically joined"
+            )
+    return problems
+
+
+def _check_chip_pin_labels(
+    routes: list[dict], nets_by_label: dict[str, list[str]],
+) -> list[str]:
+    """Verdict 2 of `check_interregion`: the chip-pin label table itself
+    (`interregion.REGION_CELL_LABELS`), which the expected pin count is
+    derived from. Checked against what the extraction actually reports
+    rather than assumed, so a cell that gains or loses a pin label fails
+    here instead of quietly moving the expected count.
+
+    A chip-pin net with no carrier at all is not a disagreement with the
+    table -- an absent net is the interface comparison's own report
+    (`compare_interface`)."""
+    problems: list[str] = []
+    for route in routes:
+        if not route["chip_pin"]:
+            continue
+        expected = interregion.extracted_label_set(route["net"])
+        for carrier in nets_by_label.get(route["net"], []):
+            found = set(carrier.split("|"))
+            if found != expected:
+                problems.append(
+                    f"chip-pin net {route['net']!r} came back labelled "
+                    f"{sorted(found)}; interregion.REGION_CELL_LABELS predicts "
+                    f"{sorted(expected)} -- the predicted set is what the "
+                    "expected pin count is derived from, so it has to be "
+                    "corrected rather than ignored"
+                )
+    return problems
+
+
+def _check_supply_separation(
+    net_names: list[str], nets_by_label: dict[str, list[str]],
+) -> tuple[dict[str, str | None], list[str]]:
+    """Verdict 3 of `check_interregion`: supply separation (phase 1's
+    DO-NOT-MERGE invariant, `SUPPLY_NETS`). Returns `(supply_names,
+    problems)`, where `supply_names` is `{supply net: the extracted net
+    carrying its label, or None when none does}`. A shared strap shows up
+    as one extracted net carrying two supply-branch labels, or as two
+    branches resolving to the same extracted net."""
+    problems: list[str] = []
+    merged_supplies = sorted(
+        name for name in net_names
+        if sum(token in name.split("|") for token in SUPPLY_NETS) > 1
+    )
+    if merged_supplies:
+        problems.append(
+            "extracted net(s) carrying two supply-branch labels at once (a "
+            f"shared strap before the star point): {merged_supplies}"
+        )
+    supply_names = {
+        name: (nets_by_label.get(name) or [None])[0] for name in SUPPLY_NETS
+    }
+    resolved = [name for name, found in supply_names.items() if found is not None]
+    if len(set(supply_names[name] for name in resolved)) != len(resolved):
+        problems.append(
+            f"two supply branches resolve to the same extracted net: {supply_names}"
+        )
+    return supply_names, problems
+
+
+def _check_composed_lvs(ref_path: Path, ref_top: str) -> tuple[dict, list[str], list[str]]:
+    """Verdict 4 of `check_interregion`: `klt lvs` over the netlist
+    `run_extract_composed` wrote, against `ref_path`/`ref_top`, both sides
+    flattened (`options.flatten_layout`/`flatten_reference`) -- the layout
+    side is flat by construction once the standard cells are abstracted,
+    while the reference is four `.SUBCKT` instantiations, so neither can
+    pair against the other hierarchically.
+
+    Returns `(report, unexpected categories, problems)`: a status other
+    than `match`, or any mismatch category outside `ALLOWED_LVS_CATEGORIES`
+    other than `topology.flattened`, is a problem."""
+    lvs = run_lvs(
+        None, "trng_floorplan", ref_path, ref_top, "trng_floorplan",
+        layout_netlist=WORK_DIR / "trng_floorplan.extracted.spice",
+        options={"flatten_layout": True, "flatten_reference": True},
+    )
+    lvs_categories = set((lvs.get("category_counts") or {}).keys())
+    lvs_bad = sorted(lvs_categories - ALLOWED_LVS_CATEGORIES - {"topology.flattened"})
+    problems: list[str] = []
+    if lvs["status"] != "match" or lvs_bad:
+        problems.append(
+            f"composed LVS is {lvs['status']} with "
+            f"{lvs.get('mismatch_count')} mismatch(es); unexpected categories "
+            f"{lvs_bad}"
+        )
+    return lvs, lvs_bad, problems
+
+
 def check_interregion(wiring_plan: dict) -> dict:
     """Hold the composed, routed floorplan to phase 1's own declaration:
     the nets it says cross a region boundary are electrically joined, the
@@ -1186,108 +1327,21 @@ def check_interregion(wiring_plan: dict) -> dict:
 
     extracted = run_extract_composed(declared)
     net_names = [net.get("name") or "" for net in extracted.get("nets") or ()]
-
-    # `{label: [every extracted net name carrying that label]}`. KLayout
-    # joins the labels found on one electrical net into a single `'|'`-
-    # separated name, so splitting that name back apart recovers the label
-    # set -- which is what the two checks below are actually about.
-    nets_by_label: dict[str, list[str]] = {}
-    for name in net_names:
-        for label in name.split("|"):
-            nets_by_label.setdefault(label, []).append(name)
+    nets_by_label = _nets_by_label(net_names)
 
     problems: list[str] = []
-
-    # 1. Connectivity. Every drawn net carries its own label on its trunk,
-    # so exactly one extracted net must carry that label. Two nets carrying
-    # it means an endpoint pair never joined (the unrouted floorplan's own
-    # signature: two nets named `clk`, two named `rst_n`, four named `vss`);
-    # zero means the label landed on no conductor at all.
-    #
-    # A drawn net that reaches `digital` may come back under `digital`'s DEF
-    # net name instead of its trunk label (`--def-net-names`; measured under
-    # klt 0.6.0, gf180-trng#315: the joined `ring_bit1` net is reported as
-    # `ring_bit[0]`), so the carriers are the extracted nets carrying *any*
-    # label in `interregion.route_net_labels`. Counting the trunk label alone
-    # read a joined `ring_bit*` net as zero carriers and an unjoined one
-    # (`ring_bit[1]` plus `q|ring_bit2`) as one -- inverted. This is still a
-    # label check; per-endpoint conductor membership is evidenced separately
-    # (layout/floorplan/README.md, gf180-trng#315).
-    for route in wiring_plan["routes"]:
-        accepted = interregion.route_net_labels(
-            {"name": route["net"], "endpoints": route["endpoints"]})
-        carriers = [name for name in net_names if accepted & set(name.split("|"))]
-        # One carrier each, except the one label two electrically separate
-        # nets legitimately share -- see `DUPLICATE_PIN_NAME_PROMOTIONS`.
-        # Even then the count is exact, so `vss`'s own three region returns
-        # failing to join (four carriers, the unrouted floorplan's measured
-        # signature) is still caught.
-        expected_carriers = 2 if route["net"] in DUPLICATE_PIN_NAME_PROMOTIONS else 1
-        if len(carriers) != expected_carriers:
-            problems.append(
-                f"drawn net {route['net']!r} is carried by {len(carriers)} "
-                f"extracted net(s) {carriers} -- expected {expected_carriers}; "
-                "more than that means its declared endpoints are not "
-                "electrically joined"
-            )
-
-    # 2. The chip-pin label table itself (`interregion.REGION_CELL_LABELS`),
-    # which the expected pin count above is derived from. Checked against
-    # what the extraction actually reports rather than assumed, so a cell
-    # that gains or loses a pin label fails here instead of quietly moving
-    # the expected count.
-    for route in wiring_plan["routes"]:
-        if not route["chip_pin"]:
-            continue
-        expected = interregion.extracted_label_set(route["net"])
-        for carrier in nets_by_label.get(route["net"], []):
-            found = set(carrier.split("|"))
-            if found != expected:
-                problems.append(
-                    f"chip-pin net {route['net']!r} came back labelled "
-                    f"{sorted(found)}; interregion.REGION_CELL_LABELS predicts "
-                    f"{sorted(expected)} -- the predicted set is what the "
-                    "expected pin count is derived from, so it has to be "
-                    "corrected rather than ignored"
-                )
-
-    # 3. Supply separation (phase 1's DO-NOT-MERGE invariant). A shared
-    # strap would show up as one extracted net carrying two supply labels.
-    merged_supplies = sorted(
-        name for name in net_names
-        if sum(token in name.split("|") for token in SUPPLY_NETS) > 1
-    )
-    if merged_supplies:
-        problems.append(
-            "extracted net(s) carrying two supply-branch labels at once (a "
-            f"shared strap before the star point): {merged_supplies}"
-        )
-    supply_names = {
-        name: (nets_by_label.get(name) or [None])[0] for name in SUPPLY_NETS
-    }
-    resolved = [name for name, found in supply_names.items() if found is not None]
-    if len(set(supply_names[name] for name in resolved)) != len(resolved):
-        problems.append(
-            f"two supply branches resolve to the same extracted net: {supply_names}"
-        )
+    problems.extend(_check_drawn_connectivity(
+        wiring_plan["routes"], net_names, DUPLICATE_PIN_NAME_PROMOTIONS))
+    problems.extend(_check_chip_pin_labels(wiring_plan["routes"], nets_by_label))
+    supply_names, supply_problems = _check_supply_separation(net_names, nets_by_label)
+    problems.extend(supply_problems)
 
     pin_count = extracted.get("pin_count")
     problems.extend(interface_problems)
     problems.extend(compare_interface(extracted, expected_names, pin_count))
 
-    lvs = run_lvs(
-        None, "trng_floorplan", ref_path, ref_top, "trng_floorplan",
-        layout_netlist=WORK_DIR / "trng_floorplan.extracted.spice",
-        options={"flatten_layout": True, "flatten_reference": True},
-    )
-    lvs_categories = set((lvs.get("category_counts") or {}).keys())
-    lvs_bad = sorted(lvs_categories - ALLOWED_LVS_CATEGORIES - {"topology.flattened"})
-    if lvs["status"] != "match" or lvs_bad:
-        problems.append(
-            f"composed LVS is {lvs['status']} with "
-            f"{lvs.get('mismatch_count')} mismatch(es); unexpected categories "
-            f"{lvs_bad}"
-        )
+    lvs, lvs_bad, lvs_problems = _check_composed_lvs(ref_path, ref_top)
+    problems.extend(lvs_problems)
 
     return {
         "declared_pins": len(declared),
