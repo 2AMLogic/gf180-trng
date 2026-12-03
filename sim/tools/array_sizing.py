@@ -310,7 +310,8 @@ def shipped_ring_count() -> int:
     return len(re.findall(r"^x\S+\s+.*\bro_ring\d+\b", body, re.M))
 
 
-def main(argv: list[str] | None = None) -> int:
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    """Parse ``--rate``, ``--a`` and ``--check``; an impossible value exits ``2``."""
     parser = argparse.ArgumentParser(
         prog="array_sizing.py",
         description="Evaluate DR-0007 §2's sizing inequality for the shipped array.",
@@ -334,7 +335,123 @@ def main(argv: list[str] | None = None) -> int:
         "--check", action="store_true",
         help="exit non-zero unless the inequality holds at every measured corner",
     )
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
+
+
+def _render_report(
+    points: list[ArrayPoint], other: list[ArrayPoint], shipped_n: int,
+    rate: float, a: float, a_note: str, need: float,
+) -> None:
+    """Print the report: header and override notices, the corner table sorted by
+    ``Q_array(rate)``, the entropy-binding and maximum-power summaries, the excluded
+    array sizes, and the sanity comparison against the transient-noise records."""
+    print(f"DR-0007 §2 requires Q_array >= M * Q_H0 = {MARGIN_M} * {Q_H0:g} = {need:g}")
+    if rate == RAW_RATE_BPS:
+        print(f"evaluated at a raw rate of {rate:g} bps (T_s = {1/rate:.4g} s), "
+              f"the ratified Raw rate row")
+    else:
+        print(f"evaluated at a raw rate of {rate:g} bps (T_s = {1/rate:.4g} s)"
+              f"  <-- OVERRIDDEN via --rate (the ratified row is {RAW_RATE_BPS:g} bps)")
+    if a == A_JITTER_ENERGY:
+        print(f"sizing constant a = {A_JITTER_ENERGY:g} (stated); {a_note}\n")
+    else:
+        print(
+            f"sizing constant a = {a:g}  <-- OVERRIDDEN via --a "
+            f"({a / A_JITTER_ENERGY:.2f}x the stated {A_JITTER_ENERGY:g}). "
+            f"Nothing published is quoted at this value.\n"
+            f"{a_note}\n"
+        )
+
+    header = (
+        f"{'corner':<15} {'N':>2} {'T0_r1 (s)':>10} {'P_rings':>10} {'P_tree':>10} {'P_tot':>10} "
+        f"{'E_cyc (J)':>10} {'swing':>7} {'xo':>7} {'Q_array':>10} {'R_max(bps)':>11}"
+    )
+    print(header)
+    print("-" * len(header))
+    for p in sorted(points, key=lambda p: p.q_array(rate)):
+        print(
+            f"{p.rec.corner:<15} {p.n:2d} {p.periods[0]:10.4e} {p.p_rings:10.4e} {p.p_tree:10.4e} "
+            f"{p.p_total:10.4e} {p.e_cycle:10.4e} {p.ring_swing:7.3f} {p.xo_swing:7.3f} "
+            f"{p.q_array(rate):10.3e} {p.max_rate_bps():11.4g}"
+        )
+
+    worst = min(points, key=lambda p: p.g)
+    print()
+    print(f"minimum-Q (entropy-binding) corner over the measured points: {worst.rec.corner}")
+    print(f"  Q_array({rate:g} bps) = {worst.q_array(rate):.3e}   "
+          f"required {need:g}   margin {worst.q_array(rate) / need:.2f}x")
+    print(f"  highest rate satisfying DR-0007 §2 there: {worst.max_rate_bps():.4g} bps")
+
+    hottest = max(points, key=lambda p: p.p_total)
+    print(f"maximum-power corner over the measured points: {hottest.rec.corner}"
+          f"  P_total(entropy source) = {hottest.p_total * 1e6:.1f} uW")
+
+    if other:
+        print(
+            f"\n({len(other)} record(s) measure a different array size than the "
+            f"{shipped_n}-ring cell in design/ and are excluded: "
+            + ", ".join(sorted({f'{p.n}-ring' for p in other}))
+            + ")"
+        )
+
+    inv = sanity_invariant()
+    if inv:
+        print("\njitter-energy law checked against the transient-noise array records:")
+        for stem, meas, pred, ratio in inv:
+            print(f"  {stem}: kappa^2 measured {meas:.4e} s, from the law {pred:.4e} s, "
+                  f"ratio {ratio:.2f}x")
+    else:
+        print("\n(no ro-array-sanity-jitter records paired with a rostage-noise corner yet)")
+
+
+def _run_check(points: list[ArrayPoint], sel, a_note: str, rate: float, need: float) -> int:
+    """Enforce the ``--check`` gates the module docstring lists and return the exit code."""
+    if sel is None:
+        print(
+            f"\nFAIL: the sizing constant a = {A_JITTER_ENERGY:g} {a_note}",
+            file=sys.stderr,
+        )
+        return 2
+    drift = abs(sel.value - A_JITTER_ENERGY) / A_JITTER_ENERGY
+    if drift > A_TOLERANCE:
+        print(
+            f"\nFAIL: A_JITTER_ENERGY = {A_JITTER_ENERGY:g} has drifted {drift:.1%} "
+            f"from the asymptotic a = {sel.value:.3f} that "
+            f"sim/tools/starved_cell_jitter_energy.py now derives at {sel.corner} "
+            f"({sel.stem}; tolerance {A_TOLERANCE:.0%}). The constant is not the "
+            f"thing to edit on its own: the Raw rate row and every rate figure "
+            f"quoted from it move with it.",
+            file=sys.stderr,
+        )
+        return 1
+    if not sel.is_smallest:
+        print(
+            f"\nFAIL: the selected corner {sel.corner} (a = {sel.value:.3f}) is no "
+            f"longer the smallest asymptotic a measured; {sel.smallest_corner} has "
+            f"{sel.by_corner[sel.smallest_corner]:.3f}. Applying the selected value "
+            f"at the DR-0015 entropy-binding corner is then no longer the "
+            f"conservative reading, and the sizing constant needs a decision.",
+            file=sys.stderr,
+        )
+        return 1
+    failures = [p for p in points if p.q_array(rate) < need]
+    if failures:
+        for p in failures:
+            print(
+                f"\nFAIL: {p.rec.corner}: Q_array = {p.q_array(rate):.3e} < {need:g}",
+                file=sys.stderr,
+            )
+        return 1
+    print(
+        f"\nOK: a = {A_JITTER_ENERGY:g} is within {A_TOLERANCE:.0%} of the asymptotic "
+        f"a derived at {sel.corner} ({drift:.2%} off), the smallest measured; and "
+        f"DR-0007 §2 holds at all {len(points)} measured corners at {rate:g} bps."
+    )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
     if args.check and args.a != A_JITTER_ENERGY:
         print(
             "error: --check asserts the STATED constant still matches its derivation, "
@@ -367,106 +484,9 @@ def main(argv: list[str] | None = None) -> int:
 
     sel, a_note = derived_sizing_constant()
     need = MARGIN_M * Q_H0
-    print(f"DR-0007 §2 requires Q_array >= M * Q_H0 = {MARGIN_M} * {Q_H0:g} = {need:g}")
-    if args.rate == RAW_RATE_BPS:
-        print(f"evaluated at a raw rate of {args.rate:g} bps (T_s = {1/args.rate:.4g} s), "
-              f"the ratified Raw rate row")
-    else:
-        print(f"evaluated at a raw rate of {args.rate:g} bps (T_s = {1/args.rate:.4g} s)"
-              f"  <-- OVERRIDDEN via --rate (the ratified row is {RAW_RATE_BPS:g} bps)")
-    if args.a == A_JITTER_ENERGY:
-        print(f"sizing constant a = {A_JITTER_ENERGY:g} (stated); {a_note}\n")
-    else:
-        print(
-            f"sizing constant a = {args.a:g}  <-- OVERRIDDEN via --a "
-            f"({args.a / A_JITTER_ENERGY:.2f}x the stated {A_JITTER_ENERGY:g}). "
-            f"Nothing published is quoted at this value.\n"
-            f"{a_note}\n"
-        )
-
-    header = (
-        f"{'corner':<15} {'N':>2} {'T0_r1 (s)':>10} {'P_rings':>10} {'P_tree':>10} {'P_tot':>10} "
-        f"{'E_cyc (J)':>10} {'swing':>7} {'xo':>7} {'Q_array':>10} {'R_max(bps)':>11}"
-    )
-    print(header)
-    print("-" * len(header))
-    for p in sorted(points, key=lambda p: p.q_array(args.rate)):
-        print(
-            f"{p.rec.corner:<15} {p.n:2d} {p.periods[0]:10.4e} {p.p_rings:10.4e} {p.p_tree:10.4e} "
-            f"{p.p_total:10.4e} {p.e_cycle:10.4e} {p.ring_swing:7.3f} {p.xo_swing:7.3f} "
-            f"{p.q_array(args.rate):10.3e} {p.max_rate_bps():11.4g}"
-        )
-
-    worst = min(points, key=lambda p: p.g)
-    print()
-    print(f"minimum-Q (entropy-binding) corner over the measured points: {worst.rec.corner}")
-    print(f"  Q_array({args.rate:g} bps) = {worst.q_array(args.rate):.3e}   "
-          f"required {need:g}   margin {worst.q_array(args.rate) / need:.2f}x")
-    print(f"  highest rate satisfying DR-0007 §2 there: {worst.max_rate_bps():.4g} bps")
-
-    hottest = max(points, key=lambda p: p.p_total)
-    print(f"maximum-power corner over the measured points: {hottest.rec.corner}"
-          f"  P_total(entropy source) = {hottest.p_total * 1e6:.1f} uW")
-
-    if other:
-        print(
-            f"\n({len(other)} record(s) measure a different array size than the "
-            f"{shipped_n}-ring cell in design/ and are excluded: "
-            + ", ".join(sorted({f'{p.n}-ring' for p in other}))
-            + ")"
-        )
-
-    inv = sanity_invariant()
-    if inv:
-        print("\njitter-energy law checked against the transient-noise array records:")
-        for stem, meas, pred, ratio in inv:
-            print(f"  {stem}: kappa^2 measured {meas:.4e} s, from the law {pred:.4e} s, "
-                  f"ratio {ratio:.2f}x")
-    else:
-        print("\n(no ro-array-sanity-jitter records paired with a rostage-noise corner yet)")
-
+    _render_report(points, other, shipped_n, args.rate, args.a, a_note, need)
     if args.check:
-        if sel is None:
-            print(
-                f"\nFAIL: the sizing constant a = {A_JITTER_ENERGY:g} {a_note}",
-                file=sys.stderr,
-            )
-            return 2
-        drift = abs(sel.value - A_JITTER_ENERGY) / A_JITTER_ENERGY
-        if drift > A_TOLERANCE:
-            print(
-                f"\nFAIL: A_JITTER_ENERGY = {A_JITTER_ENERGY:g} has drifted {drift:.1%} "
-                f"from the asymptotic a = {sel.value:.3f} that "
-                f"sim/tools/starved_cell_jitter_energy.py now derives at {sel.corner} "
-                f"({sel.stem}; tolerance {A_TOLERANCE:.0%}). The constant is not the "
-                f"thing to edit on its own: the Raw rate row and every rate figure "
-                f"quoted from it move with it.",
-                file=sys.stderr,
-            )
-            return 1
-        if not sel.is_smallest:
-            print(
-                f"\nFAIL: the selected corner {sel.corner} (a = {sel.value:.3f}) is no "
-                f"longer the smallest asymptotic a measured; {sel.smallest_corner} has "
-                f"{sel.by_corner[sel.smallest_corner]:.3f}. Applying the selected value "
-                f"at the DR-0015 entropy-binding corner is then no longer the "
-                f"conservative reading, and the sizing constant needs a decision.",
-                file=sys.stderr,
-            )
-            return 1
-        failures = [p for p in points if p.q_array(args.rate) < need]
-        if failures:
-            for p in failures:
-                print(
-                    f"\nFAIL: {p.rec.corner}: Q_array = {p.q_array(args.rate):.3e} < {need:g}",
-                    file=sys.stderr,
-                )
-            return 1
-        print(
-            f"\nOK: a = {A_JITTER_ENERGY:g} is within {A_TOLERANCE:.0%} of the asymptotic "
-            f"a derived at {sel.corner} ({drift:.2%} off), the smallest measured; and "
-            f"DR-0007 §2 holds at all {len(points)} measured corners at {args.rate:g} bps."
-        )
+        return _run_check(points, sel, a_note, args.rate, need)
     return 0
 
 
