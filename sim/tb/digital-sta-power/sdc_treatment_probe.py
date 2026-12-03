@@ -41,7 +41,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -138,15 +137,7 @@ def _run(pdk, corner: run_sta.Corner, name: str, body: list[str],
     script = WORK_DIR / f"{name}.tcl"
     log = WORK_DIR / f"{name}.log"
     script.write_text(_deck(pdk, corner, body, slews_for=slews_for))
-    done = subprocess.run(
-        ["openroad", "-no_init", "-exit", str(script)],
-        capture_output=True, text=True, cwd=str(REPO_ROOT),
-        timeout=run_sta.OPENROAD_TIMEOUT_S, check=False,
-    )
-    text = done.stdout + ("\n" + done.stderr if done.stderr.strip() else "")
-    log.write_text(text)
-    if done.returncode != 0:
-        raise run_sta.StaError(f"openroad exited {done.returncode}; see {log}")
+    text = run_sta._run_openroad(script, log)
     scalars = {m.group(1): float(m.group(2)) for m in _PROBE.finditer(text)}
     power = _POWER_TOTAL.search(text)
     if power is None:
