@@ -18,7 +18,6 @@ import contextlib
 import io
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import textwrap
@@ -29,8 +28,10 @@ from unittest import mock
 SIM_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = SIM_DIR.parent
 sys.path.insert(0, str(SIM_DIR / "tools"))
+sys.path.append(str(REPO_ROOT))
 
 import testimport_guard as guard  # noqa: E402
+from sim.tests._temp_git_repo import TempGitRepoCase  # noqa: E402
 
 # Puts sim/tests on sys.path the way a well-formed module does, then imports
 # the sibling helper. The second body omits the insert: #1082's defect.
@@ -201,19 +202,16 @@ class Check(unittest.TestCase):
                       "without reporting a verdict", found[0])
 
 
-class Cli(unittest.TestCase):
+class Cli(TempGitRepoCase):
     def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
-        self.tree = Tree(self.root)
-        self.git = ["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t"]
-        subprocess.run(self.git[:3] + ["init", "-q"], check=True)
+        super().setUp()
+        self.tree = Tree(self.repo)
+        self.init_repo()
 
     def run_guard(self, root: Path | None = None) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = guard.main(["--check", "--root", str(root or self.root)])
+            code = guard.main(["--check", "--root", str(root or self.repo)])
         return code, out.getvalue(), err.getvalue()
 
     def test_exit_codes_and_output(self):
@@ -221,18 +219,15 @@ class Cli(unittest.TestCase):
         # Broken, but not tracked: not this guard's to judge, like the nested
         # module below, which no root-level invocation imports as sim.tests.*.
         self.tree.test("test_untracked", UNREACHABLE)
-        nested = self.tree.tests / "sub"
-        nested.mkdir()
-        (nested / "test_nested.py").write_text(UNREACHABLE)
-        subprocess.run(self.git + ["add", "sim/tests/test_tracked.py", "sim/tests/sub"],
-                       check=True)
+        self.write_file("sim/tests/sub/test_nested.py", UNREACHABLE)
+        self.git("add", "sim/tests/test_tracked.py", "sim/tests/sub")
 
         code, out, err = self.run_guard()
         self.assertEqual((code, err), (0, ""))
         self.assertIn("OK (1 module(s) imported", out)
         self.assertNotIn("loading fixtures", out)
 
-        (self.root / tracked).write_text(UNREACHABLE)
+        (self.repo / tracked).write_text(UNREACHABLE)
         code, out, err = self.run_guard()
         self.assertEqual(code, 1, err)
         self.assertEqual(out,
@@ -242,12 +237,12 @@ class Cli(unittest.TestCase):
 
     def test_root_outside_a_git_repository_exits_2(self):
         with tempfile.TemporaryDirectory() as tmp:
-            code, out, err = self.run_guard(Path(tmp))
+            code, out, err = self.run_guard(Path(tmp).resolve())
         self.assertEqual((code, out), (2, ""))
         self.assertIn("testimport_guard: git ls-files", err)
 
     def test_repository_without_test_modules_exits_2(self):
-        subprocess.run(self.git + ["add", "-A"], check=True)
+        self.git("add", "-A")
         code, out, err = self.run_guard()
         self.assertEqual((code, out), (2, ""))
         self.assertIn("no tracked sim/tests/test_*.py", err)
