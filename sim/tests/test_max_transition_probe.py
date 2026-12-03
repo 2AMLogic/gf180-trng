@@ -24,6 +24,12 @@ this file covers, with neither tool installed:
    check -- and has to pass when none of them happened. Each is exercised
    separately, because a gate that only fails "somehow" cannot tell a
    reviewer which assumption broke.
+4. **The launch.** ``_run`` writes the Tcl deck and hands the one OpenROAD
+   launch to the sweep's own ``run_sta._run_openroad`` (#1174) rather than
+   owning a copy of it: the script and log paths are unchanged, the deck is
+   on disk before OpenROAD is invoked, the log is written on success and on
+   failure alike, and a non-zero exit surfaces as ``StaError`` naming the
+   exit status and the log path.
 
 The probe's *measurements* (that OpenSTA names those pins at those corners at
 all) are gated by ``max_transition_probe.py --check``, which needs the PDK and
@@ -33,9 +39,12 @@ against ``sdc_treatment_probe.py --check``.
 
 from __future__ import annotations
 
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TB_DIR = Path(__file__).resolve().parents[1] / "tb" / "digital-sta-power"
 SIM_DIR = Path(__file__).resolve().parents[1]
@@ -369,6 +378,98 @@ class RecordedTableTests(unittest.TestCase):
         # `layout/digital/build.py` actually implements at.
         build = (SIM_DIR.parent / "layout" / "digital" / "build.py").read_text()
         self.assertIn(f'CORNER = "{probe.PNR_CORNER}"', build)
+
+
+STDOUT = "OpenROAD 26Q3-1510-g6cb3f2b704\nPROBE max_slew_limit_ns 1.32\n"
+STDERR = "[WARNING ORD-0039] a warning OpenROAD wrote to stderr\n"
+
+
+def _openroad(calls: list, *, stderr: str = "", code: int = 0):
+    """A stand-in for ``subprocess.run`` that answers like OpenROAD: each
+    call is recorded as ``(argv, keyword arguments, script as it stood at
+    launch)`` and the process answers ``STDOUT`` / ``stderr`` with exit
+    status ``code``."""
+
+    def run(argv, **kwargs):
+        calls.append((list(argv), kwargs, Path(argv[-1]).read_text()))
+        return subprocess.CompletedProcess(argv, code, stdout=STDOUT, stderr=stderr)
+
+    return run
+
+
+class RunTests(unittest.TestCase):
+    """``_run``: the deck on disk, then one launch through the sweep's runner.
+
+    ``_tcl`` is stubbed with ``DECK``: its content is not under test here,
+    only that it reaches the script path before OpenROAD is invoked."""
+
+    DECK = "puts {PROBE max_slew_limit_ns 1.32}\n"
+
+    def setUp(self) -> None:
+        scratch = probe.REPO_ROOT / "layout" / ".work"
+        scratch.mkdir(parents=True, exist_ok=True)
+        tmp = tempfile.TemporaryDirectory(dir=scratch)
+        self.addCleanup(tmp.cleanup)
+        patcher = mock.patch.object(probe, "WORK_DIR", Path(tmp.name))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.pdk = object()
+        self.corner = probe.run_sta.Corner(liberty="tt_025C_3v30", rc="max")
+        stem = f"{self.corner.liberty}.{self.corner.rc}"
+        self.spef = probe.WORK_DIR / f"{stem}.spef"
+        self.script = probe.WORK_DIR / f"max-transition-{stem}.tcl"
+        self.log = probe.WORK_DIR / f"max-transition-{stem}.log"
+        self.calls = []
+
+    def _run(self, **openroad) -> str:
+        """``probe._run`` with ``_tcl`` stubbed and OpenROAD replaced."""
+        with mock.patch.object(probe, "_tcl", return_value=self.DECK), \
+                mock.patch("subprocess.run", _openroad(self.calls, **openroad)):
+            return probe._run(self.pdk, self.corner)
+
+    def test_launch_goes_through_the_sweep_runner(self):
+        """The probe owns no launch of its own: ``run_sta._run_openroad`` is
+        handed the script and the log path once the deck is on disk."""
+        runner = mock.Mock(return_value=STDOUT)
+        with mock.patch.object(probe, "_tcl", return_value=self.DECK) as deck, \
+                mock.patch.object(probe.run_sta, "_run_openroad", runner), \
+                mock.patch("subprocess.run", side_effect=AssertionError(
+                    "the probe launched openroad itself instead of "
+                    "run_sta._run_openroad")):
+            self.assertEqual(probe._run(self.pdk, self.corner), STDOUT)
+        deck.assert_called_once_with(self.pdk, self.corner, self.spef)
+        runner.assert_called_once_with(self.script, self.log)
+        self.assertEqual(self.script.read_text(), self.DECK)
+
+    def test_success_writes_the_log_and_returns_it(self):
+        """Exit 0: the transcript -- stderr appended when OpenROAD wrote any
+        -- is both the log on disk and the return value, and OpenROAD was
+        asked for this corner's script under the sweep's own arguments."""
+        text = self._run(stderr=STDERR)
+        self.assertEqual(text, STDOUT + "\n" + STDERR)
+        self.assertEqual(self.log.read_text(), STDOUT + "\n" + STDERR)
+        self.assertEqual(self.calls, [(
+            ["openroad", "-no_init", "-exit", str(self.script)],
+            {"capture_output": True, "text": True,
+             "cwd": str(probe.run_sta.REPO_ROOT),
+             "timeout": probe.run_sta.OPENROAD_TIMEOUT_S, "check": False},
+            self.DECK,
+        )])
+
+    def test_a_silent_stderr_leaves_the_log_as_stdout(self):
+        """A clean run writes nothing to stderr; the log must not gain a
+        blank line from an empty append."""
+        self.assertEqual(self._run(stderr="  \n"), STDOUT)
+        self.assertEqual(self.log.read_text(), STDOUT)
+
+    def test_failure_names_the_exit_status_and_log_path(self):
+        """A non-zero exit is ``StaError`` carrying the status and the log
+        path, raised only after the log is on disk."""
+        with self.assertRaises(probe.run_sta.StaError) as raised:
+            self._run(code=7)
+        self.assertIn("openroad exited 7", str(raised.exception))
+        self.assertIn(f"see {self.log}", str(raised.exception))
+        self.assertEqual(self.log.read_text(), STDOUT)
 
 
 if __name__ == "__main__":
