@@ -1,6 +1,6 @@
 # Work Log
 
-Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-03.
+Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-04.
 Earlier history remains available in GitHub. Entries record repository activity,
 not independent verification of the claims in issue or PR titles.
 
@@ -10,6 +10,11 @@ not independent verification of the claims in issue or PR titles.
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 
 ## Entries
+
+### 2026-12-04
+
+- **PR #1181**: Bump Repo Skills 0.27.3 -> 0.27.4
+- **PR #1180**: chore(loom): resync installed Loom to v0.20.87
 
 ### 2026-12-03
 
