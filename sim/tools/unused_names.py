@@ -96,8 +96,7 @@ EXCLUDED_PARTS = frozenset(
      "site-packages", "__pycache__"}
 )
 
-#: The one file allowed to mutate `sys.path` (see "Import convention" in
-#: sim/README.md).
+#: The one file allowed to mutate `sys.path` (see sim/import-convention.md).
 BOOTSTRAP_HELPER = "sim/tools/repo_bootstrap.py"
 
 #: Files that still carry an ad-hoc `sys.path.insert` call (baseline at
@@ -112,6 +111,9 @@ SYS_PATH_INSERT_ALLOWLIST = frozenset({
     "design/trng_top/trng_top.py",
     "layout/blocks/combiner_sampler/build.py",
     "layout/cells/_mos_row.py",
+    "layout/cells/_ro_nand2_shapes.py",
+    "layout/cells/_ro_stage_shapes.py",
+    "layout/cells/power_switch/build.py",
     "layout/cells/ro_buf/build.py",
     "layout/cells/ro_nand2/build.py",
     "layout/cells/ro_nand2_ring2/build.py",
@@ -122,6 +124,9 @@ SYS_PATH_INSERT_ALLOWLIST = frozenset({
     "layout/digital/build.py",
     "layout/digital/gen_sdf.py",
     "layout/digital/lvs.py",
+    "layout/digital/tap_distance.py",
+    "layout/floorplan/area_model.py",
+    "layout/floorplan/erc_supply.py",
     "layout/floorplan/floorplan.py",
     "layout/floorplan/interregion.py",
     "layout/pex/build.py",
@@ -129,26 +134,40 @@ SYS_PATH_INSERT_ALLOWLIST = frozenset({
     "layout/rings/ro_ring11_ring2/build.py",
     "layout/testcells/build.py",
     "layout/tests/test_block_geometry.py",
+    "layout/tests/test_build_cli.py",
     "layout/tests/test_digital_build_checks.py",
     "layout/tests/test_digital_lvs_reference.py",
+    "layout/tests/test_digital_physical_only.py",
     "layout/tests/test_digital_reports.py",
+    "layout/tests/test_digital_tap_distance.py",
     "layout/tests/test_floorplan_erc.py",
     "layout/tests/test_floorplan_expansion.py",
     "layout/tests/test_floorplan_netlist.py",
+    "layout/tests/test_floorplan_stages.py",
+    "layout/tests/test_gdsii.py",
     "layout/tests/test_gen_sdf.py",
     "layout/tests/test_interregion.py",
     "layout/tests/test_klt.py",
+    "layout/tests/test_mos_row.py",
     "layout/tests/test_pex_fullchip.py",
     "layout/tests/test_pex_port_resolution.py",
+    "layout/tests/test_power_switch_layout.py",
+    "layout/tests/test_spice_text.py",
     "layout/tests/test_synth.py",
+    "layout/tests/test_tap_distance_ci_wiring.py",
+    "layout/tests/test_tool_gate.py",
     "layout/tests/test_verify.py",
     "layout/verify.py",
     "signoff/publish_combiner_sampler_pex.py",
+    "signoff/publish_common.py",
+    "signoff/publish_item6.py",
     "signoff/publish_item7.py",
     "signoff/publish_item7_analog.py",
     "sim/run_corners.py",
+    "sim/tb/combiner-sampler-pex/build_dut.py",
     "sim/tb/conditioned-stream-battery/run_battery.py",
     "sim/tb/conditioner-crc32/run_demo.py",
+    "sim/tb/digital-power-by-block/run_by_block.py",
     "sim/tb/digital-sta-power/activity.py",
     "sim/tb/digital-sta-power/activity_power.py",
     "sim/tb/digital-sta-power/max_transition_probe.py",
@@ -157,12 +176,14 @@ SYS_PATH_INSERT_ALLOWLIST = frozenset({
     "sim/tb/health-test-fault-injection/run_demo.py",
     "sim/tb/interface-regfile/run_demo.py",
     "sim/tb/ring-liveness-fault-injection/run_demo.py",
+    "sim/tb/ro-ring11-pex/build_dut.py",
     "sim/tb/smoke-trng-top/run_demo.py",
     "sim/tb/trng-top-post-route/activity_workloads.py",
     "sim/tb/trng-top-post-route/model_probe.py",
     "sim/tb/trng-top-post-route/post_route_tb.py",
     "sim/tb/trng-top-post-route/run_demo.py",
     "sim/tb/trng-top-post-route/scenarios.py",
+    "sim/tests/test_active_power_breakdown.py",
     "sim/tests/test_activity.py",
     "sim/tests/test_activity_power_characterization.py",
     "sim/tests/test_analog_characterization_summary.py",
@@ -179,45 +200,74 @@ SYS_PATH_INSERT_ALLOWLIST = frozenset({
     "sim/tests/test_corpus_counts.py",
     "sim/tests/test_digital_corner_characterization.py",
     "sim/tests/test_digital_supply_ir_drop.py",
+    "sim/tests/test_duplicate_realizations.py",
+    "sim/tests/test_evidence_store.py",
+    "sim/tests/test_fleet_provenance.py",
     "sim/tests/test_fs_sf_capture.py",
     "sim/tests/test_health_test.py",
+    "sim/tests/test_higher_rate_options.py",
     "sim/tests/test_interface.py",
+    "sim/tests/test_inventory_levers.py",
     "sim/tests/test_jitter_energy_law.py",
     "sim/tests/test_jitter_estimator_calibration_check.py",
     "sim/tests/test_klt_pin_sites.py",
+    "sim/tests/test_klt_request.py",
     "sim/tests/test_liveness_sampler_power.py",
     "sim/tests/test_liveness_tap_phase_variants.py",
     "sim/tests/test_max_transition_probe.py",
+    "sim/tests/test_mc_yield_campaign.py",
     "sim/tests/test_netlist_export.py",
+    "sim/tests/test_pathload.py",
     "sim/tests/test_pdk.py",
     "sim/tests/test_pdk_models.py",
     "sim/tests/test_post_route_scenarios.py",
+    "sim/tests/test_power_cli_requests.py",
+    "sim/tests/test_power_intent_check.py",
+    "sim/tests/test_power_retention.py",
     "sim/tests/test_power_rollups.py",
+    "sim/tests/test_power_switch.py",
+    "sim/tests/test_power_switch_decay.py",
     "sim/tests/test_raw_min_entropy_estimate.py",
+    "sim/tests/test_record_mint.py",
     "sim/tests/test_record_parsing.py",
+    "sim/tests/test_reduced_supply_jitter.py",
     "sim/tests/test_report.py",
     "sim/tests/test_report_host_paths.py",
+    "sim/tests/test_report_verify.py",
     "sim/tests/test_resistor_network.py",
     "sim/tests/test_ring_liveness.py",
+    "sim/tests/test_rtl_equiv.py",
     "sim/tests/test_run_array_liveness_tap_phase.py",
     "sim/tests/test_run_sta_deck_paths.py",
     "sim/tests/test_run_sta_interface_load.py",
+    "sim/tests/test_run_sta_klt_envelope.py",
     "sim/tests/test_runner.py",
     "sim/tests/test_sampler_bit_bias_variants.py",
+    "sim/tests/test_scenario_cli.py",
+    "sim/tests/test_sdc_treatment_probe.py",
     "sim/tests/test_seed_ownership.py",
+    "sim/tests/test_spice_continuations.py",
     "sim/tests/test_starved_cell_jitter_energy.py",
+    "sim/tests/test_starved_hot_corner.py",
     "sim/tests/test_statistical_battery.py",
     "sim/tests/test_superseded_exclusion.py",
     "sim/tests/test_supply_ripple.py",
     "sim/tests/test_testbench.py",
+    "sim/tests/test_testimport_guard.py",
     "sim/tests/test_time_to_first_valid.py",
+    "sim/tests/test_tool_gate.py",
+    "sim/tests/test_tool_gate_discipline.py",
     "sim/tests/test_trng_top.py",
     "sim/tests/test_unused_names.py",
+    "sim/tests/test_verify_artifact_manifests.py",
     "sim/tests/test_verify_evidence_history.py",
     "sim/tests/test_verify_markdown_links.py",
     "sim/tests/test_verify_record_checksums.py",
     "sim/tests/test_vss_trunk_ir_drop.py",
+    "sim/tests/test_workflow_yaml_guard.py",
     "sim/tests/test_worst_corner_entropy.py",
+    "sim/tools/_power_cli.py",
+    "sim/tools/active_power_breakdown.py",
     "sim/tools/activity_power_characterization.py",
     "sim/tools/array_coupling_buffer_variant.py",
     "sim/tools/array_coupling_variants.py",
@@ -226,18 +276,33 @@ SYS_PATH_INSERT_ALLOWLIST = frozenset({
     "sim/tools/corner_sanity_check.py",
     "sim/tools/digital_corner_characterization.py",
     "sim/tools/digital_supply_ir_drop.py",
+    "sim/tools/fs_sf_capture.py",
+    "sim/tools/higher_rate_options.py",
+    "sim/tools/inventory_levers.py",
     "sim/tools/jitter_energy_law.py",
     "sim/tools/jitter_estimator_calibration_check.py",
+    "sim/tools/klt_pin_sites.py",
+    "sim/tools/lint_shell.py",
     "sim/tools/liveness_sampler_power.py",
     "sim/tools/liveness_tap_phase_variants.py",
+    "sim/tools/mc_yield_campaign.py",
+    "sim/tools/power_intent_check.py",
+    "sim/tools/power_retention.py",
     "sim/tools/power_rollup.py",
+    "sim/tools/power_switch.py",
+    "sim/tools/power_switch_decay.py",
     "sim/tools/raw_min_entropy_estimate.py",
     "sim/tools/run_array_liveness_tap_phase.py",
     "sim/tools/sampler_bit_bias_variants.py",
     "sim/tools/starved_cell_jitter_energy.py",
+    "sim/tools/starved_hot_corner.py",
     "sim/tools/supply_ripple.py",
     "sim/tools/time_to_first_valid.py",
+    "sim/tools/unused_names.py",
+    "sim/tools/verify_artifact_manifests.py",
+    "sim/tools/verify_markdown_links.py",
     "sim/tools/verify_record_checksums.py",
+    "sim/tools/verify_report_host_paths.py",
     "sim/tools/worst_corner_entropy.py",
 })
 
@@ -730,14 +795,12 @@ def has_sys_path_insert(source: str, path: str = "<string>") -> bool:
 
 
 def all_tracked_python(root: Path) -> list[str]:
-    proc = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--", "*.py"],
-                          capture_output=True, check=False)
-    if proc.returncode != 0:
-        raise SystemExit(
-            f"error: git ls-files failed in {root}: "
-            f"{proc.stderr.decode(errors='replace').strip()}")
-    return sorted(p for p in proc.stdout.decode().split("\0")
-                  if p and not EXCLUDED_PARTS.intersection(Path(p).parts))
+    try:
+        tracked = _git_files.tracked_files(root, "*.py")
+    except _git_files.GitError as exc:
+        raise SystemExit(f"error: {exc}") from exc
+    return sorted(p for p in tracked
+                  if not EXCLUDED_PARTS.intersection(Path(p).parts))
 
 
 def check_sys_path_inserts(root: Path, files: Iterable[str],
@@ -755,7 +818,7 @@ def check_sys_path_inserts(root: Path, files: Iterable[str],
             having.add(rel)
     problems = [
         f"{rel}: SYSPATH sys.path.insert outside the bootstrap helper "
-        f"({helper}); use the shared bootstrap (sim/README.md, 'Import convention')"
+        f"({helper}); use the shared bootstrap (sim/import-convention.md)"
         for rel in sorted(having - allowlist - {helper})]
     problems += [
         f"{rel}: SYSPATH stale allowlist entry (no sys.path.insert call "

@@ -94,7 +94,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# Import convention (sim/README.md, "Import convention"): the shared
+# Import convention (sim/import-convention.md): the shared
 # bootstrap puts REPO_ROOT on sys.path once, so repository packages are
 # imported by their qualified names. It is located relative to this file so
 # it works for both `python3 .../vss_trunk_ir_drop.py` and

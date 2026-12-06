@@ -1,7 +1,7 @@
 """Shared `sys.path` bootstrap for repository entry-point scripts (#520).
 
-This is the one module allowed to mutate `sys.path`; see "Import convention"
-in sim/README.md. An entry-point script that may be run directly cannot
+This is the one module allowed to mutate `sys.path`; see
+sim/import-convention.md. An entry-point script that may be run directly cannot
 import a root-level helper before the root is importable, so it executes this
 file by path, relative to its own `__file__`:
 
