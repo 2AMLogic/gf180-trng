@@ -34,7 +34,7 @@ A second, independent guard (#520) scans every git-tracked `*.py` file
 (outside the tooling trees in EXCLUDED_PARTS) for `sys.path.insert` calls:
 
   SYSPATH  a `sys.path.insert(...)` call in a file that is neither the
-           shared bootstrap (`sim/harness/__init__.py`) nor in
+           shared bootstrap (`sim/tools/repo_bootstrap.py`) nor in
            SYS_PATH_INSERT_ALLOWLIST, or an allowlisted file that no longer
            contains one (stale entry). Remove the entry when you migrate
            the file; the allowlist can only shrink.
@@ -70,7 +70,7 @@ EXCLUDED_PARTS = frozenset(
 
 #: The one file allowed to mutate `sys.path` (see "Import convention" in
 #: sim/README.md).
-BOOTSTRAP_HELPER = "sim/harness/__init__.py"
+BOOTSTRAP_HELPER = "sim/tools/repo_bootstrap.py"
 
 #: Files that still carry an ad-hoc `sys.path.insert` call (baseline at
 #: #520). Migrate a file, then delete its line here; stale entries fail.

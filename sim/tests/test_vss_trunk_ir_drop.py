@@ -149,9 +149,9 @@ class ReportAndCheckRunCleanly(unittest.TestCase):
 
 
 class Bootstrap(unittest.TestCase):
-    """The shared `sim/harness/__init__.py` bootstrap (#520)."""
+    """The shared `sim/tools/repo_bootstrap.py` bootstrap (#520)."""
 
-    HELPER = str(REPO_ROOT / "sim" / "harness" / "__init__.py")
+    HELPER = str(REPO_ROOT / "sim" / "tools" / "repo_bootstrap.py")
 
     def test_runpy_twice_leaves_one_root_entry(self):
         saved = list(sys.path)

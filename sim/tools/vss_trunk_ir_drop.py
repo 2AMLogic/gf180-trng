@@ -99,7 +99,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # imported by their qualified names. It is located relative to this file so
 # it works for both `python3 .../vss_trunk_ir_drop.py` and
 # `python -m sim.tools.vss_trunk_ir_drop`, from any working directory.
-runpy.run_path(str(REPO_ROOT / "sim" / "harness" / "__init__.py"),
+runpy.run_path(str(REPO_ROOT / "sim" / "tools" / "repo_bootstrap.py"),
                run_name="__repo_bootstrap__")
 
 from layout.floorplan import interregion  # noqa: E402

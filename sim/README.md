@@ -558,11 +558,11 @@ own `__file__`:
 
 ```python
 REPO_ROOT = Path(__file__).resolve().parents[2]
-runpy.run_path(str(REPO_ROOT / "sim" / "harness" / "__init__.py"),
+runpy.run_path(str(REPO_ROOT / "sim" / "tools" / "repo_bootstrap.py"),
                run_name="__repo_bootstrap__")
 ```
 
-`sim/harness/__init__.py` is the only place allowed to mutate `sys.path`.
+`sim/tools/repo_bootstrap.py` is the only place allowed to mutate `sys.path`.
 Executed under that `run_name` it calls `bootstrap_repo_root()`, which
 inserts the repository root (derived from the file's own location, not the
 working directory) once; an ordinary `import sim.harness` has no side
