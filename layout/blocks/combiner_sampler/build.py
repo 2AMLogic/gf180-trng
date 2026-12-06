@@ -174,7 +174,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -188,7 +187,16 @@ WORK_DIR = REPO_ROOT / "layout" / ".work"
 
 sys.path.insert(0, str(REPO_ROOT))
 
-from layout._klt import _rect, _run_klt, klt_version, normalise_gds, resolve_pdk  # noqa: E402
+from layout._klt import (  # noqa: E402
+    _rect,
+    _run_klt,
+    klt_version,
+    missing_tools,
+    normalise_gds,
+    report_missing,
+    resolve_pdk,
+)
+from layout.cells._build_cli import make_pdk_check  # noqa: E402
 
 # --------------------------------------------------------------------------- #
 # Layers -- gf180mcu drawn layers. Metal3/Via2 for the block-level routing
@@ -213,9 +221,9 @@ METAL3 = [42, 0]
 # STAGE_BBOX/NAND_BBOX; klt drc/klt lvs on this module's own output is the
 # check that catches a missed mirror.
 # --------------------------------------------------------------------------- #
-RO_BUF_BBOX = {"x0": -0.50, "y0": -0.30, "x1": 1.93, "y1": 2.38}
-XOR2_BBOX = {"x0": -0.22, "y0": 0.31, "x1": 30.67, "y1": 8.59}
-SAMPLER_BBOX = {"x0": -0.22, "y0": 0.53, "x1": 54.67, "y1": 10.97}
+RO_BUF_BBOX = {"x0": -0.50, "y0": -0.30, "x1": 3.17, "y1": 2.38}
+XOR2_BBOX = {"x0": -0.22, "y0": -0.93, "x1": 30.67, "y1": 8.59}
+SAMPLER_BBOX = {"x0": -0.22, "y0": -0.71, "x1": 54.67, "y1": 10.97}
 
 #: {cell kind -> bbox}, for the placement/wiring helpers below.
 CELL_BBOX = {"ro_buf": RO_BUF_BBOX, "xor2": XOR2_BBOX, "sampler_dff": SAMPLER_BBOX}
@@ -596,34 +604,18 @@ def build(pdk_variant: str, path: Path | None = None) -> bytes:
     return gds_bytes
 
 
-def check() -> int:
-    """Rebuild into scratch and byte-compare against the committed .gds.
-
-    Matches `layout/rings/ro_ring11/build.py`'s own `check()` contract --
-    `layout/verify.py`'s `_STALENESS_CHECKS` calls it with no arguments and
-    treats a nonzero return as a hard failure.
-    """
-    path = gds_path()
-    shown = os.path.relpath(path, os.getcwd())
-    if not path.exists():
-        print(f"MISSING: {shown} -- run `python3 layout/blocks/combiner_sampler/build.py`")
-        return 1
-    pdk = resolve_pdk()
-    if pdk is None:
-        print(f"SKIP-AS-STALE: {shown} -- no gf180mcu PDK install found")
-        return 1
-    scratch = WORK_DIR / f"{TOP_CELL}.check.gds"
-    rebuilt = build(pdk.variant, scratch)
-    committed = path.read_bytes()
-    if rebuilt != committed:
-        print(
-            f"STALE: {shown} does not match build.py "
-            f"({len(committed)} bytes committed, {len(rebuilt)} rebuilt) -- "
-            f"run `python3 layout/blocks/combiner_sampler/build.py`"
-        )
-        return 1
-    print(f"ok: {shown}")
-    return 0
+# The check is the shared one (`layout/cells/_build_cli.py`, #589);
+# `layout/verify.py`'s `_STALENESS_CHECKS` calls this module's `check()`
+# with no arguments. `main()` stays local: it also carries this block's
+# `--list` row-placement table.
+check = make_pdk_check(
+    gds_path=gds_path,
+    build=build,
+    resolve_pdk=resolve_pdk,
+    work_dir=WORK_DIR,
+    top_cell=TOP_CELL,
+    script="layout/blocks/combiner_sampler/build.py",
+)
 
 
 def print_table() -> None:
@@ -657,19 +649,13 @@ def main(argv: list[str] | None = None) -> int:
 
     version = klt_version()
     pdk = resolve_pdk()
-    missing = []
-    if version is None:
-        missing.append("klayout-tools (`klt`) is not on PATH")
-    if pdk is None:
-        missing.append("no gf180mcu PDK install found (see sim/harness/pdk.py)")
-    if missing:
-        for line in missing:
-            print(f"  - {line}")
-        if args.require_tools:
-            print("FAIL: --require-tools was given and the flow cannot run")
-            return EXIT_FAIL
-        print("SKIP: combiner_sampler build -- the tools above are not available.")
-        return EXIT_OK
+    skip = report_missing(
+        missing_tools(klt_version=version, pdk=pdk),
+        require_tools=args.require_tools,
+        what="combiner_sampler build",
+    )
+    if skip is not None:
+        return skip
 
     if args.check:
         return check()

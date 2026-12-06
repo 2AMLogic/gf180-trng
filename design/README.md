@@ -139,6 +139,7 @@ not this one.
 | **`ro_array_core`** | **the entropy source**: two `ro_ring11` with skewed starve widths and separate supply pins, each through its own `ro_buf`, XOR-combined into one output, plus two observation-only per-ring outputs (`ro1`/`ro2` — the buffer outputs) for the DR-0016 liveness monitor |
 | `ro_array_sanity` | a four-ring array built from `ro_ring5`, with the ring outputs brought out for observation; a simulation vehicle, not a shipped cell |
 | `meta_inv` / `meta_nand2` | unstarved minimum-width delay/logic cells for the metastability-hybrid tap (`ro_stage`/`ro_nand2` want the opposite: the sharpest edge the tap wants is the wrong thing for a ring) |
+| `power_switch` | the **PMOS header** for the digital section's supply (#707, child of #700): 40 x 10 um fingers of `pfet_03v3` at L = 0.28 um between the always-on `vdd` and the gated `vvdd`, `sleep` high = off. Characterized in [`sim/characterization-power-switch.md`](../sim/characterization-power-switch.md); not instantiated in `trng_top`, and it retains and isolates nothing (that is #708) |
 | `meta_arb` | the tap's metastable element: a cross-coupled NAND2 SR latch, symmetric by construction |
 | `ro_meta_tap` | the metastability-hybrid **stretch tap** (issue #43, [`DR-0011`](../spec/decision-records/DR-0011-metastability-hybrid-tap-claims-and-scope.md)): a self-timed matched-delay strobe off an RO transition into `meta_arb`, on its own supply pin `vddm` |
 | `ro_array_core_meta` | `ro_array_core` (unmodified, instantiated) plus `ro_meta_tap` hanging off `xo`; exists only to simulate the tap in situ, nothing on `main` instantiates it by default |
@@ -178,6 +179,14 @@ Re-derive it from the committed records at any time:
 ```sh
 python3 sim/tools/jitter_energy_law.py --check
 ```
+
+That 1.79 is the plain, unstarved inverter ring's constant. The shipped
+series-starved cell obeys the same law with a larger constant (#46,
+`python3 sim/tools/starved_cell_jitter_energy.py`), and the array is sized
+against the starved cell's **asymptotic-slope constant at its own
+entropy-binding corner, `a = 7.32`**
+([`DR-0011-raw-rate-at-the-measured-starved-cell-jitter-energy`](../spec/decision-records/DR-0011-raw-rate-at-the-measured-starved-cell-jitter-energy.md)
+§2) — not the three-corner mean (11.77) and not a lag-1 figure.
 
 Substituting `P_ring = E_cycle / T0` with `E_cycle = n * C_eff * V^2` collapses
 the array figure of merit to
@@ -330,8 +339,10 @@ kick across would have forced `n1 = 0` against an `en = 0` state that wants
 `n1 = 1`, leaving the ring relaxing out of a testbench artefact at the exact
 moment being measured.
 
-That 4–13 ns is one part in 10⁵ of the block's 1.281 ms time-to-first-valid,
-which is dominated by the 1024-sample health-test window; the rollup is
+That 4–13 ns is about two parts in 10⁸ of the block's 640.5 ms
+time-to-first-valid at the ratified 2 kbps raw rate (one part in 10⁵ of the
+1.281 ms #14 reported at the original 1 Mbps), which is dominated by the
+1024-sample health-test window; the rollup is
 [`sim/characterization-startup-and-power-budget.md`](../sim/characterization-startup-and-power-budget.md).
 
 ### Does the array meet DR-0007 §2?
@@ -342,12 +353,31 @@ Yes, with margin, and it is checkable rather than asserted:
 python3 sim/tools/array_sizing.py --check
 ```
 
-At the entropy-binding corner (`ss`/−40 °C/3.63 V), `Q_array = 7.82 × 10⁻³`
-against the required `M · Q_H₀ = 6.0 × 10⁻³` — a 1.30× margin on top of
-DR-0007's own `M = 1.5` — at the 500 bps raw rate `DR-0010` proposes. The tool
-evaluates the inequality from the committed per-ring period and supply-current
-records via the jitter-energy law, refuses to use records of a different array
-size than the one in `design/`, and exits non-zero if the inequality fails.
+At the ratified 2 kbps raw rate and the stated `a = 7.32`, the inequality
+holds at all 27 points of the covered grid. Its minimum is at the
+entropy-binding corner (`ss`/+125 °C/3.63 V, DR-0015): `Q_array = 8.32 × 10⁻³`
+against the required `M · Q_H₀ = 6.0 × 10⁻³` — a 1.39× margin on top of
+DR-0007's own `M = 1.5` — and the highest rate satisfying it there is
+2773 bps. The tool evaluates the inequality from the committed per-ring period
+and supply-current records via the jitter-energy law, refuses to use records of
+a different array size than the one in `design/`, re-derives the stated
+constant from the committed starved-cell records (and fails if it drifts by
+more than 1 %, or if the selected corner stops being the smallest measured
+constant), and exits non-zero if the inequality fails.
+
+The constant comes from `ss`/−40 °C/3.63 V, the entropy-binding corner when
+DR-0011-raw-rate-at-the-measured-starved-cell-jitter-energy selected it; the
+starved-cell family has no record at the corner DR-0015 has since named. 7.32
+is the smallest asymptotic constant measured at any corner, so applying it
+there is the conservative reading — and still an estimate: `H` is unmeasured
+(#12), and the constant carries the fixed-injection scaling uncertainty that
+decision record states.
+
+*History:* before the 2026-10-11 rate-row move (#491) this section quoted
+`Q_array = 7.82 × 10⁻³`, a 1.30× margin, at `ss`/−40 °C/3.63 V, at DR-0010's
+500 bps and the plain-cell `a = 1.79`, against the pre-#78 array records.
+`python3 sim/tools/array_sizing.py --a 1.79 --rate 500` re-prices that
+historical case against today's records.
 
 ### The raw tap is not in this directory
 
@@ -357,7 +387,7 @@ tap at the **sampler** output, after digitisation, and no per-ring signal leaves
 by `sampler_core`'s own liveness digitizers and go no further; see
 [Per-ring liveness](#per-ring-liveness) below. The sampler is
 `sampler_core` (see [The sampler](#the-sampler-9) below), and its clock source
-— a fixed external clock, per DR-0012 — pins DR-0007 §4's corner metric to
+— a fixed external clock, per DR-0012-clock — pins DR-0007 §4's corner metric to
 `Q ∝ σ₁²/T₀³`, minimum at `ss`/−40 °C/3.63 V.
 
 ### Per-ring liveness
@@ -392,7 +422,7 @@ ring is half the array — which is stated in `DR-0010` §Consequences.
 **The tap is shipped, not just anticipated (#65).** `ro_array_core.sym`/`.sch`
 now carry `ro1`/`ro2` as **observation-only output pins**, and
 `sampler_core.sch` digitizes them with two more `sampler_dff` instances
-(`xsr1`/`xsr2`) on the same DR-0012 external clock the raw tap already uses.
+(`xsr1`/`xsr2`) on the same DR-0012-clock external clock the raw tap already uses.
 Three things are worth being precise about:
 
 - **Nothing about the entropy source changed.** The two pins add no device and
@@ -494,7 +524,7 @@ Since #65 the same cell also carries **two more instances of that same
 observation pins into `ring_bit1`/`ring_bit2` for the DR-0016 per-ring liveness
 monitor. They are here rather than in `ro_array_core` for a structural reason:
 a digitizer needs a clock, and the entropy source is a free-running analog cell
-with none — the sample clock enters the design at *this* level (DR-0012), and
+with none — the sample clock enters the design at *this* level (DR-0012-clock), and
 this is already the cell that owns it. Their loading on the ring nodes is
 measured at three PVT points by `sim/tb/ring-liveness-tap-power/`.
 
@@ -675,7 +705,7 @@ The block-level rollup of both figures, and the `< 1 µA` idle row's 4.5× miss
 [`sim/characterization-startup-and-power-budget.md`](../sim/characterization-startup-and-power-budget.md)
 and [`DR-0017`](../spec/decision-records/DR-0017-idle-current-row-versus-ungated-standard-cell-leakage.md).
 
-### Clock-source decision (binding, DR-0012): fixed external, not RO-divided
+### Clock-source decision (binding, DR-0012-clock): fixed external, not RO-divided
 
 DR-0007 §6 makes this issue's clock-source choice binding: it selects which
 corner metric §4 applies, so #13's worst-corner analysis cannot proceed
@@ -703,6 +733,14 @@ schematic contains no clock-generation circuitry, which is the decision, not
 an omission.
 
 ### Rate target: DR-0003's ratified `> 1 Mbps`, not DR-0010's proposed `> 500 bps`
+
+> *2026-10-11 (#491):* this subsection is the sampler issue's (#9) record of
+> the rate it targeted, and stays as written. The rate row has since moved: DR-0010 and
+> [`DR-0011-raw-rate-at-the-measured-starved-cell-jitter-energy`](../spec/decision-records/DR-0011-raw-rate-at-the-measured-starved-cell-jitter-energy.md)
+> were accepted on 2026-10-10, and the README `Raw rate` row now reads
+> `> 2 kbps`. As the text below anticipates, that is a choice of external clock
+> frequency, not a redesign. Whether any sampler evidence taken at the 1 Mbps
+> clock period needs re-running at the 500× longer one is not assessed here.
 
 Two rate figures are live in this repository at once. [`DR-0003`](../spec/decision-records/DR-0003-throughput-defined-at-the-raw-tap.md)
 (`> 1 Mbps` raw, binding at `ss`/−10 %/+125 °C) is the **ratified** README
@@ -734,7 +772,7 @@ is exactly what `sim/tb/sampler-dff-setup-hold/` is for.
 
 Setup and hold violations at this flip-flop are **not** a fault to be designed
 out. `xo` is asynchronous to `clk` by construction — that is the whole point of
-DR-0012's clock-source choice — so the data edge lands at an arbitrary phase
+DR-0012-clock's clock-source choice — so the data edge lands at an arbitrary phase
 relative to the sampling edge, and some samples necessarily arrive inside the
 aperture. What the design has to guarantee is not "no violation" but **bounded
 resolution**: that a struck edge settles to a rail quickly and never leaves the
@@ -962,8 +1000,8 @@ committed:
   netlists #47 itself reformatted, and it is checkable by joining `+`
   continuations and normalising whitespace on both files.
 - `sim/tb/sampler-{dff-setup-hold,array-digitize}/tb_sampler_*.sp` — a comment
-  line each, renumbering the sampler decision record from `DR-0011` to `DR-0012`
-  after #47 landed a different `DR-0011` first (see below). No `.control` block,
+  line each, renumbering the sampler decision record from its provisional number 0011 to `DR-0012-clock`
+  after #47 landed a different record (now `DR-0011-meta`) first (see below). No `.control` block,
   no source, no measurement, no device statement changed.
 
 Nothing is corrected in place, for the same reason as the erratum above:

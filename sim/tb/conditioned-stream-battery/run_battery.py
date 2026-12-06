@@ -46,11 +46,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
-import platform
 import sys
 import time
-from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -129,87 +126,51 @@ def run() -> dict:
 
 
 def _frontmatter(stem: str, result: dict, git: dict, raw_files) -> str:
-    tb_path = TB_DIR / "run_battery.py"
-    model_path = REPO_ROOT / "design" / "conditioner" / "crc32_conditioner.py"
     battery_path = TOOLS_DIR / "statistical_battery.py"
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    lines = [
-        "---",
-        f"record: {stem}",
-        f"date: {now}",
-        "status: valid",
-        "",
-        "level: behavioral (see spec/decision-records/"
-        "DR-0009-behavioral-vs-transistor-verification-split.md)",
-        "",
-        "testbench:",
-        f"  path: sim/tb/{SLUG}/run_battery.py",
-        f"  sha: {report.blob_sha(REPO_ROOT, tb_path)}",
-        "netlist:",
-        "  path: design/conditioner/crc32_conditioner.py",
-        f"  sha: {report.blob_sha(REPO_ROOT, model_path)}",
-        "  note: >-",
-        "    Behavioral-level record: the DUT is the normative conditioner model",
-        "    (input) composed with sim/tools/statistical_battery.py (analysis),",
-        "    not a schematic-derived netlist.",
-        f"repo_commit: {report.repo_commit_field(git)}",
-        "",
-        "pdk: n/a (behavioral-level record -- no device models are instantiated, "
-        "per DR-0009)",
-        "pdk.models:",
-        "  - n/a (behavioral-level record)",
-        "",
-        "tool:",
-        '  ngspice: "n/a (behavioral-level record -- ngspice is not invoked)"',
-        f'  python: "{platform.python_version()} ({platform.python_implementation()})"',
-        f"  statistical_battery_sha: {report.blob_sha(REPO_ROOT, battery_path)}",
-        f"  platform: {platform.platform()}",
-        "",
-        "corner:",
-        "  process: n/a (behavioral-level record -- no device models, so no process "
-        "corner exists; DR-0009 forbids citing this record for any P/V/T-dependent "
-        "claim)",
-        "  voltage: n/a (behavioral-level record)",
-        "  temperature: n/a (behavioral-level record)",
-        "",
-        "analysis:",
-        "  type: behavioral-bitstream",
-        f"  tstop: n/a (cycle-count driven: {result['raw_bits']} sampler clocks)",
-        "  tstep: n/a",
-        "  tmax: n/a",
-        "  noise_params: n/a (no device noise -- the source is the declared synthetic "
+    return report.behavioral_frontmatter(
+        stem=stem,
+        git=git,
+        raw_files=raw_files,
+        repo_root=REPO_ROOT,
+        testbench=f"sim/tb/{SLUG}/run_battery.py",
+        netlist="design/conditioner/crc32_conditioner.py",
+        netlist_note=[
+            "Behavioral-level record: the DUT is the normative conditioner model",
+            "(input) composed with sim/tools/statistical_battery.py (analysis),",
+            "not a schematic-derived netlist.",
+        ],
+        tool_extra=[f"  statistical_battery_sha: {report.blob_sha(REPO_ROOT, battery_path)}"],
+        analysis_type="behavioral-bitstream",
+        tstop=f"n/a (cycle-count driven: {result['raw_bits']} sampler clocks)",
+        noise_params="n/a (no device noise -- the source is the declared synthetic "
         "model in sim/tb/conditioner-crc32/source_model.py)",
-        "  runs: 1",
-        f"seeds: [{result['seed']}]   # SHA-256 counter-mode source, "
+        seeds=f"[{result['seed']}]   # SHA-256 counter-mode source, "
         "bit-identical on any platform",
-        "",
-        "source_model:",
-        "  kind: IID biased binary (declared synthetic -- NOT transistor-derived; "
-        "see the module docstring for why)",
-        f"  label: {LABEL}",
-        f"  declared_min_entropy_per_sample: {result['declared_h_per_bit']}",
-        f"  target_p_one: {result['source_p_one_target']}",
-        f"  u32_threshold: {result['source_threshold_u32']}",
-        "",
-        "conditioner:",
-        "  function: 32-bit Galois LFSR, CRC-32 (IEEE 802.3) reflected poly 0xEDB88320",
-        "  vetted: false (SP 800-90B non-vetted conditioning component)",
-        f"  K: {cond.K}",
-        f"  block_bits: {cond.BLOCK_BITS}",
-        "",
-        "battery:",
-        f"  kind: SP 800-22-style (NOT the SP 800-90B non-IID suite DR-0012 forbids)",
-        f"  alpha: {result['alpha']}",
-        "",
-        "raw:",
-        f"  path: sim/records/raw/{stem}/",
-        "  files:",
-    ]
-    for name, digest in raw_files:
-        lines.append(f"    - {name}  sha256:{digest}")
-    lines.append(f"wall_time: {result['wall_time_s']:.1f}s")
-    lines.append("---")
-    return "\n".join(lines)
+        sections=[
+            [
+                "source_model:",
+                "  kind: IID biased binary (declared synthetic -- NOT transistor-derived; "
+                "see the module docstring for why)",
+                f"  label: {LABEL}",
+                f"  declared_min_entropy_per_sample: {result['declared_h_per_bit']}",
+                f"  target_p_one: {result['source_p_one_target']}",
+                f"  u32_threshold: {result['source_threshold_u32']}",
+            ],
+            [
+                "conditioner:",
+                "  function: 32-bit Galois LFSR, CRC-32 (IEEE 802.3) reflected poly 0xEDB88320",
+                "  vetted: false (SP 800-90B non-vetted conditioning component)",
+                f"  K: {cond.K}",
+                f"  block_bits: {cond.BLOCK_BITS}",
+            ],
+            [
+                "battery:",
+                "  kind: SP 800-22-style (NOT the SP 800-90B non-IID suite DR-0012 forbids)",
+                f"  alpha: {result['alpha']}",
+            ],
+        ],
+        wall_time=f"{result['wall_time_s']:.1f}s",
+    )
 
 
 def _battery_table(results: list[dict]) -> str:
@@ -321,22 +282,17 @@ via `supersedes` (see `sim/README.md`).
 
 
 def write_record(result: dict, records_dir: Path, git: dict) -> Path:
-    date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-
-    def render(stem: str, raw_dir: Path) -> str:
-        (raw_dir / "raw_bits.bin").write_bytes(result["_raw_bytes"])
-        (raw_dir / "cond_words.hex").write_text(result["_cond_hex"])
-        summary = {k: v for k, v in result.items() if not k.startswith("_")}
-        (raw_dir / "summary.json").write_text(json.dumps(summary, indent=2, default=str) + "\n")
-
-        raw_files = [
-            (name, report.sha256_file(raw_dir / name))
-            for name in ("raw_bits.bin", "cond_words.hex", "summary.json")
-        ]
-
+    def text(stem: str, raw_files) -> str:
         return _frontmatter(stem, result, git, raw_files) + "\n" + _body(result)
 
-    return report.finalize_record(records_dir, date, SLUG, render)
+    return report.behavioral_record(
+        records_dir,
+        SLUG,
+        result,
+        render_text=text,
+        payloads=[("raw_bits.bin", result["_raw_bytes"]), ("cond_words.hex", result["_cond_hex"])],
+        exclude=lambda k: k.startswith("_"),
+    )
 
 
 def main(argv=None) -> int:

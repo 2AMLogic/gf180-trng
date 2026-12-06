@@ -37,8 +37,6 @@ party can re-grade.
 
 from __future__ import annotations
 
-import hashlib
-import importlib.util
 import json
 import sys
 import unittest
@@ -48,6 +46,8 @@ LAYOUT_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = LAYOUT_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+from sim.harness.report import sha256_file  # noqa: E402
+from sim.tools.pathload import load_module_from_path  # noqa: E402
 
 DIGITAL_DIR = LAYOUT_DIR / "digital"
 REPORTS_DIR = DIGITAL_DIR / "reports"
@@ -55,28 +55,13 @@ DRC_REPORT = REPORTS_DIR / "drc.json"
 LVS_REPORT = REPORTS_DIR / "lvs.json"
 MANIFEST = REPO_ROOT / "signoff" / "block-manifest.json"
 
-
-def _load(name: str, path: Path):
-    """Load a flat `layout/digital/*.py` driver as a module.
-
-    The same `importlib.util.spec_from_file_location` pattern
-    `layout/tests/test_verify.py` and `layout/verify.py`'s own
-    `_load_build_module` use: these are scripts run by path, not package
-    members, so there is no import path to reach them by.
-    """
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-build = _load("layout_digital_build", DIGITAL_DIR / "build.py")
-lvs = _load("layout_digital_lvs", DIGITAL_DIR / "lvs.py")
+# Scripts run by path, not package members -- hence the unique module names.
+build = load_module_from_path("layout_digital_build", DIGITAL_DIR / "build.py")
+lvs = load_module_from_path("layout_digital_lvs", DIGITAL_DIR / "lvs.py")
 
 
 def _sha256(path: Path) -> str:
-    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    return "sha256:" + sha256_file(path)
 
 
 class CommittedViewTests(unittest.TestCase):
@@ -167,6 +152,22 @@ class CommittedViewTests(unittest.TestCase):
         for key in payload:
             self.assertIn(key, view, f"{key} was dropped from the committed view")
 
+    def test_pnr_and_lvs_committed_views_drop_pdk_discovery(self):
+        # Issue #897: both writers share `committed_pdk_provenance`.
+        provenance = {
+            "pdk": {
+                "name": "gf180mcuD",
+                "source": "search root: ~/.ciel",
+                "ambiguous_sources": ["search root: ~/.volare"],
+            }
+        }
+        for view in (
+            build._committed_view({"provenance": provenance}),
+            lvs._committed_view({"provenance": provenance}, {}),
+        ):
+            self.assertEqual(view["provenance"]["pdk"], {"name": "gf180mcuD"})
+        self.assertIn("source", provenance["pdk"])
+
     def test_lvs_committed_view_restates_paths_repo_root_relative(self):
         """`klt lvs` echoes the request's own directory-relative paths. The
         report lands a directory deeper, so an unrestated path resolves from
@@ -180,9 +181,7 @@ class CommittedViewTests(unittest.TestCase):
         }
         view = lvs._committed_view(payload, {})
         self.assertEqual(view["layout"], "layout/digital/trng_top.extracted.spice")
-        self.assertEqual(
-            view["reference"], "layout/digital/trng_top.lvs_reference.spice"
-        )
+        self.assertEqual(view["reference"], "layout/digital/trng_top.pnr.v")
         for field in ("layout", "reference"):
             self.assertTrue(
                 (REPO_ROOT / view[field]).is_file(),
@@ -241,26 +240,32 @@ class CommittedEnvelopeTests(unittest.TestCase):
             ("lvs.json", self.lvs, "layout"),
         ):
             with self.subTest(report=name):
-                artifact = REPO_ROOT / report[field]
+                # klt 0.9.0 (envelope schema 3) reports the input as
+                # {"path": ..., "scope": ...}; earlier releases as a string.
+                named = report[field]
+                if isinstance(named, dict):
+                    named = named["path"]
+                artifact = REPO_ROOT / named
                 self.assertTrue(
                     artifact.is_file(),
-                    f"{name} names {report[field]!r}, which is not in this tree",
+                    f"{name} names {named!r}, which is not in this tree",
                 )
                 self.assertEqual(
                     _sha256(artifact),
                     report["provenance"]["input"]["content_hash"],
-                    f"{name}'s pin does not describe {report[field]} as committed",
+                    f"{name}'s pin does not describe {named} as committed",
                 )
 
     def test_lvs_keeps_the_reference_generation_disclosure(self):
-        """The digital reference is a mechanical transcription of
-        `trng_top.pnr.v`, not an independently captured schematic netlist.
-        That caveat is not in `klt`'s envelope, so it must stay in ours."""
+        """The digital reference is the as-built `trng_top.pnr.v` itself,
+        not an independently captured schematic netlist. That caveat is not
+        in `klt`'s envelope, so it must stay in ours."""
         generation = self.lvs.get("reference_generation") or {}
         self.assertEqual(generation.get("generator"), "layout/digital/lvs.py")
         self.assertEqual(
             generation.get("source"), "layout/digital/trng_top.pnr.v"
         )
+        self.assertEqual(generation.get("form"), "gate-level-verilog")
 
     def test_lvs_records_both_coverage_verdicts_it_is_asked_to_disclose(self):
         """`power_connectivity` and `body_verification` are what
@@ -270,6 +275,12 @@ class CommittedEnvelopeTests(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertIsInstance(self.lvs.get(field), dict)
                 self.assertIn("status", self.lvs[field])
+
+    def test_lvs_power_connectivity_is_computed_not_unchecked(self):
+        """T1 item 11's digital column needs a computed power verdict (#662).
+        `"unchecked"` is what the SPICE-reference form reports by
+        construction; a regression to it re-opens `lvs_supply_unproven`."""
+        self.assertIn(self.lvs["power_connectivity"]["status"], ("match", "mismatch"))
 
 
 class ManifestCitationTests(unittest.TestCase):
@@ -322,6 +333,77 @@ class InputNetlistGuardTests(unittest.TestCase):
             stale.write_bytes(build.NETLIST_PATH.read_bytes() + b"// stale\n")
             with mock.patch.object(build, "NETLIST_PATH", stale):
                 self.assertEqual(build.check_input(), 1)
+
+
+#: The only DRC rules the digital partition may report, and only because the
+#: placed tap cells sit further apart than the curated deck's reach: a real
+#: latch-up finding, tracked by #717 (with #449) and recorded in
+#: `layout/digital/reports/tap-distance.json`. klayout-tools 0.9.0 reports it
+#: through the deck; 0.6.0 had no such rule and called the stream clean.
+KNOWN_DIGITAL_DRC_RULES = {
+    "comp.tap_distance.nwell.mv.1",
+    "comp.tap_distance.psub.mv.1",
+}
+
+
+class KnownDigitalDrcViolationTests(unittest.TestCase):
+    """The tap-distance hits are *recorded*, not hidden and not exempted.
+
+    The region stays in the graded DRC reports; this pins that nothing but
+    the tracked rules is in there, so a new rule firing on the digital
+    partition (or the floorplan) still turns a test red instead of hiding
+    behind the known ones.
+    """
+
+    def test_digital_drc_reports_only_the_known_tap_rules(self):
+        drc = json.loads(DRC_REPORT.read_text())
+        self.assertEqual(drc["status"], "violations")
+        self.assertEqual(drc["violation_count"], sum(drc["rule_counts"].values()))
+        self.assertLessEqual(set(drc["rule_counts"]), KNOWN_DIGITAL_DRC_RULES)
+        self.assertEqual(len(drc["violations"]), drc["violation_count"])
+
+    def test_floorplan_drc_adds_nothing_to_the_digital_baseline(self):
+        fp = json.loads((LAYOUT_DIR / "floorplan" / "reports" / "floorplan.drc.json").read_text())
+        self.assertLessEqual(set(fp["drc"]["rule_counts"]), KNOWN_DIGITAL_DRC_RULES)
+        new = fp["new_violations_from_composition"]
+        self.assertEqual(new["count"], 0)
+        self.assertEqual(new["rule_counts"], {})
+
+    def test_digital_tap_distance_report_still_fails_and_is_tracked(self):
+        tap = json.loads((REPORTS_DIR / "tap-distance.json").read_text())
+        self.assertEqual(tap["verdict"], "fail")
+
+
+class CommittedTreeCarriesNoPdkDiscoveryTests(unittest.TestCase):
+    """Tool-free: no tracked report records how this machine found the PDK."""
+
+    def test_no_committed_report_carries_pdk_discovery_provenance(self):
+        offenders = []
+
+        def walk(node, where):
+            if isinstance(node, dict):
+                provenance = node.get("provenance")
+                pdk = provenance.get("pdk") if isinstance(provenance, dict) else None
+                if isinstance(pdk, dict):
+                    for key in ("source", "ambiguous_sources"):
+                        if key in pdk:
+                            offenders.append(f"{where}: provenance.pdk.{key}")
+                for value in node.values():
+                    walk(value, where)
+            elif isinstance(node, list):
+                for value in node:
+                    walk(value, where)
+
+        for top in ("design", "layout"):
+            for path in sorted((REPO_ROOT / top).rglob("*.json")):
+                if ".work" in path.parts:
+                    continue
+                try:
+                    data = json.loads(path.read_text())
+                except ValueError:
+                    continue
+                walk(data, str(path.relative_to(REPO_ROOT)))
+        self.assertEqual(offenders, [])
 
 
 if __name__ == "__main__":

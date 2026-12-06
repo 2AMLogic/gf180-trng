@@ -20,18 +20,23 @@ No ngspice, no PDK, no ``klt``, no network. They cover:
 from __future__ import annotations
 
 import fnmatch
+import io
 import re
 import subprocess
 import sys
 import json
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 SIM_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = SIM_DIR.parent
 sys.path.insert(0, str(SIM_DIR / "tools"))
+sys.path.insert(0, str(SIM_DIR / "tests"))  # `_record_golden`, when run from the repo root
 
 import liveness_sampler_power as lsp  # noqa: E402
+import _record_golden as rg  # noqa: E402
 import power_rollup as pr  # noqa: E402
 
 DECK = SIM_DIR / "tb" / "sampler-core-liveness-active" / lsp.DECK
@@ -132,6 +137,32 @@ class GridTests(unittest.TestCase):
     def test_a_local_run_of_the_whole_grid_is_refused(self):
         self.assertEqual(lsp.cmd_run("/nonexistent-never-created", "local", "klt"), 2)
 
+    def test_a_local_run_is_refused_before_any_klt_invocation(self):
+        def no_klt(*_a, **_k):
+            raise AssertionError("subprocess must not be reached on a refused run")
+
+        with mock.patch("subprocess.call", no_klt):
+            self.assertEqual(lsp.cmd_run("/never-created-outdir", "local", "klt"), 2)
+
+    def test_a_batch_run_builds_the_identical_klt_command(self):
+        import tempfile
+
+        seen = {}
+
+        def fake_call(cmd, stdout=None, stderr=None):
+            seen["cmd"] = cmd
+            return 5
+
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            with mock.patch("subprocess.call", fake_call):
+                rc = lsp.cmd_run(str(out), "batch", "uvx --from klayout-tools klt")
+        self.assertEqual(rc, 5)
+        self.assertEqual(seen["cmd"], [
+            "uvx", "--from", "klayout-tools", "klt", "sim",
+            str(lsp.request_path()), "--backend", "batch",
+            "-o", str(out / "grid"), "--format", "json"])
+
 
 class DeckWiringTests(unittest.TestCase):
     """The deck restates sampler_core's wiring to split supplies; pin it."""
@@ -200,9 +231,12 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(pr.inventory_check(insts)["uncovered"], ["xsr3"])
 
     def test_check_fails_on_an_uncovered_instance(self):
-        # --check wires inventory_problems into its exit status
-        src = (SIM_DIR / "tools" / "power_rollup.py").read_text()
-        self.assertIn("problems += inventory_problems(inv)", src)
+        instances = dict(pr.shipped_instances(), xsr3="sampler_dff")
+        stderr = io.StringIO()
+        with mock.patch.object(pr, "shipped_instances", return_value=instances), \
+                redirect_stdout(io.StringIO()), redirect_stderr(stderr):
+            self.assertEqual(pr.main(["--check", "--no-digital"]), 1)
+        self.assertIn("instantiated but in no required ledger term: xsr3", stderr.getvalue())
 
 
 class IdleScopeAndTapsTests(unittest.TestCase):
@@ -274,6 +308,131 @@ class CommittedRecordTests(unittest.TestCase):
             self.assertEqual(rec.corner, corner)
             out = pr.liveness_active(rec, 1e6, 8e-15)
             self.assertGreater(out["p_flops_w"], 0)
+
+
+class RecordFrontMatter(unittest.TestCase):
+    """The record front matter this tool renders, pinned line for line (issue #834).
+
+    The four power tools render their front matter through one skeleton,
+    ``_power_cli.render_header``, so a header edit meant for one of them that reaches the
+    others -- or a consolidation that quietly reorders a field -- fails here. Only the git
+    blob SHAs, the ``repo_commit`` and ``platform.platform()`` are masked
+    (``_record_golden.front_matter``); they are facts about the host and the checkout, not
+    about the renderer. Records already committed under ``sim/records/`` are written in this
+    format and are append-only, so it may not drift silently.
+    """
+
+    MEASURED = """\
+---
+record: 2026-01-02-liveness_sampler_power-1
+date: 2026-01-02T03:04:05Z
+status: valid
+
+testbench:
+  path: sim/tb/sampler-core-liveness-active/tb_sampler_core_liveness_active.sp
+  sha: <BLOB>
+netlist:
+  path: design/sampler_core.spice
+  sha: <BLOB>
+repo_commit: <COMMIT>
+
+pdk: gf180mcuD @ 1.0.test
+pdk.models:
+  - ~/.volare/gf180mcuD/libs.tech/ngspice/sm141064.ngspice (sha256:<SHA256>)
+
+tool:
+  klt: 9.9.9
+  ngspice: ngspice-99
+  platform: <PLATFORM>
+
+corner:
+  process: tt
+  voltage: 3.300 V (nominal 3.3 V)
+  temperature: 27
+
+analysis:
+  type: tran (deterministic)
+  tstop: 120n
+  tstep: 5p (print step)
+  tmax: n/a
+  noise_params: n/a
+  runs: 1
+seeds: n/a (deterministic; no noise sources)
+
+raw:
+  path: sim/records/raw/2026-01-02-liveness_sampler_power-1/
+  files:
+    - probe.sp  sha256:<SHA256>
+    - probe.log  sha256:<SHA256>
+wall_time: 12.5s
+---
+"""
+
+    ATTEMPT = """\
+---
+record: 2026-01-02-liveness_sampler_power-attempt-1
+date: 2026-01-02T03:04:05Z
+status: valid
+
+testbench:
+  path: sim/tb/sampler-core-liveness-active/tb_sampler_core_liveness_active.sp
+  sha: <BLOB>
+netlist:
+  path: design/sampler_core.spice
+  sha: <BLOB>
+repo_commit: <COMMIT>
+
+pdk: gf180mcuD @ 1.0.test
+tool:
+  klt: 9.9.9 (client)
+  platform: <PLATFORM>
+
+corner:
+  process: tt, ff, ss -- NOT SIMULATED
+  voltage: 2.97 / 3.30 / 3.63 V -- NOT SIMULATED
+  temperature: -40 / 27 / 125 -- NOT SIMULATED
+
+analysis:
+  type: tran (deterministic)
+  tstop: 120n
+  tstep: 5p (print step)
+  runs: 0 (nothing executed)
+seeds: n/a (deterministic; no noise sources)
+
+raw:
+  path: sim/records/raw/2026-01-02-liveness_sampler_power-attempt-1/
+  files:
+    - probe.sp  sha256:<SHA256>
+    - probe.log  sha256:<SHA256>
+wall_time: n/a (batch submission failed)
+---
+"""
+
+    def _rendered(self) -> tuple[str, str]:
+        unit = rg.unit(raw_measurements(), supply_key="vsupply")
+        rep = rg.report(unit)
+        row = lsp.analyse_report(rep)[0]
+        self.assertEqual(row["verdict"], "OK", row.get("problems"))
+        return (lsp.render_measured("2026-01-02-liveness_sampler_power-1", row, unit, rep, rg.RAW_FILES,
+                                 rg.NOW, rg.GIT),
+                lsp.render_unmeasured("2026-01-02-liveness_sampler_power-attempt-1", [unit], rep, rg.RAW_FILES,
+                                   rg.NOW, rg.GIT, rg.NOTE))
+
+    def test_measured_front_matter_is_unchanged(self) -> None:
+        self.assertEqual(rg.front_matter(self._rendered()[0]), self.MEASURED)
+
+    def test_attempt_front_matter_is_unchanged(self) -> None:
+        self.assertEqual(rg.front_matter(self._rendered()[1]), self.ATTEMPT)
+
+    def test_the_per_tool_prose_outlives_the_shared_header(self) -> None:
+        measured, attempt = self._rendered()
+        for section in ("## Result", "## How to reproduce", "## Caveats"):
+            self.assertIn(section, measured)
+        for section in ('## Result', '## How to reproduce'):
+            self.assertIn(section, attempt)
+        for text in (measured, attempt):
+            self.assertIn("Written by `sim/tools/liveness_sampler_power.py record`", text)
+            self.assertTrue(text.endswith("\n"))
 
 
 if __name__ == "__main__":

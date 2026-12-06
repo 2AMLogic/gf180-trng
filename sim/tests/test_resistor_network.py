@@ -98,6 +98,30 @@ class AgainstDenseSolve(unittest.TestCase):
             self.assertAlmostEqual(got[node], v, delta=1e-12 + 1e-9 * abs(v))
 
 
+class Neighbors(unittest.TestCase):
+    def test_each_node_lists_what_it_is_joined_to_in_join_order(self):
+        net = network([("pin", "A", 1.0), ("pin", "B", 2.0), ("A", "B", 7.0), ("A", "B", 9.0)])
+        self.assertEqual(net.neighbors("pin"), ("A", "B"))
+        # The parallel A-B resistor is one neighbour, not two.
+        self.assertEqual(net.neighbors("A"), ("pin", "B"))
+        self.assertEqual(net.neighbors("B"), ("pin", "A"))
+
+    def test_isolated_node_has_none_and_the_result_is_a_snapshot(self):
+        net = rn.ResistorNetwork()
+        net.add_node("lonely")
+        self.assertEqual(net.neighbors("lonely"), ())
+        net.add_resistor("pin", "A", 1.0)
+        seen = net.neighbors("pin")
+        net.add_resistor("pin", "B", 1.0)
+        self.assertEqual(seen, ("A",))
+        self.assertEqual(net.neighbors("pin"), ("A", "B"))
+
+    def test_unknown_node_raises_rather_than_reading_as_unconnected(self):
+        net = network([("pin", "A", 1.0)])
+        with self.assertRaises(rn.NetworkError):
+            net.neighbors("nowhere")
+
+
 class Refusals(unittest.TestCase):
     def test_non_positive_or_non_finite_resistance_rejected(self):
         net = rn.ResistorNetwork()

@@ -1,0 +1,183 @@
+{
+  "inventory": "layout",
+  "t1_item": 2,
+  "partition": "analog",
+  "gates": [
+    {
+      "command": "python3 design/floorplan_netlist.py --check",
+      "runs_in": "sim/check.sh",
+      "runs_without_pdk_or_external_tools": true,
+      "note": "stdlib only; runs in the PR-blocking job through `sim/check.sh ci`"
+    },
+    {
+      "command": "python3 layout/verify.py --require-tools",
+      "runs_in": ".github/workflows/pdk-nightly.yml",
+      "runs_without_pdk_or_external_tools": false,
+      "note": "needs klt and the PDK (DRC/LVS); the PR-blocking job runs `npm run check:layout`, which self-skips without them"
+    },
+    {
+      "command": "python3 layout/floorplan/floorplan.py --require-tools",
+      "runs_in": ".github/workflows/pdk-nightly.yml",
+      "runs_without_pdk_or_external_tools": false,
+      "note": "needs klt and the PDK; the PR-blocking job runs `npm run check:floorplan`, which self-skips without them"
+    }
+  ],
+  "cells": [
+    {
+      "path": "layout/cells/power_switch/build.py",
+      "sha256": "sha256:c3ba36351508dabc601dc8e8a4ac2cbc54297b8fb0d3952c4f873da397957686"
+    },
+    {
+      "path": "layout/cells/power_switch/power_switch.gds",
+      "sha256": "sha256:8ebf7e31521b79b05e2665d4163bc5d5e62ce49d48ebb0cf4f0cd45be10dedc2"
+    },
+    {
+      "path": "layout/cells/power_switch/power_switch.spice",
+      "sha256": "sha256:f37dd80d6a2a1fd86ab090b899abdd1a56e110b8f92241aa88628cd7a70800ca"
+    },
+    {
+      "path": "layout/cells/ro_buf/build.py",
+      "sha256": "sha256:109e744735f1548d7b3f44bfba10ea0600b334f946eff5ecbc8b53cd58393ce7"
+    },
+    {
+      "path": "layout/cells/ro_buf/ro_buf.gds",
+      "sha256": "sha256:35ebe5c401e3f9bfb9509a0533e207fa846dbfff0ebdb80de8860250cfd99bac"
+    },
+    {
+      "path": "layout/cells/ro_buf/ro_buf.spice",
+      "sha256": "sha256:7b8685d37e8b84af0c429311c9bb60ae3c78bc508c5b05ab2d8c660c89bcfe55"
+    },
+    {
+      "path": "layout/cells/ro_nand2/build.py",
+      "sha256": "sha256:36ee186fb3114cd82798de7edc7ad31a537f6c5baabf03f489387909a7e9f4e3"
+    },
+    {
+      "path": "layout/cells/ro_nand2/ro_nand2.gds",
+      "sha256": "sha256:c89024f57f5a82aea46de2b46425781592980f1ea6e8f8e571a0bc322bb1d2bf"
+    },
+    {
+      "path": "layout/cells/ro_nand2/ro_nand2.spice",
+      "sha256": "sha256:242577d327f5611802d4a1e46d325b42ea11feb460032237c3e327e69369f92e"
+    },
+    {
+      "path": "layout/cells/ro_nand2_ring2/build.py",
+      "sha256": "sha256:7ee4d1ccf49a1b1d031783a7daf0d011142f7026dce3f92177f96cfb4014bc68"
+    },
+    {
+      "path": "layout/cells/ro_nand2_ring2/ro_nand2_ring2.gds",
+      "sha256": "sha256:f6ee7cbbe72eb6fdb69abc9ad3c5a5efe515d51350625f4ae3f0843ab295a002"
+    },
+    {
+      "path": "layout/cells/ro_nand2_ring2/ro_nand2_ring2.spice",
+      "sha256": "sha256:aa44ee3c25c941d0b332c650ae020596abf0464d2108b1a1224ce51127f9b3d5"
+    },
+    {
+      "path": "layout/cells/ro_stage/build.py",
+      "sha256": "sha256:ee891b4f4d22331dcab5fa10b4307a6891b2ef22f96e74dab68958dd04d135fd"
+    },
+    {
+      "path": "layout/cells/ro_stage/ro_stage.gds",
+      "sha256": "sha256:74a1c2509736a7f97182cf5edd2fa269d745a34a4c74ccc43ba83207d020e14d"
+    },
+    {
+      "path": "layout/cells/ro_stage/ro_stage.spice",
+      "sha256": "sha256:1d7c7cc45c0f0a886b3b5c7ab2d39e837cb33fba7fdbc9f4f59c7ee6a4e0f469"
+    },
+    {
+      "path": "layout/cells/ro_stage_ring2/build.py",
+      "sha256": "sha256:3f0c6e5e18c284df3869e8feab7c0cb69b3b330241198e08baf65e29cd4730ae"
+    },
+    {
+      "path": "layout/cells/ro_stage_ring2/ro_stage_ring2.gds",
+      "sha256": "sha256:66f936e6985803e040f0247330f19f86342bedf6716108f1dcd1733b4b7feb59"
+    },
+    {
+      "path": "layout/cells/ro_stage_ring2/ro_stage_ring2.spice",
+      "sha256": "sha256:de29831c343fddf1b725730b2655be84f9f179228b99e9e14e3bc9467e4de02a"
+    },
+    {
+      "path": "layout/cells/sampler_dff/build.py",
+      "sha256": "sha256:c3621d1c83edb75d2557cd0b0906d2db307e9cfa9eeb51dff634bea61b262b26"
+    },
+    {
+      "path": "layout/cells/sampler_dff/sampler_dff.gds",
+      "sha256": "sha256:7f7e3fc487b068bca6202e2feb09fe35d169a9d177c587b826355228c5ef8c30"
+    },
+    {
+      "path": "layout/cells/sampler_dff/sampler_dff.spice",
+      "sha256": "sha256:124caebfb7e7becc8ab32b960e5e68cdb8275bf5496b3780838042e7271f38a3"
+    },
+    {
+      "path": "layout/cells/xor2/build.py",
+      "sha256": "sha256:f7d1f23873f762956c5bee7a9074d53ff045004e065d615771c7039bf67b2632"
+    },
+    {
+      "path": "layout/cells/xor2/xor2.gds",
+      "sha256": "sha256:fc4cf7cad2259e83ae7e24a668693bfc798bc681ce165acb71cd927afd99de22"
+    },
+    {
+      "path": "layout/cells/xor2/xor2.spice",
+      "sha256": "sha256:008f07178992d1a985907738095787b51a764c25e6feef56945b032fc52290c9"
+    }
+  ],
+  "rings": [
+    {
+      "path": "layout/rings/ro_ring11/build.py",
+      "sha256": "sha256:d37cf6cbea97ab3469c0a3d5ae67b179a3cae680841cb3dead65d8e90390a194"
+    },
+    {
+      "path": "layout/rings/ro_ring11/ro_ring11.gds",
+      "sha256": "sha256:27e6fdba1a3c2c56ee67c7b474f830f268ac8403467c3f4ec6b33599b3d8de75"
+    },
+    {
+      "path": "layout/rings/ro_ring11/ro_ring11.spice",
+      "sha256": "sha256:7fc19f79ee562ea622d4c9470753b1dad2269ff456cc950d97d4b98f1c734699"
+    },
+    {
+      "path": "layout/rings/ro_ring11_ring2/build.py",
+      "sha256": "sha256:0987892f75037f663a3286f220ad0265542163cce48ca81298f5d466ea4f0b2d"
+    },
+    {
+      "path": "layout/rings/ro_ring11_ring2/ro_ring11_ring2.gds",
+      "sha256": "sha256:f4042fc42444c28eb13b803d48b35f17dbf39eb57c03413c4e44354568ad2d09"
+    },
+    {
+      "path": "layout/rings/ro_ring11_ring2/ro_ring11_ring2.spice",
+      "sha256": "sha256:3bdf4b218485eef03073cd0c7f42c6131088c0b55b92e2d5bb2d8c23385212aa"
+    }
+  ],
+  "blocks": [
+    {
+      "path": "layout/blocks/combiner_sampler/build.py",
+      "sha256": "sha256:cf57104cca28a94bdd0d9acfa82af0b32a33ad26d261ddf1455f74236fba9eed"
+    },
+    {
+      "path": "layout/blocks/combiner_sampler/combiner_sampler.gds",
+      "sha256": "sha256:c00cf8143b8fd4f76cb986d2f0daf014ea51d1ec643999a14ad625e099939d7f"
+    },
+    {
+      "path": "layout/blocks/combiner_sampler/combiner_sampler.spice",
+      "sha256": "sha256:cb4255710d12fb020bd0c8297b460f7f6cf82584e3001a7e9133698e444c8d9e"
+    }
+  ],
+  "floorplan": [
+    {
+      "path": "layout/floorplan/trng_floorplan.gds",
+      "sha256": "sha256:c4e3b373ec24c6518a6800947f3058a4075ee7836fedff9d5d74384d45854a0c"
+    },
+    {
+      "path": "layout/floorplan/trng_floorplan.lvs_reference.spice",
+      "sha256": "sha256:67944ea29c7f3e3c4ef8effa3e4a8f6149eb0b64e5acd968a921aaf7b63b9689"
+    }
+  ],
+  "pinned_by_citations": {
+    "stream": {
+      "path": "layout/blocks/combiner_sampler/combiner_sampler.gds",
+      "sha256": "sha256:c00cf8143b8fd4f76cb986d2f0daf014ea51d1ec643999a14ad625e099939d7f"
+    },
+    "manifest_keys": [
+      "3.analog",
+      "4.analog"
+    ]
+  }
+}

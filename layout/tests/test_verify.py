@@ -23,7 +23,6 @@ Two things this suite must prove, per #148's acceptance criteria:
 from __future__ import annotations
 
 import copy
-import importlib.util
 import json
 import sys
 import tempfile
@@ -35,6 +34,7 @@ LAYOUT_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = LAYOUT_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+from sim.tools.pathload import load_module_from_path  # noqa: E402
 
 # `layout/verify.py` is a flat module, not a package member of anything else
 # under `layout/` (see `layout/_klt.py`'s own docstring on the same point),
@@ -44,11 +44,7 @@ if str(REPO_ROOT) not in sys.path:
 # way `verify.py`'s own `_load_build_module` loads its cell/block modules,
 # so a second, unrelated test module named `verify` elsewhere can't shadow
 # it via `sys.modules`.
-_SPEC = importlib.util.spec_from_file_location(
-    "layout_tests_verify_module", LAYOUT_DIR / "verify.py"
-)
-verify = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(verify)
+verify = load_module_from_path("layout_tests_verify_module", LAYOUT_DIR / "verify.py")
 
 
 #: A representative `klt extract` report -- the only report kind that ever
@@ -131,18 +127,44 @@ class StableMachineLocalFieldsTests(unittest.TestCase):
         b["pdk"]["root"] = "/home/ubuntu/.volare"
         self.assertEqual(verify._stable(a), verify._stable(b))
 
-    def test_differing_provenance_pdk_source_compares_equal(self):
+    def test_provenance_pdk_discovery_is_not_masked_at_compare_time(self):
+        # Issue #897: `provenance.pdk.source` / `.ambiguous_sources` are
+        # stripped at write time by `_committed_view`, so `_stable()` must
+        # not hide them -- a committed report carrying either is drift.
+        for key, value in (
+            ("source", "--pdk-root flag"),
+            ("ambiguous_sources", ["search root: ~/.ciel"]),
+        ):
+            a = _extract_payload()
+            b = copy.deepcopy(a)
+            b["provenance"]["pdk"][key] = value
+            self.assertNotEqual(verify._stable(a), verify._stable(b), key)
+
+    def test_committed_view_drops_provenance_pdk_discovery(self):
         a = _extract_payload()
+        a["provenance"]["pdk"]["ambiguous_sources"] = ["search root: ~/.ciel"]
         b = copy.deepcopy(a)
         b["provenance"]["pdk"]["source"] = "--pdk-root flag"
-        self.assertEqual(verify._stable(a), verify._stable(b))
+        b["provenance"]["pdk"]["ambiguous_sources"] = []
+        for stage in ("extract", "lvs"):
+            va = verify._committed_view("ro_stage", stage, a)
+            vb = verify._committed_view("ro_stage", stage, b)
+            self.assertEqual(va, vb)
+            self.assertEqual(
+                set(va["provenance"]["pdk"]), {"name", "version"}
+            )
+        # input is not mutated
+        self.assertIn("source", a["provenance"]["pdk"])
 
     def test_both_machine_local_fields_together_compare_equal(self):
         a = _extract_payload()
         b = copy.deepcopy(a)
         b["pdk"]["root"] = "/home/ubuntu/.volare"
         b["provenance"]["pdk"]["source"] = "search_root:~/.ciel"
-        self.assertEqual(verify._stable(a), verify._stable(b))
+        self.assertEqual(
+            verify._stable(verify._committed_view("ro_stage", "extract", a)),
+            verify._stable(verify._committed_view("ro_stage", "extract", b)),
+        )
 
     def test_differing_engine_version_compares_equal(self):
         # Pre-existing behavior (#73) -- still covered directly so a future
@@ -330,7 +352,10 @@ class CompareReportsIntegrationTests(unittest.TestCase):
 
     def test_different_machine_same_content_produces_no_drift(self):
         committed = _extract_payload()
-        self._commit("ro_stage", "extract", committed)
+        self._commit(
+            "ro_stage", "extract",
+            verify._committed_view("ro_stage", "extract", committed),
+        )
         self._write_matching_spice("ro_stage")
 
         live = copy.deepcopy(committed)
@@ -371,6 +396,49 @@ class CompareReportsIntegrationTests(unittest.TestCase):
 
         drift = verify.compare_reports("ro_stage", {}, {})
         self.assertEqual(drift, [])
+
+
+class MatchingLvsExpectationTests(unittest.TestCase):
+    """`_matching_lvs()` builds independent LVS expectation dicts without aliasing."""
+
+    def test_matching_lvs_returns_expected_fields(self):
+        self.assertEqual(
+            verify._matching_lvs("example.spice"),
+            {
+                "reference": "example.spice",
+                "status": "match",
+                "category_counts": {"topology": 1},
+                "body_unverified": {},
+                "power_connectivity": "unchecked",
+                "error_count": 0,
+            },
+        )
+
+    def test_matching_lvs_returns_fresh_outer_and_nested_dicts(self):
+        first = verify._matching_lvs("a.spice")
+        second = verify._matching_lvs("b.spice")
+        self.assertIsNot(first, second)
+        self.assertIsNot(first["category_counts"], second["category_counts"])
+        self.assertIsNot(first["body_unverified"], second["body_unverified"])
+        first["category_counts"]["topology"] = 99
+        first["body_unverified"]["nfet"] = 1
+        self.assertEqual(second["category_counts"], {"topology": 1})
+        self.assertEqual(second["body_unverified"], {})
+
+    def test_expectations_lvs_entries_do_not_alias(self):
+        seen_lvs: list[int] = []
+        seen_counts: list[int] = []
+        seen_body: list[int] = []
+        for stem, spec in verify.EXPECTATIONS.items():
+            lvs = spec.get("lvs")
+            if lvs is None:
+                continue
+            self.assertNotIn(id(lvs), seen_lvs, stem)
+            self.assertNotIn(id(lvs["category_counts"]), seen_counts, stem)
+            self.assertNotIn(id(lvs["body_unverified"]), seen_body, stem)
+            seen_lvs.append(id(lvs))
+            seen_counts.append(id(lvs["category_counts"]))
+            seen_body.append(id(lvs["body_unverified"]))
 
 
 if __name__ == "__main__":

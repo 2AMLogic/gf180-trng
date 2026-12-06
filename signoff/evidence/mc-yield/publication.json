@@ -1,0 +1,15 @@
+{
+  "klayout_tools_yield_pin": "0.9.0",
+  "klt_exit": 0,
+  "raw_reports": {
+    "sim/records/raw/2026-11-21-ro-array-core-mc-freq-sized-01/mc-tt.report.json": "sha256:0c9dae6917b368adbb607904a0a619a204c0307d40ae37d97ba967a9340ce1ce",
+    "sim/records/raw/2026-11-21-ro-array-core-mc-freq-sized-01/mc-control-tt.report.json": "sha256:cb95031d0dd606bcfe270c4393eae8f52815c961991f76a100f2effdf9ef7d5e",
+    "sim/records/raw/2026-11-21-ro-array-core-mc-freq-sized-01/mc-ss.report.json": "sha256:3cb056ae823dabb55a16964acf70924513505f240014922d17b9a8e5f9223b2d",
+    "sim/records/raw/2026-11-21-ro-array-core-mc-freq-sized-01/mc-control-ss.report.json": "sha256:cf57407f862c9ae0f4c667e7a808189640989333dc271eef3b54c89247b7ba2d",
+    "sim/records/raw/2026-11-21-sampler-dff-mc-offset-sized-01/mc-tt.report.json": "sha256:6f3f8b1ed7f2356a5fd33894167fc76987c031ef4e045b8891fedff4ff7a138b",
+    "sim/records/raw/2026-11-21-sampler-dff-mc-offset-sized-01/mc-control-tt.report.json": "sha256:ee41fe9b1062ab3631aa85805c3a8e43c5c4c4fce0edd9d8e1e95b37543e7c9c",
+    "sim/records/raw/2026-11-21-sampler-dff-mc-offset-sized-01/mc-ss.report.json": "sha256:b7b529d8b8490bf30d6652edcd279944d7008a6fbe50ac2ceb4dd445ba119ab7",
+    "sim/records/raw/2026-11-21-sampler-dff-mc-offset-sized-01/mc-control-ss.report.json": "sha256:aa4f50b42e1d5ea0bf57d8de945dff18dfcbfe6d4b650b0928ec632a52897aea"
+  },
+  "derivation": "klt yield-samples <nominal> --negative-control <control> --description <defect> --measurement <value>, one per measurement, seeds and jobs in the pinned reports"
+}

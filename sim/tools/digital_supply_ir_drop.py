@@ -123,6 +123,7 @@ sys.path.insert(0, str(REPO_ROOT / "design"))
 sys.path.insert(0, str(SIM_DIR / "tools"))
 
 from layout.floorplan import interregion  # noqa: E402
+from sim.harness.report import sha256_file  # noqa: E402
 
 import digital_corner_characterization as dcc  # noqa: E402
 import vss_trunk_ir_drop as analog  # noqa: E402
@@ -238,25 +239,15 @@ def _nm(um: float) -> int:
     return int(round(um * 1000))
 
 
-def committed_wiring_plan(compose_path: Path = COMPOSE_REPORT,
-                          area_path: Path = AREA_REPORT) -> tuple[dict, dict]:
-    """`interregion.wiring_plan()` over the committed reports -- the same
-    inputs `vss_trunk_ir_drop.resistance_model()` uses -- and `digital`'s
-    content origin in the composed frame."""
-    compose = json.loads(compose_path.read_text())
-    origins_um = compose["request"]["placement"]["origins_um"]
-    area = json.loads(area_path.read_text())
-    origins: dict[str, dict] = {}
-    bboxes: dict[str, dict] = {}
-    for region in area["regions"]:
-        rid = region["id"]
-        if f"{rid}_ring" in origins_um:
-            origins[rid] = origins_um[f"{rid}_ring"]
-            bboxes[rid] = region["ring_content_bbox_um"]
+def committed_wiring_plan() -> tuple[dict, dict]:
+    """`analog.committed_wiring_plan()` -- the one loader that turns
+    `layout/floorplan/reports/{compose,area}.json` into a plan, shared with
+    `vss_trunk_ir_drop.resistance_model()` -- narrowed to what this module
+    needs: the plan, and `digital`'s content origin in the composed frame."""
+    plan, origins = analog.committed_wiring_plan()
     if DIGITAL not in origins:
         raise ConnectivityError("compose.json places no `digital` content")
-    bboxes[DIGITAL] = interregion.digital_die_bbox()
-    return interregion.wiring_plan(origins, bboxes), origins[DIGITAL]
+    return plan, origins[DIGITAL]
 
 
 @dataclass
@@ -369,6 +360,16 @@ def _contains(rect, pt) -> bool:
     return rect[0] <= pt[0] <= rect[2] and rect[1] <= pt[1] <= rect[3]
 
 
+def _overlap_midpoint(a: _Conductor, b: _Conductor) -> tuple[int, int] | None:
+    """The centre of the area where two conductors overlap, or `None` when
+    they do not: a shared edge is not a join."""
+    x0, y0 = max(a.rect[0], b.rect[0]), max(a.rect[1], b.rect[1])
+    x1, y1 = min(a.rect[2], b.rect[2]), min(a.rect[3], b.rect[3])
+    if x0 < x1 and y0 < y1:
+        return ((x0 + x1) // 2, (y0 + y1) // 2)
+    return None
+
+
 def build_network(net: str, plan: dict, origin: dict, pdn: Pdn, variant: str,
                   *, drop_shapes=None) -> Built:
     """The resistor network of `net`, from the chip pin to every rail.
@@ -377,6 +378,41 @@ def build_network(net: str, plan: dict, origin: dict, pdn: Pdn, variant: str,
     test: it deletes drawn geometry before the network is built."""
     res = RESISTANCE_VARIANTS[variant]
     sheet, via_r = res["sheet_ohm_sq"], res["via_ohm_per_cut"]
+    route, ref, dig_trunk, trunk_y = _route_anchors(net, plan)
+
+    conductors, cuts = _plan_geometry(net, plan, drop_shapes)
+    def_conductors, def_cuts = _def_geometry(pdn, origin)
+    conductors += def_conductors
+    cuts += def_cuts
+    points = _contact_points(conductors, cuts, ref)
+    network, rails, edge_desc = _assemble_network(
+        net, sheet, via_r, conductors, cuts, points, ref)
+
+    if not network.neighbors(ref):
+        raise ConnectivityError(f"`{net}` chip pin at {ref[2:]} nm lands on no Metal4 trunk")
+    try:
+        network.require_connected(ref)
+    except DisconnectedError as exc:
+        raise ConnectivityError(
+            f"`{net}`: supply join missing -- {exc}. A floating grid is rejected, "
+            "never priced as zero drop") from exc
+
+    join = _dock_join(net, conductors)
+    path = _feed_path(network, edge_desc, ref, join)
+    analog_taps = _analog_taps(net, route, trunk_y, network)
+    counts = {
+        "rails": len(rails),
+        "straps": {layer: sum(1 for c in conductors if c.layer == layer and "stripe" in c.desc)
+                   for layer in ("Metal4", "Metal5")},
+        "via_arrays": len(pdn.vias),
+        "nodes": len(network.nodes),
+    }
+    return Built(net, variant, network, ref, join, dig_trunk, rails, analog_taps, path, counts)
+
+
+def _route_anchors(net: str, plan: dict) -> tuple:
+    """The net's wiring-plan route, and the nodes that anchor the model to
+    it: the chip pin and the `digital` riser, both on the Metal4 trunk."""
     route = next((r for r in plan["routes"] if r["net"] == net), None)
     if route is None:
         raise ConnectivityError(f"the wiring plan draws no `{net}` route")
@@ -388,9 +424,15 @@ def build_network(net: str, plan: dict, origin: dict, pdn: Pdn, variant: str,
     trunk_y = _nm(route["trunk_y_um"])
     ref = ("pt", "Metal4", _nm(route["chip_pin_x_um"]), trunk_y)
     dig_trunk = ("pt", "Metal4", _nm(dig[0]["riser_x_um"]), trunk_y)
+    return route, ref, dig_trunk, trunk_y
 
+
+def _plan_geometry(net: str, plan: dict, drop_shapes) -> tuple[list[_Conductor], list[tuple]]:
+    """The net's wiring-plan rectangles as conductors and its via shapes as
+    cuts, in the composed frame (nm)."""
     conductors: list[_Conductor] = []
     cuts: list[tuple[str, str, str, int, tuple[int, int], str]] = []
+    arrays: dict[tuple, list[tuple[int, int]]] = {}
 
     for s in plan["shapes"]:
         if s.get("_net") != net or (drop_shapes and drop_shapes(s)):
@@ -407,11 +449,29 @@ def build_network(net: str, plan: dict, origin: dict, pdn: Pdn, variant: str,
             size = interregion.VIA_SZ
             if abs((x1 - x0) - _nm(size)) > 1 or abs((y1 - y0) - _nm(size)) > 1:
                 raise ConnectivityError(f"`{net}` {cut} shape is not one {size} um cut")
-            cuts.append((cut, bottom, top, 1, ((x0 + x1) // 2, (y0 + y1) // 2),
-                         f"{cut.lower()} single cut"))
+            centre = ((x0 + x1) // 2, (y0 + y1) // 2)
+            array = s.get("_array")
+            if array is None:
+                cuts.append((cut, bottom, top, 1, centre, f"{cut.lower()} single cut"))
+            else:
+                # A multi-cut landing: every cut the plan tags with the same
+                # `_array` id is one n-cut array, priced as n parallel cuts
+                # at the array's centroid.
+                arrays.setdefault((cut, bottom, top, array), []).append(centre)
 
-    # The DEF grid, moved into the composed frame (nm). Exact: 2000 DEF
-    # units/um and an origin on the 10 nm grid.
+    for (cut, bottom, top, _id), centres in arrays.items():
+        n = len(centres)
+        centroid = (sum(c[0] for c in centres) // n, sum(c[1] for c in centres) // n)
+        cuts.append((cut, bottom, top, n, centroid, f"{cut.lower()} array x{n}"))
+    return conductors, cuts
+
+
+def _def_geometry(pdn: Pdn, origin: dict) -> tuple[list[_Conductor], list[tuple]]:
+    """The DEF grid's stripes as conductors and its via arrays as cuts,
+    moved into the composed frame (nm). Exact: 2000 DEF units/um and an
+    origin on the 10 nm grid."""
+    conductors: list[_Conductor] = []
+    cuts: list[tuple[str, str, str, int, tuple[int, int], str]] = []
     scale = 1000 / pdn.units
     ox, oy = _nm(origin["x"]), _nm(origin["y"])
 
@@ -432,8 +492,13 @@ def build_network(net: str, plan: dict, origin: dict, pdn: Pdn, variant: str,
     for x, y, name in pdn.vias:
         bottom, cut, top, n = pdn.via_defs[name]
         cuts.append((cut, bottom, top, n, to_nm((x, y)), f"{cut.lower()} array x{n}"))
+    return conductors, cuts
 
-    # Contact points, per layer.
+
+def _contact_points(conductors: list[_Conductor], cuts: list[tuple], ref: tuple) -> dict[str, set]:
+    """Where every conductor is sliced, per layer: each cut's centre on its
+    two layers, the chip pin, and the centre of every overlap between two
+    conductors of one layer."""
     points: dict[str, set] = {}
     for cut, bottom, top, n, c, _ in cuts:
         points.setdefault(bottom, set()).add(c)
@@ -445,11 +510,18 @@ def build_network(net: str, plan: dict, origin: dict, pdn: Pdn, variant: str,
     for layer, group in by_layer.items():
         for i, a in enumerate(group):
             for b in group[i + 1:]:
-                ox0, oy0 = max(a.rect[0], b.rect[0]), max(a.rect[1], b.rect[1])
-                ox1, oy1 = min(a.rect[2], b.rect[2]), min(a.rect[3], b.rect[3])
-                if ox0 < ox1 and oy0 < oy1:
-                    points[layer].add(((ox0 + ox1) // 2, (oy0 + oy1) // 2))
+                mid = _overlap_midpoint(a, b)
+                if mid is not None:
+                    points[layer].add(mid)
+    return points
 
+
+def _assemble_network(net: str, sheet: dict, via_r: dict, conductors: list[_Conductor],
+                      cuts: list[tuple], points: dict[str, set], ref: tuple
+                      ) -> tuple[ResistorNetwork, list[dict], dict]:
+    """Every conductor sliced between its contact points into series
+    resistors and every cut joining its two layers. Returns the network,
+    the rails and a description of every edge."""
     network = ResistorNetwork()
     network.add_node(ref)
     edge_desc: dict[frozenset, tuple[str, float]] = {}
@@ -483,37 +555,33 @@ def build_network(net: str, plan: dict, origin: dict, pdn: Pdn, variant: str,
 
     for cut, bottom, top, n, c, desc in cuts:
         connect(("pt", bottom) + c, ("pt", top) + c, via_r[cut] / n, desc)
+    return network, rails, edge_desc
 
-    if ref not in network or not network._g[ref]:
-        raise ConnectivityError(f"`{net}` chip pin at {ref[2:]} nm lands on no Metal4 trunk")
-    try:
-        network.require_connected(ref)
-    except DisconnectedError as exc:
-        raise ConnectivityError(
-            f"`{net}`: supply join missing -- {exc}. A floating grid is rejected, "
-            "never priced as zero drop") from exc
 
-    # The join: the one node where the docking path meets a DEF strap.
+def _dock_join(net: str, conductors: list[_Conductor]) -> tuple:
+    """The one node where the docking path's Metal5 meets a DEF Metal5 strap."""
     def_m5 = [c for c in conductors if c.layer == "Metal5" and "stripe" in c.desc]
     plan_m5 = [c for c in conductors if c.layer == "Metal5" and "wiring-plan" in c.desc]
     joins = set()
     for a in plan_m5:
         for b in def_m5:
-            ox0, oy0 = max(a.rect[0], b.rect[0]), max(a.rect[1], b.rect[1])
-            ox1, oy1 = min(a.rect[2], b.rect[2]), min(a.rect[3], b.rect[3])
-            if ox0 < ox1 and oy0 < oy1:
-                joins.add(("pt", "Metal5", (ox0 + ox1) // 2, (oy0 + oy1) // 2))
+            mid = _overlap_midpoint(a, b)
+            if mid is not None:
+                joins.add(("pt", "Metal5") + mid)
     if len(joins) != 1:
         raise ConnectivityError(f"`{net}`: expected one dock-to-strap join, found {len(joins)}")
-    join = joins.pop()
+    return joins.pop()
 
-    # The series path from the pin to the join, for the report.
+
+def _feed_path(network: ResistorNetwork, edge_desc: dict, ref: tuple, join: tuple
+               ) -> list[tuple[str, float]]:
+    """The series path from the pin to the join, for the report."""
     prev = {ref: None}
     queue = [ref]
     while queue and join not in prev:
         nxt = []
         for n in queue:
-            for m in network._g[n]:
+            for m in network.neighbors(n):
                 if m not in prev:
                     prev[m] = n
                     nxt.append(m)
@@ -523,24 +591,20 @@ def build_network(net: str, plan: dict, origin: dict, pdn: Pdn, variant: str,
         path.append(edge_desc[frozenset((n, prev[n]))])
         n = prev[n]
     path.reverse()
+    return path
 
-    analog_taps = {}
+
+def _analog_taps(net: str, route: dict, trunk_y: int, network: ResistorNetwork) -> dict[str, tuple]:
+    """Every non-digital endpoint of the route as its node on the trunk."""
+    taps = {}
     for e in route["endpoints"]:
         if e["region"] == DIGITAL:
             continue
         tap = ("pt", "Metal4", _nm(e["riser_x_um"]), trunk_y)
         if tap not in network:
             raise ConnectivityError(f"`{net}` analog tap {e['region']!r} is not on the trunk")
-        analog_taps[e["region"]] = tap
-
-    counts = {
-        "rails": len(rails),
-        "straps": {layer: sum(1 for c in conductors if c.layer == layer and "stripe" in c.desc)
-                   for layer in ("Metal4", "Metal5")},
-        "via_arrays": len(pdn.vias),
-        "nodes": len(network.nodes),
-    }
-    return Built(net, variant, network, ref, join, dig_trunk, rails, analog_taps, path, counts)
+        taps[e["region"]] = tap
+    return taps
 
 
 def rail_loads(built: Built, pdn: Pdn, origin: dict) -> list[dict]:
@@ -666,7 +730,7 @@ def load_currents(records_dir: Path = dcc.RECORDS, def_path: Path = DIGITAL_DEF)
             t = float(r.fields["temperature"])
             row = {
                 "corner": r.corner, "record": r.stem,
-                "sha256": hashlib.sha256(r.path.read_bytes()).hexdigest(),
+                "sha256": sha256_file(r.path),
                 "voltage_v": v, "temperature_c": t,
                 "active": r.v("p_total_1mhz_w") / v,
                 "stress": r.v("p_total_20mhz_w") / v,
@@ -686,10 +750,6 @@ def load_currents(records_dir: Path = dcc.RECORDS, def_path: Path = DIGITAL_DEF)
 # --------------------------------------------------------------------------- #
 
 
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def erc_precondition(report_path: Path = ERC_SUPPLY_REPORT, gds_path: Path = COMPOSED_GDS) -> dict:
     """The structural half: the composed-floorplan `klt erc` supply report
     must describe the committed composed stream and report both nets as one
@@ -697,7 +757,7 @@ def erc_precondition(report_path: Path = ERC_SUPPLY_REPORT, gds_path: Path = COM
     if not report_path.is_file() or not gds_path.is_file():
         raise ConnectivityError("composed ERC supply report or composed stream is missing")
     rep = json.loads(report_path.read_text())
-    want = "sha256:" + _sha256(gds_path)
+    want = "sha256:" + sha256_file(gds_path)
     got = rep.get("provenance", {}).get("input", {}).get("content_hash")
     if got != want:
         raise ConnectivityError(
@@ -803,10 +863,10 @@ def derive(records_dir: Path = dcc.RECORDS, def_path: Path = DIGITAL_DEF) -> dic
     provenance = {
         "geometry": {
             "layout/digital/trng_top.def": {"git_blob_sha": dcc.blob_sha(def_path)},
-            "layout/floorplan/trng_floorplan.gds": {"sha256": _sha256(COMPOSED_GDS)},
-            "layout/floorplan/reports/compose.json": {"sha256": _sha256(COMPOSE_REPORT)},
-            "layout/floorplan/reports/area.json": {"sha256": _sha256(AREA_REPORT)},
-            "layout/floorplan/reports/interregion.json": {"sha256": _sha256(INTERREGION_REPORT)},
+            "layout/floorplan/trng_floorplan.gds": {"sha256": sha256_file(COMPOSED_GDS)},
+            "layout/floorplan/reports/compose.json": {"sha256": sha256_file(COMPOSE_REPORT)},
+            "layout/floorplan/reports/area.json": {"sha256": sha256_file(AREA_REPORT)},
+            "layout/floorplan/reports/interregion.json": {"sha256": sha256_file(INTERREGION_REPORT)},
             "wiring_plan(vddd, vss) shapes+routes": {"sha256": plan_digest(plan)},
         },
         "connectivity": erc,

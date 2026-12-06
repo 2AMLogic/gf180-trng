@@ -8,36 +8,39 @@ the ``- `key`: value`` bullet lines, and the ``process:``/``temperature:``/
 (``array_sizing.py``, ``time_to_first_valid.py``, ``power_rollup.py``,
 ``starved_cell_jitter_energy.py``, ``raw_min_entropy_estimate.py``,
 ``jitter_energy_law.py``) each carried their own copy of the bullet regex
-and/or the corner triplet, plus their own "``re.search``, raise if
-``None``, return ``group(1)``" helper -- four different call conventions
-(``@staticmethod``, instance method, module function, closure) for the same
-shape. ``jitter_estimator_calibration_check.py`` duplicated the bullet
-regex too, without the corner triplet.
+and/or the corner triplet. ``jitter_estimator_calibration_check.py``
+duplicated the bullet regex too, without the corner triplet.
 
-This module is that one place. It is deliberately NOT a ``Record`` base
-class: the seven callers' record shapes differ too much for that (plain
-bullets vs. multi-seed ``mean ... over N seeds (sd ...)`` bullets, whether a
-``netlist:`` block is read, whether the corner is even parsed) -- only the
-low-level field extraction is common, and that is what is factored out
-here. Each caller keeps its own ``Record``/``BitstreamRecord`` class and its
-own module-level ``RecordError`` (where it has one); this module never
-raises its own exception type by default, so those ``except RecordError``
-call sites elsewhere in ``sim/tools/`` (and in scripts that import
-``RecordError`` from one of the seven) keep working unchanged.
+This module is that one place. Its low-level parsers serve callers whose
+record shapes differ too much for one class to fit them all (plain bullets
+vs. multi-seed ``mean ... over N seeds (sd ...)`` bullets, whether a
+``netlist:`` block is read, whether the corner is even parsed). The three
+plain-bullet callers whose records are exactly the shared shape -- a Result
+section of plain bullets, a corner triplet, a lifecycle ``status:`` --
+share :class:`CornerRecord` for it (issue #964); the multi-seed and
+gate-level callers keep their own ``Record``/``BitstreamRecord`` classes
+and their own module-level ``RecordError`` (where they have one). This
+module never raises its own exception type by default, so those ``except
+RecordError`` call sites elsewhere in ``sim/tools/`` (and in scripts that
+import ``RecordError`` from one of the callers) keep working unchanged.
+
+The ``--check`` recorded-verdict gate lived the same way before issue #880:
+``array_coupling_variants.py``, ``liveness_tap_phase_variants.py``,
+``array_liveness_tap_phase_variants.py`` and ``sampler_bit_bias_variants.py``
+each hand-wrote the comparison of a freshly classified verdict against its
+``RECORDED_*_VERDICT`` constant, and the copies had drifted -- three exited
+``2`` on an unset constant while the fourth passed.
+:func:`check_recorded_verdicts` is the one strict gate they all call now.
 """
 
 from __future__ import annotations
 
 import math
 import re
+import sys
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
-
-#: The numeric token of a result bullet: the one definition of "what a number
-#: may look like" among the sim tools. Embed it (unparenthesised) in a larger
-#: pattern; do not re-type it.
-NUMBER_PATTERN = r"-?[\d.]+(?:e[-+]?\d+)?"
 
 #: A bullet line of the form "- `key`: [mean ]value", exactly as every
 #: sim/records/*.md result section writes one. ``(?:mean\s+)?`` skips past
@@ -314,39 +317,6 @@ def iter_result_seed_summaries(
     return list(iter_seed_summaries(region, label=label, error_cls=error_cls))
 
 
-def field(
-    text: str,
-    pattern: str,
-    *,
-    label: str = "",
-    error_cls: type[Exception] = RuntimeError,
-) -> str:
-    """The first capture group of ``pattern`` in ``text``, or raise.
-
-    This is the "``re.search``, raise if ``None``, return ``group(1)``"
-    helper all seven ``sim/tools/*.py`` record parsers used to reimplement
-    independently. ``label`` (typically the record's stem or path) is
-    folded into the error message so a failure names which record was
-    unparsable. ``error_cls`` lets a caller raise its own module's
-    ``RecordError`` instead of a bare ``RuntimeError``, so a caller's
-    existing ``except RecordError`` handling (its own, or a downstream
-    script's, e.g. ``array_coupling_buffer_variant.py`` importing
-    ``RecordError`` from ``starved_cell_jitter_energy``) keeps catching the
-    same exception type it always did.
-
-    ``re.MULTILINE`` is used for the search: none of the patterns the seven
-    callers pass rely on ``^``/``$`` matching only the absolute start/end of
-    ``text`` (only ``raw_min_entropy_estimate.py``'s ``seeds:`` field
-    anchors on ``^`` at all, and it needs line-start semantics), so this is
-    safe for every existing caller.
-    """
-    m = re.search(pattern, text, re.M)
-    if m is None:
-        prefix = f"{label}: " if label else ""
-        raise error_cls(f"{prefix}cannot find {pattern!r} in the frontmatter")
-    return m.group(1)
-
-
 def frontmatter(
     text: str,
     *,
@@ -389,6 +359,30 @@ def _unique_field(
             "(exactly one is required)"
         )
     return values[0]
+
+
+def parse_frontmatter_field(
+    text: str,
+    key: str,
+    *,
+    label: str = "",
+    error_cls: type[Exception] = RuntimeError,
+) -> str:
+    """The record's frontmatter ``key:`` value, as a raw string.
+
+    ``text`` is the complete record. Only the leading frontmatter block is
+    read -- so a ``key:`` line in the record's prose can never supply
+    metadata -- and the key must occur exactly once there, unindented: the
+    same rule :func:`parse_corner` and :func:`parse_status` apply, rather
+    than a silent first-match-wins. A missing or duplicated key, and a
+    missing frontmatter block, raise ``error_cls`` naming ``label``
+    (typically the record's stem).
+
+    The value is returned unvalidated, with surrounding whitespace stripped;
+    checking its shape is the caller's job.
+    """
+    fm = frontmatter(text, label=label, error_cls=error_cls)
+    return _unique_field(fm, key, indented=False, label=label, error_cls=error_cls)
 
 
 def _scalar(
@@ -601,3 +595,112 @@ def format_corner(process: str, temp_c: float, vdd: float) -> str:
     touching more call sites, not fewer.
     """
     return f"{process}/{temp_c:.0f}/{vdd:.2f}"
+
+
+class CornerRecord:
+    """One committed evidence record with the plain shared shape.
+
+    The record object for the three tools whose records are exactly the
+    shared shape -- a ``## Result`` section of plain ``- `key`: value``
+    bullets, a frontmatter corner triplet and a lifecycle ``status:`` --
+    so their per-record loading is defined once instead of hand-copied
+    (issue #964). ``array_sizing.py`` subclasses it for ``temp_k`` and
+    ``power_rollup.py`` for ``netlist_sha``; ``time_to_first_valid.py``
+    uses it directly. Callers whose records carry per-seed summaries or a
+    gate-level field set keep their own classes.
+
+    ``error_cls`` is raised naming the record for every malformed one,
+    defaulting to ``RuntimeError`` as the three callers' hand-copied
+    constructors did; a caller with its own ``RecordError`` may pass it.
+    """
+
+    def __init__(self, path: Path, *, error_cls: type[Exception] = RuntimeError) -> None:
+        text = path.read_text()
+        self.stem = path.stem
+        self.values = parse_result_values(text, label=self.stem, error_cls=error_cls)
+        self.process, self.temp_c, self.vdd = parse_corner(
+            text, label=self.stem, error_cls=error_cls
+        )
+        #: ``valid`` or ``superseded`` (``sim/README.md``); a record with any
+        #: other lifecycle raises here, naming the record.
+        self.status = parse_status(text, label=self.stem, error_cls=error_cls)
+        #: The complete record text, kept for a subclass that reads a
+        #: further frontmatter block (``power_rollup.py``'s ``netlist:``
+        #: SHA) without re-reading the file.
+        self._text = text
+
+    @property
+    def corner(self) -> str:
+        return format_corner(self.process, self.temp_c, self.vdd)
+
+
+def check_recorded_verdicts(
+    pairs: Sequence[tuple[str | None, str | None, str]], doc_path: str
+) -> int:
+    """The ``--check`` exit code of a tool's recorded-verdict gate.
+
+    ``pairs`` holds one ``(got, recorded, what)`` per question the tool
+    answers: ``got`` is the verdict the committed records classify as right
+    now (``None`` when the records that would decide it are not on file),
+    ``recorded`` is the tool's ``RECORDED_*_VERDICT`` constant, and ``what``
+    names the question in the message. ``doc_path`` is the characterization
+    document whose recorded conclusion the constants mirror.
+
+    The gate is strict about what it cannot compare. No pair at all, or any
+    pair whose ``recorded`` is ``None``, is reported as ``ERROR:`` on stderr
+    and returns ``2`` before a single verdict is looked at -- a gate with
+    nothing to compare against must not pass as if it had compared (issue
+    #880, operator ruling of 2026-11-23). Otherwise each pair in order is
+    reported on stderr as ``FAIL:`` when its evidence is gone (``got`` is
+    ``None``) or its verdict has moved off the recorded one, every failing
+    pair before ``1`` is returned. Only when every pair matches does the
+    ``OK:`` summary go to stdout and ``0`` come back.
+
+    Nothing is raised and no file is read: verdict strings in, an exit code
+    and its text out.
+    """
+    if not pairs:
+        print(
+            "\nERROR: no recorded verdict was passed to the gate, so --check has "
+            "nothing to gate against.",
+            file=sys.stderr,
+        )
+        return 2
+    for _got, recorded, what in pairs:
+        if recorded is None:
+            print(
+                f"\nERROR: the recorded verdict for {what} is unset, so --check has "
+                "nothing to gate against.",
+                file=sys.stderr,
+            )
+            return 2
+    failed = False
+    for got, recorded, what in pairs:
+        if got is None:
+            print(
+                f"\nFAIL: {what} has a recorded conclusion ({recorded!r}) but the "
+                "records that support it are no longer on file at this corner. A "
+                "conclusion whose evidence has gone is not a conclusion; restore the "
+                "records or withdraw it.",
+                file=sys.stderr,
+            )
+            failed = True
+        elif got != recorded:
+            print(
+                f"\nFAIL: the committed records now classify {what} as {got!r}, but the "
+                f"conclusion recorded in {doc_path} is {recorded!r}. Either a record "
+                "changed or a variant was re-run; update the recorded conclusion to "
+                "match the evidence (and this constant with it) rather than leaving a "
+                "stale one.",
+                file=sys.stderr,
+            )
+            failed = True
+    if failed:
+        return 1
+    verdicts = " / ".join(repr(got) for got, _recorded, _what in pairs)
+    conclusions = "conclusions" if len(pairs) > 1 else "conclusion"
+    print(
+        f"\nOK: the committed records still classify as {verdicts}, the "
+        f"{conclusions} {doc_path} records."
+    )
+    return 0

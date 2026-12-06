@@ -13,10 +13,12 @@ import datetime as _dt
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NoReturn
 
-from . import HARNESS_VERSION, corners as corners_mod, pdk_models, report, runner, testbench as tb_mod
-from .pdk import PdkNotFound, find_all_variant_dirs, find_pdk
+from . import HARNESS_VERSION, corners as corners_mod, evidence_store, pdk_models, report, runner, startup as startup_mod, testbench as tb_mod
+from .pdk import Pdk, PdkNotFound, find_all_variant_dirs, find_pdk
 from .runner import NgspiceMissing
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -34,6 +36,9 @@ EXIT_RECORD_CORRUPT = 4
 # A PDK model file the decks consume changed between the pre-run capture and
 # the pre-publication re-check (#562): the affected records are withheld.
 EXIT_PDK_MODELS_CHANGED = 5
+# A point's raw output could not be stored in the artifact store (#686): its
+# record and manifest are withheld and the staged bytes are kept.
+EXIT_STORE_FAILED = 6
 
 
 def _resolve_tb_path(argument: str) -> Path:
@@ -247,15 +252,138 @@ def _default_caveats(tb, point, jobs: int = 1, manifest=None) -> list[str]:
     return caveats
 
 
+class _RunRefused(Exception):
+    """A pre-run check refused the invocation: its diagnostic is already on
+    stderr, and ``exit_code`` is what ``run()`` returns."""
+
+    def __init__(self, exit_code: int) -> None:
+        super().__init__(exit_code)
+        self.exit_code = exit_code
+
+
+def _refuse(problem: object) -> NoReturn:
+    """Report a pre-run refusal on stderr and stop with EXIT_ENVIRONMENT."""
+    print(f"error: {problem}", file=sys.stderr)
+    raise _RunRefused(EXIT_ENVIRONMENT)
+
+
+@dataclass(frozen=True)
+class _RunPlan:
+    """The validated execution plan: everything ``run()`` resolves before any
+    provenance is captured, directory allocated or simulator launched."""
+
+    tb: tb_mod.Testbench
+    pdk: Pdk
+    ngspice: str
+    points: list[corners_mod.PvtPoint]
+    corner_list: list[corners_mod.Corner]
+    temperatures: list[float]
+    supplies: list[float]
+    nominal: float
+    tolerance: float
+    seeds: list[int] | None
+    # The (seed, run index) pair every point runs, in record order.
+    runs: list[tuple[int | None, int]]
+    # (point index, seed, run index) for the whole grid -- the task list -j
+    # schedules. The serial and parallel paths share this one plan.
+    tasks: list[tuple[int, int | None, int]]
+    # Derived from WORK_DIR / REPO_ROOT when the plan is resolved.
+    stage_root: Path
+    manifests_dir: Path
+
+
+@dataclass(frozen=True)
+class _RunContext:
+    """One invocation's state, shared by every point: the plan plus what the
+    run captured and allocated before the first simulator launch. ``run()``
+    builds it once; the per-point helpers read it instead of closing over
+    ``run()``'s locals."""
+
+    plan: _RunPlan
+    jobs: int
+    quiet: bool
+    no_write: bool
+    supersedes: str
+    timeout_s: int
+    # Provenance, captured once before any simulator starts.
+    git: dict
+    startup_snapshot: startup_mod.Snapshot
+    pre_manifests: dict[tuple[str, ...], pdk_models.ModelManifest]
+    completed_utc: _dt.datetime
+    # One working directory per point: a reserved record stem's staging
+    # directory, or under --no-write a corner directory under scratch_root.
+    stems: list[str]
+    workdirs: list[Path]
+    scratch_root: Path | None
+    # Completion accounting for the task list; _complete_point is the only
+    # writer.
+    results_by_point: dict[int, list]
+    remaining_by_point: dict[int, int]
+
+
+@dataclass
+class _RunOutcome:
+    """What the grid produced: written by _emit (through _publish_point) and
+    read by _finish_run."""
+
+    overall_ok: bool = True
+    models_changed: list[tuple[str, Path, list[str]]] = field(default_factory=list)
+    store_failures: list[str] = field(default_factory=list)
+    written_paths: list[Path] = field(default_factory=list)
+    written_records: list[dict] = field(default_factory=list)
+
+
 def run(args: argparse.Namespace) -> int:
+    try:
+        plan = _resolve_plan(args)
+    except _RunRefused as refused:
+        return refused.exit_code
+
+    git, startup_snapshot, pre_manifests = _capture_provenance(plan)
+    _print_run_header(plan, pre_manifests, quiet=args.quiet)
+    completed_utc = _dt.datetime.now(_dt.timezone.utc)
+    stems, workdirs, scratch_root = _allocate_workdirs(
+        plan, completed_utc.strftime("%Y-%m-%d"), no_write=args.no_write, quiet=args.quiet
+    )
+    ctx = _RunContext(
+        plan=plan, jobs=max(1, int(args.jobs)), quiet=args.quiet, no_write=args.no_write,
+        supersedes="" if args.no_write else args.supersedes, timeout_s=args.timeout,
+        git=git, startup_snapshot=startup_snapshot, pre_manifests=pre_manifests,
+        completed_utc=completed_utc,
+        stems=stems, workdirs=workdirs, scratch_root=scratch_root,
+        results_by_point={pi: [None] * len(plan.runs) for pi in range(len(plan.points))},
+        remaining_by_point={pi: len(plan.runs) for pi in range(len(plan.points))},
+    )
+    state = _RunOutcome()
+    try:
+        _dispatch(ctx, state)
+    except NgspiceMissing as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ENVIRONMENT
+    return _finish_run(ctx, state)
+
+
+def _resolve_plan(args: argparse.Namespace) -> _RunPlan:
+    """Validate the request and resolve the testbench, PDK, grid and seed
+    plan, refusing (see _refuse) before anything is allocated or launched."""
     # Reject an invalid watchdog bound before PDK discovery, record-stem
     # reservation, or any simulator launch (argparse already checks the
     # CLI path; this covers callers that build the Namespace directly).
     try:
         runner.validate_timeout_s(args.timeout)
     except ValueError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return EXIT_ENVIRONMENT
+        _refuse(exc)
+
+    stage_root = WORK_DIR / evidence_store.STAGE_DIRNAME
+    # Recorded runs store their raw output in the artifact store (#686). Refuse
+    # now, before PDK discovery, stem reservation or any simulator launch, if
+    # that cannot work; there is no fallback that commits the bytes.
+    if not args.no_write:
+        try:
+            evidence_store.preflight()
+            evidence_store.ensure_stage_ignored(stage_root, REPO_ROOT)
+        except evidence_store.EvidenceStoreError as exc:
+            _refuse(exc)
 
     tb_path = _resolve_tb_path(args.testbench)
     tb = tb_mod.load(tb_path)
@@ -264,8 +392,7 @@ def run(args: argparse.Namespace) -> int:
         pdk = find_pdk()
         ngspice = runner.ngspice_version()
     except (PdkNotFound, NgspiceMissing) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return EXIT_ENVIRONMENT
+        _refuse(exc)
 
     corner_names = args.corners or ([args.corner_set] if args.corner_set else list(tb.corners))
     corner_list = corners_mod.resolve_corners(corner_names)
@@ -275,8 +402,7 @@ def run(args: argparse.Namespace) -> int:
     try:
         supplies = corners_mod.supply_points(nominal, tolerance)
     except ValueError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return EXIT_ENVIRONMENT
+        _refuse(exc)
     points = corners_mod.build_grid(corner_list, temperatures, supplies)
 
     if tb.stochastic:
@@ -288,7 +414,7 @@ def run(args: argparse.Namespace) -> int:
                 "--seeds is only meaningful for stochastic testbenches",
                 file=sys.stderr,
             )
-            return EXIT_ENVIRONMENT
+            raise _RunRefused(EXIT_ENVIRONMENT)
         seeds = None
 
     # Validate the complete execution plan -- distinct seeds, distinct PVT
@@ -299,213 +425,295 @@ def run(args: argparse.Namespace) -> int:
     # and parallel paths below share this one plan.
     try:
         corners_mod.validate_grid(points)
-        plan = runner.plan_runs(tb, seeds)
+        runs = runner.plan_runs(tb, seeds)
         tb_mod.validate_artifact_namespace(
-            tb, [(p.corner_id, seed, idx) for p in points for seed, idx in plan]
+            tb, [(p.corner_id, seed, idx) for p in points for seed, idx in runs]
         )
     except ValueError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return EXIT_ENVIRONMENT
+        _refuse(exc)
 
+    return _RunPlan(
+        tb=tb, pdk=pdk, ngspice=ngspice, points=points, corner_list=corner_list,
+        temperatures=temperatures, supplies=supplies, nominal=nominal, tolerance=tolerance,
+        seeds=seeds, runs=runs,
+        tasks=[(pi, seed, index) for pi in range(len(points)) for seed, index in runs],
+        stage_root=stage_root, manifests_dir=REPO_ROOT / evidence_store.MANIFEST_SUBDIR,
+    )
+
+
+def _capture_provenance(
+    plan: _RunPlan,
+) -> tuple[dict, startup_mod.Snapshot, dict[tuple[str, ...], pdk_models.ModelManifest]]:
+    """Capture the run's provenance once, before any simulator starts."""
     git = report.git_provenance(REPO_ROOT)
+
+    # ngspice start-up script (#582): captured once, here, BEFORE any
+    # simulator starts. Every point and seed -- serial, parallel, watchdog or
+    # fallback -- is served these bytes from its own raw directory, and the
+    # published digest is of these bytes.
+    startup_snapshot = startup_mod.capture()
 
     # PDK model-content identity (#562), captured once per distinct set of
     # library sections BEFORE any simulator starts; each point is re-checked
     # against it before its record is published (see _emit).
     pre_manifests: dict[tuple[str, ...], pdk_models.ModelManifest] = {}
-    for point in points:
-        sections = _deck_sections(tb, point)
+    for point in plan.points:
+        sections = _deck_sections(plan.tb, point)
         if sections not in pre_manifests:
-            pre_manifests[sections] = pdk_models.manifest_for_deck(pdk, sections)
+            pre_manifests[sections] = pdk_models.manifest_for_deck(plan.pdk, sections)
+    return git, startup_snapshot, pre_manifests
 
-    if not args.quiet:
-        print(f"testbench : {tb.slug}" + (f"  ({tb.description})" if tb.description else ""))
-        print(f"pdk       : {pdk.variant} @ {pdk.version}  ({pdk.path})")
-        print(f"ngspice   : {ngspice}")
-        print(f"corners   : {', '.join(c.name for c in corner_list)}")
-        print(f"temps (C) : {', '.join(_fmt(t) for t in temperatures)}")
-        print(f"supply (V): {', '.join(_fmt(v) for v in supplies)} (nominal {_fmt(nominal)} +/-{tolerance * 100:g}%)")
-        print(f"points    : {len(points)}")
-        if seeds:
-            print(f"seeds     : {seeds}")
-        for sections, manifest in pre_manifests.items():
-            state = (
-                "complete" if manifest.complete
-                else f"INCOMPLETE, {len(manifest.problems)} unfollowed reference(s)"
-            )
-            print(
-                f"models    : {manifest.identity}  ({len(manifest.files)} files, {state}; "
-                f"sections {' '.join(sections)})"
-            )
-        print()
 
-    overall_ok = True
-    models_changed: list[tuple[str, Path, list[str]]] = []
-    written_paths: list[Path] = []
-    written_records: list[dict] = []
+def _print_run_header(
+    plan: _RunPlan, pre_manifests: dict[tuple[str, ...], pdk_models.ModelManifest], quiet: bool
+) -> None:
+    """Print the testbench, environment, grid and model identities."""
+    if quiet:
+        return
+    print(f"testbench : {plan.tb.slug}" + (f"  ({plan.tb.description})" if plan.tb.description else ""))
+    print(f"pdk       : {plan.pdk.variant} @ {plan.pdk.version}  ({plan.pdk.path})")
+    print(f"ngspice   : {plan.ngspice}")
+    print(f"corners   : {', '.join(c.name for c in plan.corner_list)}")
+    print(f"temps (C) : {', '.join(_fmt(t) for t in plan.temperatures)}")
+    print(
+        f"supply (V): {', '.join(_fmt(v) for v in plan.supplies)} "
+        f"(nominal {_fmt(plan.nominal)} +/-{plan.tolerance * 100:g}%)"
+    )
+    print(f"points    : {len(plan.points)}")
+    if plan.seeds:
+        print(f"seeds     : {plan.seeds}")
+    for sections, manifest in pre_manifests.items():
+        state = (
+            "complete" if manifest.complete
+            else f"INCOMPLETE, {len(manifest.problems)} unfollowed reference(s)"
+        )
+        print(
+            f"models    : {manifest.identity}  ({len(manifest.files)} files, {state}; "
+            f"sections {' '.join(sections)})"
+        )
+    print()
 
-    completed_utc = _dt.datetime.now(_dt.timezone.utc)
-    date_str = completed_utc.strftime("%Y-%m-%d")
 
-    if args.no_write:
-        stems: list[str] = ["" for _ in points]
+def _allocate_workdirs(
+    plan: _RunPlan, date_str: str, no_write: bool, quiet: bool
+) -> tuple[list[str], list[Path], Path | None]:
+    """Give every point a working directory: a per-invocation scratch
+    directory under --no-write, otherwise a reserved record stem's staging
+    directory. Returns (stems, workdirs, scratch_root or None)."""
+    if no_write:
+        stems = ["" for _ in plan.points]
         # Every invocation gets its own scratch directory, created atomically
         # by mkdtemp, so two overlapping --no-write runs of the same testbench
         # and point (even from separate processes) never share, delete or
         # overwrite each other's deck/log. Nothing is ever removed here: a
         # run's scratch output is retained for diagnostics and is only ever
         # this invocation's own. See sim/README.md ("Scratch directories").
-        scratch_parent = WORK_DIR / tb.slug
+        scratch_parent = WORK_DIR / plan.tb.slug
         scratch_parent.mkdir(parents=True, exist_ok=True)
         scratch_root = Path(tempfile.mkdtemp(prefix="run-", dir=scratch_parent))
-        workdirs = [scratch_root / p.corner_id for p in points]
-        if not args.quiet:
+        workdirs = [scratch_root / p.corner_id for p in plan.points]
+        if not quiet:
             print(f"scratch   : {scratch_root}  (retained; not evidence)")
             print()
-    else:
-        # Reserved for the whole grid up front so concurrent points cannot
-        # race for the same append-only sequence number, and reserved by
-        # *creating* raw/<stem>/ (an atomic mkdir) rather than by scanning
-        # for a free number, so a second run_corners.py invocation for the
-        # same date+slug cannot be handed a stem this one is using -- an
-        # hours-long run must claim its numbers before it starts, not when
-        # it finishes.
-        stems = report.reserve_record_stems(RECORDS_DIR, date_str, tb.slug, len(points))
-        workdirs = [RECORDS_DIR / report.RAW_DIRNAME / stem for stem in stems]
+        return stems, workdirs, scratch_root
 
-    jobs = max(1, int(args.jobs))
-    tasks = [(pi, seed, index) for pi in range(len(points)) for seed, index in plan]
-    results_by_point: dict[int, list] = {pi: [None] * len(plan) for pi in range(len(points))}
-    remaining_by_point: dict[int, int] = {pi: len(plan) for pi in range(len(points))}
+    # Reserved for the whole grid up front so concurrent points cannot
+    # race for the same append-only sequence number, and reserved by
+    # *creating* raw/<stem>/ (an atomic mkdir) rather than by scanning
+    # for a free number, so a second run_corners.py invocation for the
+    # same date+slug cannot be handed a stem this one is using -- an
+    # hours-long run must claim its numbers before it starts, not when
+    # it finishes. The claim is the staging directory
+    # sim/.work/.stage/<stem>/ (git-ignored): raw output is stored, not
+    # committed, so no sim/records/raw/<stem>/ is created.
+    stems = report.reserve_record_stems(
+        RECORDS_DIR, date_str, plan.tb.slug, len(plan.points), lock_root=plan.stage_root
+    )
+    return stems, [plan.stage_root / stem for stem in stems], None
 
-    def _work(task):
-        point_index, seed, run_index = task
-        result = runner.run_one(
-            tb, pdk, points[point_index], workdirs[point_index],
-            seed=seed, run_index=run_index, timeout_s=args.timeout,
-        )
-        return point_index, run_index, result
 
-    def _emit(point_index: int) -> None:
-        """Print + write the record for one PVT point as soon as every seed
-        it needs has completed.
+def _run_task(ctx: _RunContext, task: tuple[int, int | None, int]) -> tuple[int, int, runner.RunResult]:
+    """Run one (point, seed, run index) task and return (point index, run
+    index, result)."""
+    point_index, seed, run_index = task
+    result = runner.run_one(
+        ctx.plan.tb, ctx.plan.pdk, ctx.plan.points[point_index], ctx.workdirs[point_index],
+        seed=seed, run_index=run_index, timeout_s=ctx.timeout_s,
+        startup_snapshot=ctx.startup_snapshot,
+    )
+    return point_index, run_index, result
 
-        Emitting per-point as results arrive (rather than after the whole
-        grid finishes) means a crash, timeout, or Ctrl-C partway through a
-        large -j grid still leaves every already-finished point recorded --
-        sim/README.md's evidence is meant to be an artifact of runs that
-        actually completed, not something withheld until the slowest point
-        in the grid also finishes.
-        """
-        nonlocal overall_ok
-        point = points[point_index]
-        i = point_index + 1
-        results = results_by_point[point_index]
-        # Summed per-run cost, not elapsed: under -j the runs overlap, and a
-        # wall_time that shrank because the machine had spare cores would be
-        # useless for the coverage/cost trade-offs sim/README.md wants it for.
-        wall = sum(r.seconds for r in results)
-        point_ok = all(r.status == "ok" for r in results)
 
-        # Re-check the model files before anything is published: a record
-        # citing a model identity ngspice may not have read is not evidence.
-        sections = _deck_sections(tb, point)
-        pre = pre_manifests[sections]
-        post = pdk_models.manifest_for_deck(pdk, sections)
-        changed = post.identity != pre.identity
-        if changed:
-            # Diagnostics stay beside the raw output; no record is written.
-            report.write_model_manifest(pre, workdirs[point_index])
-            report.write_model_manifest(
-                post, workdirs[point_index], pdk_models.CHANGED_MANIFEST_NAME
-            )
-            models_changed.append(
-                (point.corner_id, workdirs[point_index], pre.describe_differences(post))
-            )
-            point_ok = False
-        overall_ok = overall_ok and point_ok
+def _complete_point(
+    ctx: _RunContext, state: _RunOutcome, point_index: int, run_index: int, result: runner.RunResult
+) -> None:
+    """Account for one finished run; emit its point when its last run reports."""
+    ctx.results_by_point[point_index][run_index] = result
+    ctx.remaining_by_point[point_index] -= 1
+    if ctx.remaining_by_point[point_index] == 0:
+        _emit(ctx, state, point_index, ctx.results_by_point[point_index])
 
-        if not args.quiet:
-            if changed:
-                flag = "FAILED-PDK-CHANGED"
-                detail = "PDK model files changed during the run; record withheld"
-            elif point_ok:
-                flag = "ok  "
-                parts = []
-                for name in tb.measure:
-                    values = [r.measurements[name] for r in results if name in r.measurements]
-                    if values:
-                        parts.append(f"{name}={_fmt(sum(values) / len(values))}")
-                detail = "  ".join(parts)
-            else:
-                # A killed corner must stand out from an ordinary
-                # convergence/parse failure in the printed summary -- see
-                # issue #83: a silently-hung corner is what took a whole
-                # worker offline for hours, and "FAIL" alone reads the same
-                # as any other failure.
-                flag = "FAILED-TIMEOUT" if any(r.status == "timeout" for r in results) else "FAIL"
-                first_failure = next((r for r in results if r.status != "ok"), None)
-                detail = first_failure.message if first_failure else "no runs"
-            print(f"[{i:>3}/{len(points)}] {flag} {point.corner_id:<22} {detail}")
 
-        if changed:
-            return
-        if not args.no_write:
-            record = report.build_record(
-                tb=tb, pdk=pdk, point=point, results=results, ngspice=ngspice,
-                repo_root=REPO_ROOT, stem=stems[point_index], completed_utc=completed_utc,
-                wall_seconds=wall, raw_dir=workdirs[point_index], git=git,
-                supersedes=args.supersedes, timeout_s=args.timeout,
-                model_manifest=pre,
-            )
-            path = report.write_record(
-                record, tb, RECORDS_DIR, _default_caveats(tb, point, jobs, pre)
-            )
-            written_paths.append(path)
-            written_records.append(record)
+def _dispatch(ctx: _RunContext, state: _RunOutcome) -> None:
+    """Run every task, serially or from a thread pool, emitting each point
+    as soon as it completes."""
+    if ctx.jobs == 1:
+        for task in ctx.plan.tasks:
+            _complete_point(ctx, state, *_run_task(ctx, task))
+        return
+    with ThreadPoolExecutor(max_workers=ctx.jobs) as pool:
+        futures = [pool.submit(_run_task, ctx, task) for task in ctx.plan.tasks]
+        for future in as_completed(futures):
+            _complete_point(ctx, state, *future.result())
 
+
+def _emit(ctx: _RunContext, state: _RunOutcome, point_index: int, results: list[runner.RunResult]) -> None:
+    """Print + write the record for one PVT point as soon as every seed
+    it needs has completed.
+
+    Emitting per-point as results arrive (rather than after the whole
+    grid finishes) means a crash, timeout, or Ctrl-C partway through a
+    large -j grid still leaves every already-finished point recorded --
+    sim/README.md's evidence is meant to be an artifact of runs that
+    actually completed, not something withheld until the slowest point
+    in the grid also finishes.
+    """
+    point = ctx.plan.points[point_index]
+    workdir = ctx.workdirs[point_index]
+    # Summed per-run cost, not elapsed: under -j the runs overlap, and a
+    # wall_time that shrank because the machine had spare cores would be
+    # useless for the coverage/cost trade-offs sim/README.md wants it for.
+    wall = sum(r.seconds for r in results)
+    point_ok = all(r.status == "ok" for r in results)
+
+    # Re-check the model files before anything is published: a record
+    # citing a model identity ngspice may not have read is not evidence.
+    sections = _deck_sections(ctx.plan.tb, point)
+    pre = ctx.pre_manifests[sections]
+    post = pdk_models.manifest_for_deck(ctx.plan.pdk, sections)
+    changed = post.identity != pre.identity
+    if changed:
+        # Diagnostics stay beside the raw output; no record is written.
+        report.write_model_manifest(pre, workdir)
+        report.write_model_manifest(post, workdir, pdk_models.CHANGED_MANIFEST_NAME)
+        state.models_changed.append((point.corner_id, workdir, pre.describe_differences(post)))
+        point_ok = False
+    # Duplicated trnoise realizations (#605): withhold the record.
+    duplicated = "" if changed else runner.duplicate_realization_problem(ctx.plan.tb, results)
+    if duplicated:
+        point_ok = False
+    state.overall_ok = state.overall_ok and point_ok
+
+    if not ctx.quiet:
+        flag, detail = _format_point_status(ctx.plan.tb, results, point_ok, changed, duplicated)
+        print(f"[{point_index + 1:>3}/{len(ctx.plan.points)}] {flag} {point.corner_id:<22} {detail}")
+
+    if changed:
+        return
+    if duplicated:
+        print(f"error: {point.corner_id}: {duplicated}", file=sys.stderr)
+        return
+    if not ctx.no_write:
+        _publish_point(ctx, state, point_index, results, pre, wall)
+
+
+def _format_point_status(
+    tb: tb_mod.Testbench, results: list[runner.RunResult], point_ok: bool, changed: bool, duplicated: str
+) -> tuple[str, str]:
+    """The progress line's flag and detail for one finished point."""
+    if duplicated:
+        return "FAILED-DUPLICATE-NOISE", f"{duplicated}; record withheld"
+    if changed:
+        return "FAILED-PDK-CHANGED", "PDK model files changed during the run; record withheld"
+    if point_ok:
+        parts = []
+        for name in tb.measure:
+            values = [r.measurements[name] for r in results if name in r.measurements]
+            if values:
+                parts.append(f"{name}={_fmt(sum(values) / len(values))}")
+        return "ok  ", "  ".join(parts)
+    # A killed corner must stand out from an ordinary convergence/parse
+    # failure in the printed summary -- see issue #83: a silently-hung
+    # corner is what took a whole worker offline for hours, and "FAIL"
+    # alone reads the same as any other failure.
+    flag = "FAILED-TIMEOUT" if any(r.status == "timeout" for r in results) else "FAIL"
+    first_failure = next((r for r in results if r.status != "ok"), None)
+    return flag, first_failure.message if first_failure else "no runs"
+
+
+def _publish_point(
+    ctx: _RunContext, state: _RunOutcome, point_index: int,
+    results: list[runner.RunResult], pre: pdk_models.ModelManifest, wall: float,
+) -> None:
+    """Store one point's raw output in the artifact store, then write its
+    record. A store failure withholds both and keeps the staged bytes (#686)."""
+    point = ctx.plan.points[point_index]
+    workdir = ctx.workdirs[point_index]
+    stem = ctx.stems[point_index]
+    record = report.build_record(
+        tb=ctx.plan.tb, pdk=ctx.plan.pdk, point=point, results=results, ngspice=ctx.plan.ngspice,
+        repo_root=REPO_ROOT, stem=stem, completed_utc=ctx.completed_utc,
+        wall_seconds=wall, raw_dir=workdir, git=ctx.git,
+        supersedes=ctx.supersedes, timeout_s=ctx.timeout_s,
+        model_manifest=pre, startup_snapshot=ctx.startup_snapshot,
+        stored_manifest=f"{evidence_store.MANIFEST_SUBDIR}/{stem}{evidence_store.MANIFEST_SUFFIX}",
+    )
+    manifest_dest = evidence_store.manifest_path(ctx.plan.manifests_dir, stem)
     try:
-        if jobs == 1:
-            for task in tasks:
-                point_index, run_index, result = _work(task)
-                results_by_point[point_index][run_index] = result
-                remaining_by_point[point_index] -= 1
-                if remaining_by_point[point_index] == 0:
-                    _emit(point_index)
-        else:
-            with ThreadPoolExecutor(max_workers=jobs) as pool:
-                futures = [pool.submit(_work, task) for task in tasks]
-                for future in as_completed(futures):
-                    point_index, run_index, result = future.result()
-                    results_by_point[point_index][run_index] = result
-                    remaining_by_point[point_index] -= 1
-                    if remaining_by_point[point_index] == 0:
-                        _emit(point_index)
-    except NgspiceMissing as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return EXIT_ENVIRONMENT
+        record["stored_files"] = evidence_store.store_files(
+            workdir,
+            [name for name, _ in dict.fromkeys(record["raw_files"])],
+            manifest_dest, repo_root=REPO_ROOT,
+        )
+    except evidence_store.EvidenceStoreError as exc:
+        state.store_failures.append(stem)
+        state.overall_ok = False
+        print(
+            f"error: {point.corner_id}: raw output not stored, record withheld: "
+            f"{exc}\n  staged bytes kept in {workdir}",
+            file=sys.stderr,
+        )
+        return
+    try:
+        path = report.write_record(
+            record, ctx.plan.tb, RECORDS_DIR, _default_caveats(ctx.plan.tb, point, ctx.jobs, pre)
+        )
+    except Exception:
+        evidence_store.unpublish(manifest_dest)
+        raise
+    state.written_paths.append(path)
+    state.written_records.append(record)
 
+
+def _finish_run(ctx: _RunContext, state: _RunOutcome) -> int:
+    """Print the end-of-run summary and select the exit code."""
     print()
-    if models_changed:
-        _report_models_changed(models_changed)
-    if args.no_write:
+    if state.models_changed:
+        _report_models_changed(state.models_changed)
+    if ctx.no_write:
         print("evidence  : not recorded (--no-write)")
-        print(f"scratch   : {scratch_root}  (retained; delete when no longer needed)")
+        print(f"scratch   : {ctx.scratch_root}  (retained; delete when no longer needed)")
     else:
-        print(f"records   : {len(written_paths)} written under {RECORDS_DIR}/")
-        for path in written_paths:
+        print(f"records   : {len(state.written_paths)} written under {RECORDS_DIR}/")
+        for path in state.written_paths:
             print(f"  - {_display_path(path)}")
-        corrupt = _verify_written_records(written_records)
+        corrupt = _verify_written_records(state.written_records)
         if corrupt:
             _report_corrupt_records(corrupt)
             print("status    : FAIL (raw output does not match the recorded checksums)")
             return EXIT_RECORD_CORRUPT
-    if models_changed:
+    if state.models_changed:
         print("status    : FAIL (PDK model files changed during the run)")
         return EXIT_PDK_MODELS_CHANGED
-    print(f"status    : {'OK' if overall_ok else 'FAIL'}")
+    if state.store_failures:
+        print(
+            f"status    : FAIL (raw output of {len(state.store_failures)} point(s) could not be "
+            f"stored; no record or manifest written for: {', '.join(state.store_failures)})"
+        )
+        return EXIT_STORE_FAILED
+    print(f"status    : {'OK' if state.overall_ok else 'FAIL'}")
 
-    return EXIT_OK if overall_ok else EXIT_CHECK_FAILED
+    return EXIT_OK if state.overall_ok else EXIT_CHECK_FAILED
 
 
 def _display_path(path: Path) -> str:

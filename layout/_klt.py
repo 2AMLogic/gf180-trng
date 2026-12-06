@@ -30,6 +30,39 @@ and already import `_run_klt`/`klt_version`/`normalise_gds`/`resolve_pdk`
 from this module, so it moved in alongside them rather than staying a
 fourth independent copy.
 
+`_openroad_on_path()`/`_ensure_openroad_reachable()` (issue #892) are the
+OpenROAD provisioning fallback: prepend a `$PATH` entry holding an
+`openroad` shim pointed at `layout/openroad_docker.sh` when no native
+`openroad` is installed but `docker` is. `layout/digital/build.py` and
+`layout/digital/gen_sdf.py` each defined a byte-identical copy -- and only
+`build.py`'s carried the contract docstring, so the PATH-mutation contract
+was documented for one caller and not the other -- while both already
+import from this module, so the pair moved in alongside the rest.
+`layout/digital/gen_sdf.py` still does not `import build` (a bare `build`
+module name risks shadowing one of the many sibling
+`layout/{cells,blocks,rings}/<name>/build.py` scripts, see that file's
+"Corner and clock" note); importing `layout._klt` is not that import, so
+that decision stands unchanged.
+
+`missing_tools()`/`report_missing()` (issue #902) are the klt/PDK
+availability gate seven entry points used to hand-roll: four inline copies
+(`layout/cells/_build_cli.py`'s `make_pdk_main`, `layout/verify.py`,
+`layout/floorplan/floorplan.py`,
+`layout/blocks/combiner_sampler/build.py`) and three `_check_environment()`
+collectors (`design/synth.py`, `layout/digital/build.py`,
+`layout/digital/gen_sdf.py`), each printing its own copy of the two reason
+strings -- copies that had already drifted (two skip wordings, one probe
+set missing `klt`). `missing_tools()` maps probe *results* to the canonical
+reasons, so a caller that probes for values it needs after the gate anyway
+(the report headers print them, the generators build with them) probes each
+tool exactly once, and a caller that deliberately does not require a tool
+simply omits that probe. `report_missing()` owns the print /
+`--require-tools`-fail / skip verdict; `hint` carries the two-line skip's
+second line where a caller had one. The strings are a contract --
+`layout/tests/test_build_cli.py` pins them, committed docs quote them --
+and `layout/tests/test_tool_gate.py` pins the verdict text and the order
+the reasons come back in.
+
 Not a package member of anything else under `layout/` -- it computes its own
 `REPO_ROOT` from its own location (`layout/_klt.py` sits directly under
 `layout/`, so one `.parent` up is the repo root) rather than importing a
@@ -40,9 +73,11 @@ exactly as before.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import struct
 import subprocess
+import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -140,6 +175,80 @@ def klt_version() -> str | None:
     return (done.stdout or done.stderr).strip() or None
 
 
+#: The availability gate's two canonical reason strings, written exactly
+#: once (issue #902 -- seven entry points used to print their own copies,
+#: and the copies had drifted). Contract: `layout/tests/test_build_cli.py`
+#: pins them, committed docs quote them.
+KLT_MISSING_REASON = "klayout-tools (`klt`) is not on PATH"
+PDK_MISSING_REASON = "no gf180mcu PDK install found (see sim/harness/pdk.py)"
+
+#: Sentinel for "this probe was not requested" -- distinct from `None`,
+#: which always means "probed and found absent".
+_NOT_PROBED = object()
+
+
+def missing_tools(
+    *, klt_version: str | None = _NOT_PROBED, pdk: object = _NOT_PROBED
+) -> list[str]:
+    """The availability gate's canonical reasons, from probe results.
+
+    Pass each probe's RESULT: `klt_version()`'s return and `resolve_pdk()`'s
+    return, where None means the tool is absent. Results rather than flags
+    probing internally, so a caller that needs the values after the gate
+    (the report headers print them, the generators build with them) probes
+    each tool exactly once, and `layout/cells/_build_cli.py`'s injected
+    probe hooks (#589) keep working unchanged. Omit a probe this caller
+    does not require -- `layout/digital/gen_sdf.py` never requires `klt`
+    (see its `_check_environment`) -- so not requiring a tool is explicit
+    rather than an accident of copy-paste.
+
+    Reasons come back in the gate's canonical order: `klt` first, then the
+    PDK.
+    """
+    missing: list[str] = []
+    if klt_version is not _NOT_PROBED and klt_version is None:
+        missing.append(KLT_MISSING_REASON)
+    if pdk is not _NOT_PROBED and pdk is None:
+        missing.append(PDK_MISSING_REASON)
+    return missing
+
+
+def report_missing(
+    missing: list[str],
+    *,
+    require_tools: bool,
+    what: str,
+    hint: str | None = None,
+) -> int | None:
+    """Print the availability gate's verdict for `missing`, or None to go.
+
+    Byte-for-byte the verdict the four inline gates used to print (issue
+    #902): each reason as `  - <reason>`; under `--require-tools` the FAIL
+    line and exit 1; otherwise `SKIP: <what> -- the tools above are not
+    available.` and exit 0, with `hint` appended as the second line
+    (`      <hint> (see layout/README.md).`) where the caller carried one --
+    `layout/verify.py` and `layout/floorplan/floorplan.py` do, the
+    generators do not.
+
+    Returns the exit code to propagate, or None when nothing is missing and
+    the flow should proceed. The exits are bare 0/1 on purpose: every call
+    site's own EXIT_OK/EXIT_FAIL are those same values, so callers return
+    it directly.
+    """
+    if not missing:
+        return None
+    for line in missing:
+        print(f"  - {line}")
+    if require_tools:
+        print("FAIL: --require-tools was given and the flow cannot run")
+        return 1
+    skip = f"SKIP: {what} -- the tools above are not available."
+    if hint is not None:
+        skip += f"\n      {hint} (see layout/README.md)."
+    print(skip)
+    return 0
+
+
 def klt_origin() -> dict | None:
     """Return what a `klt` install was built from, or None if unknowable.
 
@@ -156,7 +265,7 @@ def klt_origin() -> dict | None:
        from a git URL (`pip install "klayout-tools @ git+...@<sha>"`), and
        naming the URL and the resolved commit.
     2. `klt version --format json` -- for an install from a package index
-       (`pip install "klayout-tools==0.6.0"`, the form
+       (`pip install "klayout-tools"`, the form
        `.github/workflows/pdk-nightly.yml` pins since #281), which has no
        `direct_url.json`. klayout-tools records the commit, tag and dirty
        state its wheel was built from at build time (klayout-tools#1202),
@@ -235,6 +344,41 @@ def _build_identity_origin(executable: str) -> dict | None:
     }
 
 
+#: `provenance.pdk` keys that describe the machine a report was generated on
+#: (klt's record of *how* it found the PDK, and the search roots it did not
+#: use), not the PDK that was verified against. `provenance.pdk.name` /
+#: `.version` are what was verified, and stay.
+_PDK_DISCOVERY_KEYS = ("source", "ambiguous_sources")
+
+
+def committed_pdk_provenance(payload: dict) -> dict:
+    """`payload` without machine-local PDK-discovery provenance.
+
+    The one copy of the rule "PDK-discovery provenance does not belong in a
+    committed report" (issue #897): every writer of a committed `klt` report
+    (`design/synth.py`, `layout/digital/build.py`, `layout/digital/lvs.py`,
+    `layout/verify.py`, `layout/floorplan/floorplan.py`) applies it at write
+    time, so what is on disk is what the freshness gate compares.
+
+    Path-scoped, not a key filter: only `source` and `ambiguous_sources`
+    directly under `provenance.pdk` are removed; a `source` key anywhere
+    else in a report (e.g. `reference_generation.source`) is untouched. A
+    payload whose `provenance` or `provenance.pdk` is absent, `None`, or not
+    a dict is returned as a shallow copy with no key added. Modified dicts are
+    copied, never mutated in place.
+    """
+    restated = dict(payload)
+    provenance = restated.get("provenance")
+    if not isinstance(provenance, dict):
+        return restated
+    pdk = provenance.get("pdk")
+    if not isinstance(pdk, dict):
+        return restated
+    pdk = {k: v for k, v in pdk.items() if k not in _PDK_DISCOVERY_KEYS}
+    restated["provenance"] = {**provenance, "pdk": pdk}
+    return restated
+
+
 def _rect(layer: list[int], x0: float, y0: float, x1: float, y1: float) -> dict:
     """Return one `klt draw` wiring-shape dict for a rectangle on `layer`."""
     return {"layer": layer, "rect_um": [x0, y0, x1, y1]}
@@ -253,3 +397,31 @@ def normalise_gds(raw: bytes) -> bytes:
                 out[index] = 0
         offset += length
     return bytes(out)
+
+
+def _openroad_on_path() -> bool:
+    return shutil.which("openroad") is not None
+
+
+def _ensure_openroad_reachable() -> list[str]:
+    """Return human-readable reasons `openroad` cannot be reached, or `[]`.
+
+    Mutates `os.environ["PATH"]` (this process only, inherited by every
+    subprocess it spawns -- including `klt`'s own `openroad` subprocess
+    call) to prepend a directory containing an `openroad` shim pointed at
+    `layout/openroad_docker.sh`, if and only if no native `openroad` is
+    already on `$PATH` and `docker` is available. Never overrides a native
+    `openroad` -- a real local install always wins.
+    """
+    if _openroad_on_path():
+        return []
+    if shutil.which("docker") is None:
+        return [
+            "openroad is not on PATH and docker is not on PATH either -- "
+            "see layout/digital/README.md's 'OpenROAD' section"
+        ]
+    shim_dir = Path(tempfile.mkdtemp(prefix="klt-openroad-shim-"))
+    shim = shim_dir / "openroad"
+    shim.symlink_to(REPO_ROOT / "layout" / "openroad_docker.sh")
+    os.environ["PATH"] = f"{shim_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+    return []

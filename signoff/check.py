@@ -3,7 +3,7 @@
 
     python3 signoff/check.py                  # verify; self-skips the re-grade if klt is absent
     python3 signoff/check.py --require-tools  # verify; fail instead of skipping (CI, check:all)
-    python3 signoff/check.py --write          # regenerate signoff/records/t1-tier-report.json
+    python3 signoff/check.py --write          # rebuild the item 1/2/9/10 inventories, then signoff/records/t1-tier-report.json
 
 `signoff/records/t1-tier-report.json` is this block's **verdict of record**
 against the klayout-tools design-evidence ladder: the literal output of
@@ -11,8 +11,8 @@ against the klayout-tools design-evidence ladder: the literal output of
     klt signoff --manifest signoff/block-manifest.json --format json
 
 A verdict that is generated once and then never re-run is prose again within a
-week, so this script exists to re-run it on every push. It fails on four
-separable conditions, in order, so a red build says which one:
+week, so this script exists to re-run it on every push. It fails on separable
+conditions, in order, so a red build says which one:
 
 1. **A cited envelope no longer describes the artifact it ran on.** The
    manifest's pinned `content_hash` is compared by `klt signoff` against the
@@ -59,8 +59,30 @@ separable conditions, in order, so a red build says which one:
 
 Before the re-grade, the designated current-status blocks of README.md and
 signoff/README.md (fenced by `current-t1-status` marker comments) are compared
-with the committed record's tier, met count and item count (stdlib-only,
-always run, fails on mismatch or a missing/malformed block).
+with the committed record's tier, met count, item count and the names of its
+`unmet` T1 rows (stdlib-only, always run, fails on mismatch or a
+missing/malformed block). The row names are what make the block a unique name
+for the verdict: a count alone is a sum, so two rows changing in opposite
+directions would leave it unmoved.
+
+Both files this script writes -- `signoff/block-manifest.json` and
+`signoff/records/t1-tier-report.json` -- must also stay byte-equal to the
+canonical form it writes them in, `json.dumps(json.loads(raw), indent=2) +
+"\n"`: a hand edit or a lossy re-save fails by name, with `--write` as the
+remedy. That gate is stdlib-only and always runs in verify mode -- including
+when `klt` is absent and the re-grade self-skips -- but not in `--write` mode,
+which rewrites both files canonically. `signoff/evidence/**` is out of scope:
+it has other writers (publish_*.py, klt responses) and is append-only.
+
+T1 items 1, 2, 9 and 10 have no `klt` verb behind them, so each of the eight
+(item, partition) citations is an artifact-anchored generic envelope
+(klayout-tools 0.7.0) bound to an inventory in `signoff/evidence/`, built by
+`signoff/inventories.py`. Step 1 also re-derives every inventory from the live
+tree: an inventoried file that changed, vanished or appeared fails by name, and
+`--write` is the only way to re-pin. That re-derivation proves the files still
+hash to what was inventoried; it does not run the regeneration or DRC/LVS
+gates the inventories name (they need the PDK, xschem or Yosys and run in
+`pdk-nightly.yml`).
 
 Step 1 and step 2 are stdlib-only and always run -- they need no `klt`, no
 PDK and no network, which is why the freshness half of this gate is on the
@@ -77,42 +99,75 @@ Why the grader's version is pinned
 `docs/design-evidence-tiers.md`, bundled inside the installed wheel. The tool
 version therefore *is* the yardstick: klayout-tools 0.5.0 renders a ten-item
 checklist and no item-11 row at all, because T1 item 11 ("Power delivery
-(structural)", klayout-tools#2025) landed after that release. `KLT_PIN` below
+(structural)", klayout-tools#2025) landed after that release. `KLT_GRADER_PIN` below
 is a published PyPI release so a third party can reproduce the committed
 record with one `pip install`, and the record itself carries `build.version`,
 `build.grading_ruleset_id` and `source_doc_content_hash`, so a bump is visible
 in the diff rather than inferred. Bumping the pin is a real change to the
 yardstick: expect the record to move in the same commit, and re-read
 signoff/README.md's per-item notes against anything the bump adds or rewords.
+
+The pin stayed at 0.8.0 after a measured comparison against the released
+klt 0.9.2 (2026-11-21, main `cd6778b2`, throwaway `uvx` env): all 22 T1
+rows identical in status and reason, 17/22 met on both, and the item-11
+dev-build `invalid_evidence` flip does not reproduce on the release. What
+0.9.2 changes for this block is yardstick text and report shape only.
+See DR-0036 in spec/decision-records/ for the row comparison, the
+item-6-projection retirement blocker (0.9.2's native markdown-table spec
+source mis-reads the ratified README table), and the revisit conditions.
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Callable
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+# Appended, not prepended: this file is run by path (so `signoff/`, not the
+# repository root, is on `sys.path`) and only needs the shared path loader.
+if str(REPO_ROOT) not in sys.path:
+    sys.path.append(str(REPO_ROOT))
+
+from sim.tools.pathload import load_module_from_path  # noqa: E402  (#553)
+
+inventories = load_module_from_path("signoff_inventories", REPO_ROOT / "signoff" / "inventories.py")
 MANIFEST = REPO_ROOT / "signoff" / "block-manifest.json"
 RECORD = REPO_ROOT / "signoff" / "records" / "t1-tier-report.json"
 EVIDENCE_DIR = REPO_ROOT / "signoff" / "evidence"
 
-#: The klayout-tools release that grades this block. See the module docstring.
-KLT_PIN = "0.6.0"
-#: The KLayout engine release KLT_PIN is installed with (DR-0026): the engine
+#: There is no producer pin (DR-0026, 2026-11-09 amendment): the
+#: repo tracks the fleet's klayout-tools version. Each committed record names
+#: the release that produced it (`provenance.klt_version`, or a publisher's
+#: `producer_build`); records produced by older releases stay valid as written.
+#:
+#: The klayout-tools release that GRADES this block (`klt signoff`). Since
+#: #653 it has been newer than the producer was: 0.7.0 is the first release that grades
+#: the artifact-anchored generic envelopes for T1 items 1, 2, 9 and 10
+#: (klayout-tools#2718/#2843), and moving it re-renders the verdict but does
+#: not re-produce any report. sim/tools/klt_pin_sites.py holds every
+#: restatement of the grader pin (see that tool's "Grader mentions") to this constant.
+KLT_GRADER_PIN = "0.8.0"
+#: The KLayout engine release klt is installed with (DR-0026): the engine
 #: the release records it was tested against. Not checked by this script --
 #: `klt signoff` does not depend on it -- but it is half of the normative
-#: build, so it is defined here next to KLT_PIN. Every `klayout-tools==` /
-#: `klayout==` pin restated in workflows, READMEs and docstrings is held to
+#: build, so it is defined here next to the grader pin. Every `klayout==` /
+#: grader `klayout-tools==` pin restated in workflows, READMEs and docstrings is held to
 #: these two constants by sim/tools/klt_pin_sites.py --check (npm run
 #: check:spec); a pin bump edits them here first, then the sites it lists.
+#: That tool also holds the engine every committed JSON report under
+#: `layout/` *records* (`klayout_version`, and `engine_version` beside an
+#: `engine: "klayout"` sibling) to KLAYOUT_PIN, so an off-pin engine cannot
+#: reach `main` through a report the PDK-dependent freshness checks only
+#: compare on a host that has klt and the PDK (#858).
 KLAYOUT_PIN = "0.30.10"
-KLT_INSTALL_HINT = f'pip install "klayout-tools=={KLT_PIN}"'
+KLT_INSTALL_HINT = f'pip install "klayout-tools=={KLT_GRADER_PIN}"'
 
 #: `klt signoff` exit codes that mean "the grader ran fine".
 #: 0 = every T1 item met; 3 = ran fine, not yet T1.
@@ -124,6 +179,17 @@ CLEAN_EXITS = (0, 3)
 #: That envelope has no `provenance` block, so the manifest cannot pin it; the
 #: sidecar below carries the freshness pins and verify_item7_publication()
 #: re-checks them (see its docstring).
+#: T1 item 11 (digital) cites the committed `klt place-and-route` response
+#: unpinned. It records `provenance.input.content_hash` (role: netlist) but no
+#: `file`/`layout`/`source` naming that input, and the digest matches no
+#: committed file, so the generic envelope-vs-input step cannot check it. Like
+#: ITEM7_ENVELOPE it is exempt from that step and carries no manifest pin.
+PNR_ENVELOPE = "layout/digital/reports/place_and_route.json"
+#: Item 6 analog: the native `klt yield` response of publish_item6.py. Like
+#: ITEM7_ENVELOPE it carries no provenance block, so it is exempt from the
+#: input-digest step and its freshness is publish_item6.publication_problems().
+ITEM6_ENVELOPE = "signoff/evidence/mc-yield/klt_yield_response.json"
+
 ITEM7_DIR = "signoff/evidence/post-route"
 ITEM7_ENVELOPE = f"{ITEM7_DIR}/gate_klt_response.json"
 ITEM7_PUBLICATION = f"{ITEM7_DIR}/publication.json"
@@ -308,7 +374,7 @@ RING2_INPUTS = (
 RING2_PUBLICATION_SCHEMA = "gf180-trng/ring2-pex-publication/1"
 
 
-def _ring_port_check(netlist: Path, ring: str = "ring1") -> str | None:
+def _ring_port_problems(netlist: Path, ring: str) -> list[str]:
     """Re-derive the extracted netlist's ring positions with the producer's
     own build_dut.py and require they match the schematic DUT's header."""
     mod = _load_build_dut()
@@ -317,20 +383,15 @@ def _ring_port_check(netlist: Path, ring: str = "ring1") -> str | None:
         got = mod.extraction_port_map(netlist.read_text(), r)
         want = mod.dut_header(r.dut.read_text(), r)
     except mod.BuildError as exc:
-        return str(exc)
+        return [f"ring port positions: {exc}"]
     if got != want:
-        return f"extracted ring positions {got} != schematic DUT header {want}"
-    return None
+        return [f"ring port positions: extracted ring positions {got} != schematic DUT header {want}"]
+    return []
 
 
 def _load_build_dut():
-    import importlib.util
-
     path = REPO_ROOT / ITEM7A_TB_DIR / "build_dut.py"
-    spec = importlib.util.spec_from_file_location("ro_ring11_pex_build_dut", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module_from_path("ro_ring11_pex_build_dut", path)
 
 
 def item7_analog_dut_source_problems(pub: dict | None = None, ring: str = "ring1") -> list[str]:
@@ -365,30 +426,31 @@ def item7_analog_dut_source_problems(pub: dict | None = None, ring: str = "ring1
     return out
 
 
-def item7_analog_problems(pub: dict, envelope: dict, ring: str = "ring1") -> list[str]:
-    """Every reason the ring's native-pex publication must not be treated as
-    current (ring1: the 7.analog citation; ring2: the uncited #423 coverage)."""
-    if ring == "ring1":
-        files = dict(netlist=ITEM7A_NETLIST, inputs=ITEM7A_INPUTS, envelope=ITEM7A_ENVELOPE,
-                     gds=None, publisher="signoff/publish_item7_analog.py")
-    else:
-        files = dict(netlist=RING2_NETLIST, inputs=RING2_INPUTS, envelope=RING2_ENVELOPE,
-                     gds=RING2_GDS, publisher=f"signoff/publish_item7_analog.py --ring {ring}")
-    out: list[str] = item7_analog_dut_source_problems(pub, ring)
-    if ring != "ring1":
-        if pub.get("schema") != RING2_PUBLICATION_SCHEMA:
-            out.append(f"publication schema is {pub.get('schema')!r}, not {RING2_PUBLICATION_SCHEMA!r}")
+def _pex_publication_problems(
+    pub: dict, envelope: dict, *, netlist_rel: str, inputs: tuple[str, ...], envelope_rel: str, publisher: str,
+    check_netlist_ports: Callable[[Path], list[str]] | None = None, schema: str | None = None,
+    gds_rel: str | None = None, request_rel: str | None = None, require_envelope_file: bool = False,
+) -> list[str]:
+    """Why a `klt pex` publication is not current evidence, for the ring and
+    combiner/sampler publications alike: every committed artifact must be the
+    one the run used, and the recorded verdict what the envelope and request
+    yield today. `schema`, `gds_rel` and `request_rel` are None for what a
+    publication does not record; `check_netlist_ports` is the fixture's own
+    port check on the extracted netlist. An envelope absent from disk is a
+    problem only when `require_envelope_file`.
+    """
+    out: list[str] = []
+    if schema is not None and pub.get("schema") != schema:
+        out.append(f"publication schema is {pub.get('schema')!r}, not {schema!r}")
+    if gds_rel is not None:
         layout = envelope.get("layout") or {}
-        if layout.get("path") != files["gds"]:
-            out.append(f"envelope layout is {layout.get('path')!r}, not {files['gds']}")
-        gds = REPO_ROOT / files["gds"]
+        if layout.get("path") != gds_rel:
+            out.append(f"envelope layout is {layout.get('path')!r}, not {gds_rel}")
+        gds = REPO_ROOT / gds_rel
         if not gds.is_file() or sha256_file(gds) != pinned_input_hash(envelope):
-            out.append(f"{files['gds']} is not the layout this klt pex run extracted (re-run and re-publish)")
+            out.append(f"{gds_rel} is not the layout this klt pex run extracted (re-run and re-publish)")
         if pub.get("layout_content_hash") != pinned_input_hash(envelope):
             out.append("publication layout_content_hash differs from the envelope's")
-    strict = ring == "ring1"  # the cited run must be complete; ring2 states its verdict
-    if strict and envelope.get("status") != "pass":
-        out.append(f"klt pex status is {envelope.get('status')!r}, not 'pass'")
     # The 0.6.0 release predates `measurement` (klayout-tools#2478); absent
     # means testbench mode. A caller-measured run is not what this cites.
     if (envelope.get("measurement") or {}).get("mode", "testbench") != "testbench":
@@ -396,7 +458,64 @@ def item7_analog_problems(pub: dict, envelope: dict, ring: str = "ring1") -> lis
     for key in ("pin_count_mismatch", "flat_dut_mismatch"):
         if envelope.get(key) is not None:
             out.append(f"klt pex reports {key}")
-    if strict:
+    if request_rel is not None:
+        req = REPO_ROOT / request_rel
+        if req.is_file():
+            verdict = combiner_sampler_verdict(envelope, json.loads(req.read_text()))
+            if pub.get("verdict") != verdict:
+                out.append("recorded verdict is not what the envelope and request yield today")
+            out += [f"verdict: {p}" for p in verdict["consistency_problems"]]
+    bias = envelope.get("body_bias")
+    if not isinstance(bias, dict) or "status" not in bias:
+        out.append("envelope carries no body_bias block")
+    elif pub.get("body_bias_status") != bias["status"]:
+        out.append(
+            f"publication.json states body_bias_status {pub.get('body_bias_status')!r}, "
+            f"the envelope says {bias['status']!r}"
+        )
+    netlist = REPO_ROOT / netlist_rel
+    if not netlist.is_file():
+        out.append(f"{netlist_rel} is missing")
+    else:
+        recorded = (envelope.get("extraction") or {}).get("netlist_sha256")
+        if sha256_file(netlist) != f"sha256:{recorded}":
+            out.append(f"{netlist_rel} is not the netlist this klt pex run extracted")
+        if check_netlist_ports is not None:
+            out += check_netlist_ports(netlist)
+    pinned = pub.get("inputs_sha256") or {}
+    for rel in inputs:
+        path = REPO_ROOT / rel
+        if rel not in pinned or not path.is_file():
+            out.append(f"input {rel}: not pinned or missing")
+        elif sha256_file(path) != pinned[rel]:
+            out.append(
+                f"input {rel}: STALE -- the run used {pinned[rel]}, it hashes to "
+                f"{sha256_file(path)} today; re-run {publisher}"
+            )
+    env_path = REPO_ROOT / envelope_rel
+    if not env_path.is_file():
+        if require_envelope_file:
+            out.append("published envelope differs from the sha256 in publication.json")
+    elif (pub.get("envelope") or {}).get("sha256") != sha256_file(env_path):
+        out.append("published envelope differs from the sha256 in publication.json")
+    return out
+
+
+def item7_analog_problems(pub: dict, envelope: dict, ring: str = "ring1") -> list[str]:
+    """Every reason the ring's native-pex publication must not be treated as
+    current (ring1: the 7.analog citation; ring2: the uncited #423 coverage)."""
+    if ring == "ring1":
+        shared = dict(netlist_rel=ITEM7A_NETLIST, inputs=ITEM7A_INPUTS, envelope_rel=ITEM7A_ENVELOPE,
+                      publisher="signoff/publish_item7_analog.py")
+    else:
+        shared = dict(netlist_rel=RING2_NETLIST, inputs=RING2_INPUTS, envelope_rel=RING2_ENVELOPE,
+                      publisher=f"signoff/publish_item7_analog.py --ring {ring}",
+                      schema=RING2_PUBLICATION_SCHEMA, gds_rel=RING2_GDS, request_rel=RING2_INPUTS[0])
+    out: list[str] = item7_analog_dut_source_problems(pub, ring)
+    if ring == "ring1":
+        # The cited run must be complete; ring2 states its verdict instead.
+        if envelope.get("status") != "pass":
+            out.append(f"klt pex status is {envelope.get('status')!r}, not 'pass'")
         if envelope.get("corner_count") != ITEM7A_CORNERS:
             out.append(f"corner_count is {envelope.get('corner_count')}, not {ITEM7A_CORNERS}")
         names = [n for tb in envelope.get("testbenches") or [] for n in tb.get("measurement_names") or []]
@@ -411,44 +530,9 @@ def item7_analog_problems(pub: dict, envelope: dict, ring: str = "ring1") -> lis
         # of that result, provided the recorded verdict is exactly what the
         # envelope and request yield today (every declared corner/row accounted).
         out += ring2_request_problems()
-        req = REPO_ROOT / RING2_INPUTS[0]
-        if req.is_file():
-            verdict = combiner_sampler_verdict(envelope, json.loads(req.read_text()))
-            if pub.get("verdict") != verdict:
-                out.append("recorded verdict is not what the envelope and request yield today")
-            out += [f"verdict: {p}" for p in verdict["consistency_problems"]]
-    bias = envelope.get("body_bias")
-    if not isinstance(bias, dict) or "status" not in bias:
-        out.append("envelope carries no body_bias block")
-    elif pub.get("body_bias_status") != bias["status"]:
-        out.append(
-            f"publication.json states body_bias_status {pub.get('body_bias_status')!r}, "
-            f"the envelope says {bias['status']!r}"
-        )
-    netlist = REPO_ROOT / files["netlist"]
-    if not netlist.is_file():
-        out.append(f"{files['netlist']} is missing")
-    else:
-        recorded = (envelope.get("extraction") or {}).get("netlist_sha256")
-        if sha256_file(netlist) != f"sha256:{recorded}":
-            out.append(f"{files['netlist']} is not the netlist this klt pex run extracted")
-        problem = _ring_port_check(netlist, ring)
-        if problem:
-            out.append(f"ring port positions: {problem}")
-    pinned = pub.get("inputs_sha256") or {}
-    for rel in files["inputs"]:
-        path = REPO_ROOT / rel
-        if rel not in pinned or not path.is_file():
-            out.append(f"input {rel}: not pinned or missing")
-        elif sha256_file(path) != pinned[rel]:
-            out.append(
-                f"input {rel}: STALE -- the run used {pinned[rel]}, it hashes to "
-                f"{sha256_file(path)} today; re-run {files['publisher']}"
-            )
-    env_path = REPO_ROOT / files["envelope"]
-    if env_path.is_file() and (pub.get("envelope") or {}).get("sha256") != sha256_file(env_path):
-        out.append("published envelope differs from the sha256 in publication.json")
-    return out
+    return out + _pex_publication_problems(
+        pub, envelope, check_netlist_ports=lambda netlist: _ring_port_problems(netlist, ring), **shared
+    )
 
 
 def ring2_request_problems() -> list[str]:
@@ -539,13 +623,8 @@ CS_PUBLICATION_SCHEMA = "gf180-trng/combiner-sampler-pex-publication/1"
 
 
 def _load_tb_module(tb_dir: str, name: str):
-    import importlib.util
-
     path = REPO_ROOT / tb_dir / f"{name}.py"
-    spec = importlib.util.spec_from_file_location(f"{Path(tb_dir).name.replace('-', '_')}_{name}", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module_from_path(f"{Path(tb_dir).name.replace('-', '_')}_{name}", path)
 
 
 def request_corner_ids(request: dict) -> list[str]:
@@ -663,6 +742,26 @@ def combiner_sampler_dut_source_problems(pub: dict | None = None) -> list[str]:
     return out
 
 
+def _combiner_sampler_port_map_problems(netlist: Path, pub: dict) -> list[str]:
+    """The committed netlist's ports must re-derive to the DUT header and to
+    the port map the publication records."""
+    out: list[str] = []
+    bd = _load_tb_module(CS_TB_DIR, "build_dut")
+    try:
+        dut_text = bd.DUT.read_text()
+        got = bd.extraction_port_map(netlist.read_text(), dut_text)
+        want = bd.dut_header(dut_text)
+    except (bd.BuildError, OSError) as exc:
+        out.append(f"port map: {exc}")
+    else:
+        if got != want:
+            out.append(f"port map: extracted ports resolve to {got}, DUT header is {want}")
+        header = bd.extracted_graph(netlist.read_text())[1]
+        if pub.get("port_map") != dict(zip(header, got)):
+            out.append("publication port_map differs from the one the committed netlist yields")
+    return out
+
+
 def combiner_sampler_problems(pub: dict, envelope: dict) -> list[str]:
     """Every reason the combiner/sampler publication is not current evidence.
 
@@ -672,71 +771,12 @@ def combiner_sampler_problems(pub: dict, envelope: dict) -> list[str]:
     exactly what the envelope and request yield today, and that the
     extracted netlist's ports re-derive to the DUT header.
     """
-    out = combiner_sampler_dut_source_problems(pub)
-    if pub.get("schema") != CS_PUBLICATION_SCHEMA:
-        out.append(f"publication schema is {pub.get('schema')!r}, not {CS_PUBLICATION_SCHEMA!r}")
-    if (envelope.get("measurement") or {}).get("mode", "testbench") != "testbench":
-        out.append("klt pex measurement.mode is not 'testbench'")
-    for key in ("pin_count_mismatch", "flat_dut_mismatch"):
-        if envelope.get(key) is not None:
-            out.append(f"klt pex reports {key}")
-    layout = envelope.get("layout") or {}
-    if layout.get("path") != CS_GDS:
-        out.append(f"envelope layout is {layout.get('path')!r}, not {CS_GDS}")
-    gds = REPO_ROOT / CS_GDS
-    if not gds.is_file() or sha256_file(gds) != pinned_input_hash(envelope):
-        out.append(f"{CS_GDS} is not the layout this klt pex run extracted (re-run and re-publish)")
-    if pub.get("layout_content_hash") != pinned_input_hash(envelope):
-        out.append("publication layout_content_hash differs from the envelope's")
-    bias = envelope.get("body_bias")
-    if not isinstance(bias, dict) or "status" not in bias:
-        out.append("envelope carries no body_bias block")
-    elif pub.get("body_bias_status") != bias["status"]:
-        out.append(
-            f"publication.json states body_bias_status {pub.get('body_bias_status')!r}, "
-            f"the envelope says {bias['status']!r}"
-        )
-    netlist = REPO_ROOT / CS_NETLIST
-    if not netlist.is_file():
-        out.append(f"{CS_NETLIST} is missing")
-    else:
-        recorded = (envelope.get("extraction") or {}).get("netlist_sha256")
-        if sha256_file(netlist) != f"sha256:{recorded}":
-            out.append(f"{CS_NETLIST} is not the netlist this klt pex run extracted")
-        bd = _load_tb_module(CS_TB_DIR, "build_dut")
-        try:
-            dut_text = bd.DUT.read_text()
-            got = bd.extraction_port_map(netlist.read_text(), dut_text)
-            want = bd.dut_header(dut_text)
-        except (bd.BuildError, OSError) as exc:
-            out.append(f"port map: {exc}")
-        else:
-            if got != want:
-                out.append(f"port map: extracted ports resolve to {got}, DUT header is {want}")
-            header = bd.extracted_graph(netlist.read_text())[1]
-            if pub.get("port_map") != dict(zip(header, got)):
-                out.append("publication port_map differs from the one the committed netlist yields")
-    pinned = pub.get("inputs_sha256") or {}
-    for rel in CS_INPUTS:
-        path = REPO_ROOT / rel
-        if rel not in pinned or not path.is_file():
-            out.append(f"input {rel}: not pinned or missing")
-        elif sha256_file(path) != pinned[rel]:
-            out.append(
-                f"input {rel}: STALE -- the run used {pinned[rel]}, it hashes to "
-                f"{sha256_file(path)} today; re-run signoff/publish_combiner_sampler_pex.py"
-            )
-    req_path = REPO_ROOT / CS_REQUEST
-    if req_path.is_file():
-        verdict = combiner_sampler_verdict(envelope, json.loads(req_path.read_text()))
-        if pub.get("verdict") != verdict:
-            out.append("recorded verdict is not what the envelope and request yield today")
-        for p in verdict["consistency_problems"]:
-            out.append(f"verdict: {p}")
-    env_path = REPO_ROOT / CS_ENVELOPE
-    if not env_path.is_file() or (pub.get("envelope") or {}).get("sha256") != sha256_file(env_path):
-        out.append("published envelope differs from the sha256 in publication.json")
-    return out
+    return combiner_sampler_dut_source_problems(pub) + _pex_publication_problems(
+        pub, envelope, netlist_rel=CS_NETLIST, inputs=CS_INPUTS, envelope_rel=CS_ENVELOPE,
+        publisher="signoff/publish_combiner_sampler_pex.py", schema=CS_PUBLICATION_SCHEMA, gds_rel=CS_GDS,
+        request_rel=CS_REQUEST, require_envelope_file=True,
+        check_netlist_ports=lambda netlist: _combiner_sampler_port_map_problems(netlist, pub),
+    )
 
 
 def verify_combiner_sampler_publication() -> list[str]:
@@ -753,8 +793,7 @@ def verify_combiner_sampler_publication() -> list[str]:
     )
 
 
-def sha256_file(path: Path) -> str:
-    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+sha256_file = inventories.sha256_file
 
 
 def pinned_input_hash(envelope: dict) -> str | None:
@@ -774,6 +813,18 @@ def resolve_artifact(envelope_path: Path, named: str) -> Path | None:
     return None
 
 
+#: (field naming the input artifact, field carrying its digest) -- the one
+#: definition of what makes a JSON file an envelope, shared by
+#: check_envelope_against_its_input() and envelope_names_an_input().
+ENVELOPE_INPUT_KINDS = [
+    ("file", "provenance.input.content_hash"),
+    ("layout", "environment.layout_sha256"),
+    ("source", "provenance.input.content_hash"),
+    # `klt sta` (schema 2) names its DEF as a `{path, scope}` object.
+    ("def_path", "provenance.input.content_hash"),
+]
+
+
 def check_envelope_against_its_input(
     envelope_path: Path, envelope: dict, failures: list[str]
 ) -> bool:
@@ -783,18 +834,12 @@ def check_envelope_against_its_input(
     caller can count what was actually verified rather than what was seen.
     """
     rel = envelope_path.relative_to(REPO_ROOT)
-    kind_hints = [
-        # (field naming the input artifact, field carrying its digest)
-        ("file", "provenance.input.content_hash"),
-        ("layout", "environment.layout_sha256"),
-        ("source", "provenance.input.content_hash"),
-    ]
-
-    for name_field, digest_field in kind_hints:
+    for name_field, digest_field in ENVELOPE_INPUT_KINDS:
         named = envelope.get(name_field)
-        if name_field == "layout" and isinstance(named, dict):
-            # `klt pex` (schema 2) writes `layout` as a `{path, scope}` object
-            # and pins the stream it extracted in provenance.input.content_hash.
+        if isinstance(named, dict):
+            # `klt pex` (schema 2) writes `layout` (and `klt sta` its
+            # `def_path`) as a `{path, scope}` object and pins the file it read
+            # in provenance.input.content_hash.
             named = named.get("path") if named.get("scope") == "repo" else None
             digest_field = "provenance.input.content_hash"
         if not isinstance(named, str) or not named:
@@ -840,6 +885,25 @@ def check_envelope_against_its_input(
     return False
 
 
+def envelope_names_an_input(envelope: dict) -> bool:
+    """True when this JSON names an input artifact, i.e. it is an envelope.
+
+    The same naming rule check_envelope_against_its_input() verifies, so the
+    step-1 sweep selector and the checker can never disagree about what an
+    envelope is: a `file`, `source`, `layout` or `def_path` field carrying a
+    non-empty path, directly or as a `{path, scope: "repo"}` object.
+    """
+    if not isinstance(envelope, dict):
+        return False
+    for name_field, _digest_field in ENVELOPE_INPUT_KINDS:
+        named = envelope.get(name_field)
+        if isinstance(named, dict):
+            named = named.get("path") if named.get("scope") == "repo" else None
+        if isinstance(named, str) and named:
+            return True
+    return False
+
+
 def manifest_entries(manifest: dict):
     """Yield (item key, entry dict) for every object-shaped evidence entry."""
     for key, entry in sorted((manifest.get("evidence") or {}).items()):
@@ -858,20 +922,71 @@ CURRENT_STATUS_BEGIN = "<!-- current-t1-status:begin -->"
 CURRENT_STATUS_END = "<!-- current-t1-status:end -->"
 _STATUS_TIER = re.compile(r"`tier:\s*(null|T\d+)`")
 _STATUS_COUNT = re.compile(r"T1\s+(\d+)\s+of\s+(\d+)\s+items\s+met")
+#: The unmet-row composition: the literal `none`, or a comma-separated list of
+#: backticked `<item>.<partition>` row names (a row the report grades without a
+#: partition is named by its item number alone).
+_STATUS_ROW_RE = r"`\d+(?:\.[a-z]+)?`"
+_STATUS_UNMET = re.compile(
+    rf"unmet:\s*(none|{_STATUS_ROW_RE}(?:\s*,\s*{_STATUS_ROW_RE})*)", re.IGNORECASE
+)
+_STATUS_ROW = re.compile(r"`(\d+(?:\.[a-z]+)?)`", re.IGNORECASE)
+
+
+def t1_unmet_rows(report: dict) -> list[str] | None:
+    """Names of every T1 row the report does not grade `met`, (item, partition)-sorted.
+
+    ``None`` means the report carries no readable ``items`` array, which is
+    itself a problem: a record that cannot name its own composition is exactly
+    the blind spot the composition clause exists to close.
+
+    Only ``tier == "T1"`` entries are rows. The record also carries one
+    summary entry per higher tier (T2/T3/T4) with ``id`` and ``partition``
+    null and ``status`` ``unmet``; counting those would invent rows that no
+    checklist has.
+    """
+    items = report.get("items")
+    if not isinstance(items, list):
+        return None
+    rows: list[tuple[int, str, str]] = []
+    for entry in items:
+        if not isinstance(entry, dict) or entry.get("tier") != "T1":
+            continue
+        if entry.get("status") == "met":
+            continue
+        ident, partition = entry.get("id"), entry.get("partition")
+        name = f"{ident}.{partition}" if partition else f"{ident}"
+        rows.append((ident if isinstance(ident, int) else -1, partition or "", name))
+    return [name for _, _, name in sorted(rows)]
+
+
+def format_unmet_rows(rows: list[str]) -> str:
+    """Render row names as the composition clause's block text."""
+    return ", ".join(f"`{name}`" for name in rows) if rows else "none"
 
 
 def current_status_problems(report: dict, docs: dict[str, str]) -> list[str]:
     """Compare designated current-status text with the committed report.
 
     ``docs`` maps a display name to document text. The expected numerator,
-    denominator and tier come from ``report`` (never hard-coded). A document
-    with no block, more than one block, or a block lacking a parseable tier or
-    count is a problem, as is any disagreement.
+    denominator, tier and unmet-row names come from ``report`` (never
+    hard-coded). A document with no block, more than one block, or a block
+    lacking a parseable tier, count or unmet clause is a problem, as is any
+    disagreement.
+
+    The unmet clause must list the rows in the canonical order
+    `format_unmet_rows` renders, so one graded state has exactly one valid
+    block text.
     """
     want_tier = report.get("tier")
     want_met = report.get("t1_met_count")
     want_total = report.get("t1_item_count")
+    want_unmet = t1_unmet_rows(report)
     problems: list[str] = []
+    if want_unmet is None:
+        problems.append(
+            "the report carries no readable items[] array, so no document's "
+            "unmet-row composition can be verified"
+        )
     for name, text in docs.items():
         begins = text.count(CURRENT_STATUS_BEGIN)
         ends = text.count(CURRENT_STATUS_END)
@@ -885,20 +1000,30 @@ def current_status_problems(report: dict, docs: dict[str, str]) -> list[str]:
         block, _, _ = rest.partition(CURRENT_STATUS_END)
         tier_m = _STATUS_TIER.findall(block)
         count_m = _STATUS_COUNT.findall(block)
-        if len(tier_m) != 1 or len(count_m) != 1:
+        unmet_m = _STATUS_UNMET.findall(block)
+        if len(tier_m) != 1 or len(count_m) != 1 or len(unmet_m) != 1:
             problems.append(
                 f"{name}: current-status block must state one "
-                f"`tier: <null|Tn>` and one 'T1 N of M items met'"
+                f"`tier: <null|Tn>`, one 'T1 N of M items met' and one "
+                f"'unmet: <row names|none>'"
             )
             continue
         got_tier = None if tier_m[0] == "null" else tier_m[0]
         got_met, got_total = int(count_m[0][0]), int(count_m[0][1])
+        got_unmet = (
+            [] if unmet_m[0].lower() == "none" else _STATUS_ROW.findall(unmet_m[0])
+        )
         if got_tier != want_tier:
             problems.append(f"{name}: tier states {got_tier!r}, report says {want_tier!r}")
         if got_met != want_met:
             problems.append(f"{name}: states {got_met} items met, report says {want_met}")
         if got_total != want_total:
             problems.append(f"{name}: states {got_total} T1 items, report says {want_total}")
+        if want_unmet is not None and got_unmet != want_unmet:
+            problems.append(
+                f"{name}: states unmet rows {format_unmet_rows(got_unmet)}, "
+                f"report says {format_unmet_rows(want_unmet)}"
+            )
     return problems
 
 
@@ -917,6 +1042,54 @@ def verify_current_status() -> list[str]:
     return current_status_problems(report, docs)
 
 
+#: The envelopes freshness_gate() step 1 exempts from the generic
+#: envelope-vs-input sweep, named once so the cited filter below and
+#: committed_envelopes() exempt the same set. Each carries no checkable input
+#: digest by design (see the constants above) and has its own freshness step
+#: keyed on its manifest citation (steps 1b/1b'/1c). The exemption is BY
+#: NAME on purpose: their current payloads happen to fail the envelope shape
+#: test, but that is an accident -- a later `klt yield` writing
+#: `source.scope == "repo"` would otherwise silently pull one into the sweep
+#: and fail the gate on an envelope step 1 is written to skip.
+STEP1_EXEMPT = (ITEM7_ENVELOPE, PNR_ENVELOPE, ITEM6_ENVELOPE)
+
+
+def committed_envelopes(evidence_dir: Path) -> set[Path]:
+    """Every committed envelope under evidence_dir, at any depth.
+
+    Step 1's committed set must reach subdirectories: an envelope committed
+    under signoff/evidence/*/, cited by no manifest entry, is invisible to
+    every other freshness step (each of those is gated on a manifest key
+    that is absent by assumption), so only this sweep can catch it going
+    stale -- the uncited half of the #885 gap.
+
+    A file counts as an envelope when envelope_names_an_input() says it
+    names an input artifact. That rule keeps the sidecars sharing these
+    directories out of the sweep: requests, limits, sample sets and
+    publication.json sidecars name no input, which is exactly what makes
+    them sidecars rather than envelopes. inventory-*.json files are the
+    item 1/2/9/10 inventories, not envelopes, at any depth, and the three
+    STEP1_EXEMPT envelopes are excluded by name. Malformed JSON propagates,
+    exactly as the loop consuming this set has always let it.
+
+    Accepted trade-off: a committed, uncited JSON that was meant to be an
+    envelope but forgot its input-naming field is skipped here rather than
+    failing -- every envelope carrying a signoff claim is cited, and the
+    cited path still fails loudly in check_envelope_against_its_input()
+    with "names no input artifact".
+    """
+    envelopes: set[Path] = set()
+    for path in evidence_dir.rglob("*.json"):
+        if path.name.startswith("inventory-"):
+            continue
+        if path.relative_to(REPO_ROOT).as_posix() in STEP1_EXEMPT:
+            continue
+        envelope = json.loads(path.read_text())
+        if envelope_names_an_input(envelope):
+            envelopes.add(path)
+    return envelopes
+
+
 def freshness_gate(manifest: dict) -> int:
     failures: list[str] = []
     verified = 0
@@ -926,9 +1099,12 @@ def freshness_gate(manifest: dict) -> int:
     cited: list[Path] = []
     for _key, part in manifest_entries(manifest):
         named = part.get("file")
-        if named and named != ITEM7_ENVELOPE:
+        if named and named not in STEP1_EXEMPT:
             cited.append(REPO_ROOT / named)
-    for path in sorted(set(cited) | set(EVIDENCE_DIR.glob("*.json"))):
+    # The item 1/2/9/10 inventories are not envelopes (they name no input);
+    # their freshness is the member-by-member re-derivation in step 1e.
+    committed = committed_envelopes(EVIDENCE_DIR)
+    for path in sorted(set(cited) | committed):
         if not path.is_file():
             failures.append(
                 f"{path.relative_to(REPO_ROOT)}: cited by the manifest but not "
@@ -962,6 +1138,23 @@ def freshness_gate(manifest: dict) -> int:
     if (manifest.get("evidence") or {}).get("7.digital") and not item7:
         verified += 1
 
+    # Step 1b': the item-6 citation (no provenance block; see ITEM6_ENVELOPE).
+    if (manifest.get("evidence") or {}).get("6.analog"):
+        # Loaded by path, deferred to here: publish_item6 imports this module
+        # at import time, so a module-level import would be a cycle. By path
+        # rather than `import publish_item6` because that bare name only
+        # resolves when check.py is run as a script (which puts `signoff/` on
+        # sys.path); a caller that loads check.py by path -- every test in
+        # sim/tests/test_signoff_freshness.py -- has no `signoff/` on the path
+        # and would raise ModuleNotFoundError the moment 6.analog is cited.
+        publish_item6 = load_module_from_path(  # noqa: PLC0415 -- see above
+            "signoff_publish_item6", REPO_ROOT / "signoff" / "publish_item6.py"
+        )
+        item6 = publish_item6.publication_problems()
+        failures += [f"6.analog: {p}" for p in item6]
+        if not item6:
+            verified += 1
+
     # Step 1c: the 7.analog citation's testbench-side pins (see ITEM7A_*). Its
     # layout pin is already covered by steps 1 and 2 above.
     failures += [f"7.analog: {p}" for p in verify_item7_analog_publication(manifest)]
@@ -971,6 +1164,14 @@ def freshness_gate(manifest: dict) -> int:
 
     # Step 1d: uncited combiner/sampler post-layout coverage (#418; see CS_*).
     failures += [f"combiner_sampler pex: {p}" for p in verify_combiner_sampler_publication()]
+
+    # Step 1e: the artifact-anchored citations for items 1, 2, 9 and 10 (see
+    # signoff/inventories.py): every inventory is re-derived from the live tree.
+    for item, partition in inventories.all_units():
+        problems = inventories.verify_item(REPO_ROOT, item, partition, manifest)
+        failures += [f"T1 item {item} {partition}: {p}" for p in problems]
+        if not problems:
+            verified += 1
 
     if failures:
         print("signoff/check.py: freshness verification FAILED", file=sys.stderr)
@@ -1018,6 +1219,38 @@ def run_grader() -> dict | None:
     return json.loads(proc.stdout)
 
 
+def canonical_bytes_problems() -> list[str]:
+    """The two JSON files this script writes must stay byte-equal to what it
+    writes: `json.dumps(json.loads(raw), indent=2) + "\\n"`, the form
+    `write_record` and `write_inventories` produce. Anything else -- a hand
+    edit, an editor re-save, a copy through a lossy channel -- would otherwise
+    pass as grader output. `signoff/evidence/**` is deliberately out of scope:
+    it has other writers (publish_*.py, klt responses) and is append-only."""
+    problems: list[str] = []
+    for path in (MANIFEST, RECORD):
+        if not path.is_file():
+            # A missing file already has its own failure in main() and
+            # compare_record(); do not shadow it with a canonical-form one.
+            continue
+        raw = path.read_bytes()
+        try:
+            canonical = (json.dumps(json.loads(raw), indent=2) + "\n").encode("utf-8")
+        except (UnicodeDecodeError, ValueError):
+            problems.append(
+                f"{path.relative_to(REPO_ROOT)} is not readable JSON -- "
+                "regenerate it with 'python3 signoff/check.py --write' and commit it"
+            )
+            continue
+        if raw != canonical:
+            problems.append(
+                f"{path.relative_to(REPO_ROOT)} is not byte-equal to the canonical "
+                "form this script writes (json.dumps(json.loads(raw), indent=2) + "
+                "'\\n') -- regenerate it with 'python3 signoff/check.py --write' "
+                "and commit it"
+            )
+    return problems
+
+
 def write_record(report: dict) -> int:
     RECORD.parent.mkdir(parents=True, exist_ok=True)
     RECORD.write_text(json.dumps(report, indent=2) + "\n")
@@ -1044,7 +1277,7 @@ def compare_record(report: dict) -> int:
             f"  {RECORD.relative_to(REPO_ROOT)}. That is not a tool bug: either\n"
             "  this block's evidence moved, or the checklist did, or the grader\n"
             f"  did (record: klt {record_build}, this run: klt {fresh_build};\n"
-            f"  the pin this repo grades against is klt {KLT_PIN}).\n"
+            f"  the pin this repo grades against is klt {KLT_GRADER_PIN}).\n"
             "  Regenerate with\n"
             "    python3 signoff/check.py --write\n"
             "  commit the result, and update signoff/README.md's reading of any\n"
@@ -1083,12 +1316,37 @@ def _print_item_diff(committed: dict, fresh: dict) -> None:
             )
 
 
+def write_inventories(manifest: dict) -> dict | None:
+    """Rebuild the item 1/2/9/10 inventories and envelopes and re-pin their
+    manifest citations (`--write`). Returns the updated manifest, or None when
+    the tree does not support the claims (nothing is written in that case)."""
+    try:
+        pins = inventories.write_all(REPO_ROOT)
+    except inventories.AuditError as exc:
+        print(f"signoff/check.py: inventory audit FAILED: {exc}", file=sys.stderr)
+        return None
+    evidence = manifest.setdefault("evidence", {})
+    for (item, partition), pin in pins.items():
+        evidence[inventories.manifest_key(item, partition)] = {
+            "file": inventories.envelope_path(item, partition),
+            "content_hash": pin,
+        }
+    manifest["evidence"] = dict(sorted(evidence.items()))
+    MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
+    print(
+        f"signoff/check.py: wrote {len(pins)} inventories, envelopes and manifest pins "
+        "for T1 items 1, 2, 9 and 10"
+    )
+    return manifest
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--write",
         action="store_true",
-        help="regenerate signoff/records/t1-tier-report.json instead of diffing it",
+        help="rebuild the item 1/2/9/10 inventories, envelopes and manifest pins, then "
+        "regenerate signoff/records/t1-tier-report.json instead of diffing it",
     )
     parser.add_argument(
         "--require-tools",
@@ -1106,6 +1364,22 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
+
+    # Canonical-form gate: verify mode only. `--write` is the remedy for a
+    # non-canonical file -- write_inventories and write_record rewrite MANIFEST
+    # and RECORD in exactly this form -- so the gate must not stand in its own
+    # way. It runs before everything else, including the grader's self-skip,
+    # so a mangled file cannot pass merely because klt is absent.
+    canonical = [] if args.write else canonical_bytes_problems()
+    if canonical:
+        for problem in canonical:
+            print(f"signoff/check.py: {problem}", file=sys.stderr)
+        return 1
+
+    if args.write:
+        manifest = write_inventories(manifest)
+        if manifest is None:
+            return 1
 
     rc = freshness_gate(manifest)
     if rc:

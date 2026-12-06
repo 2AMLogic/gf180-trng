@@ -17,8 +17,10 @@ from pathlib import Path
 
 SIM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM_DIR / "tools"))
+sys.path.append(str(SIM_DIR.parent))
 
 import verify_markdown_links as vml  # noqa: E402
+from sim.tests._temp_git_repo import TempGitRepoCase  # noqa: E402
 
 # A fake tree: the document under test lives at docs/guide.md.
 FILES = ["docs/guide.md", "docs/other.md", "spec/dr/DR-0001-x.md",
@@ -135,28 +137,22 @@ class Selection(unittest.TestCase):
                           f"{doc} no longer links {target}; drop the allowlist entry")
 
 
-class Cli(unittest.TestCase):
+class Cli(TempGitRepoCase):
     def test_exit_codes_and_output(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t"]
-            subprocess.run(git[:3] + ["init", "-q"], check=True)
-            (root / "docs").mkdir()
-            (root / "docs" / "a.md").write_text("[b](b.md)\n")
-            (root / "docs" / "b.md").write_text("# b\n")
-            (root / "sim" / "records").mkdir(parents=True)
-            (root / "sim" / "records" / "r.md").write_text("[x](nope.md)\n")
-            subprocess.run(git + ["add", "-A"], check=True)
-            cmd = [sys.executable, "-m", "sim.tools.verify_markdown_links",
-                   "--check", "--root", str(root)]
-            repo = SIM_DIR.parent
-            ok = subprocess.run(cmd, cwd=repo, capture_output=True, text=True)
-            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
-            self.assertIn("OK (2 document(s) scanned)", ok.stdout)
-            (root / "docs" / "a.md").write_text("intro\n[b](spec/b.md)\n")
-            bad = subprocess.run(cmd, cwd=repo, capture_output=True, text=True)
-            self.assertEqual(bad.returncode, 1, bad.stderr)
-            self.assertIn("docs/a.md:2: broken link: spec/b.md", bad.stdout)
+        self.init_repo()
+        doc = self.write_file("docs/a.md", "[b](b.md)\n")
+        self.write_file("docs/b.md", "# b\n")
+        self.write_file("sim/records/r.md", "[x](nope.md)\n")
+        self.git("add", "-A")
+        cmd = [sys.executable, "-m", "sim.tools.verify_markdown_links",
+               "--check", "--root", str(self.repo)]
+        ok = subprocess.run(cmd, cwd=SIM_DIR.parent, capture_output=True, text=True)
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        self.assertIn("OK (2 document(s) scanned)", ok.stdout)
+        doc.write_text("intro\n[b](spec/b.md)\n")
+        bad = subprocess.run(cmd, cwd=SIM_DIR.parent, capture_output=True, text=True)
+        self.assertEqual(bad.returncode, 1, bad.stderr)
+        self.assertIn("docs/a.md:2: broken link: spec/b.md", bad.stdout)
 
 
 if __name__ == "__main__":

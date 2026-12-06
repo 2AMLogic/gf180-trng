@@ -15,23 +15,25 @@ budget, and what does not").
 1. **The uniform 0.25 transitions/net/cycle assumption is conservative for
    every workload tried**, by a margin that is almost corner-independent:
    at the same netlist, SPEF and 1 MHz rate, the largest observed steady-state
-   total is **0.716 to 0.724** of the uniform figure across all 15 corners
+   total is **0.752 to 0.760** of the uniform figure across all 15 corners
    (table below). At the digital-binding corner of the rollup
-   (`ff_125C_3v60`, `max` interconnect) that is 251.3 uW observed against
-   348.2 uW uniform.
+   (`ff_125C_3v60`, `max` interconnect) that is 256.06 uW observed against
+   338.12 uW uniform.
 2. **The workloads differ from each other by far less than either differs from
    the uniform model.** Steady-state conditioned streaming, raw streaming and a
    fully stalled consumer are within about 1 % of each other. Alarm-gated
    operation (conditioned path gated, raw tap still running) is about 11 %
-   lower, and a **disabled block with a running clock still draws 0.60 of the
+   lower, and a **disabled block with a running clock still draws 0.626 of the
    uniform figure**: the clock tree and every flop's clock-pin internal energy
    are paid regardless of whether the block is doing anything. No claim is made
    that any of these five stimuli is a universal worst case.
 3. **Start-up and reset are cheaper than steady state**, not dearer, for the
-   streaming workloads (reset 0.59, start-up 0.67, steady 0.72 of uniform at the
-   binding corner): the conditioner and FIFOs are still gated or empty.
+   streaming workloads: at the binding corner conditioned streaming runs
+   reset 0.612, start-up 0.702, steady 0.754 of uniform, and raw streaming
+   reset 0.612, start-up 0.704, steady 0.757. The conditioner and FIFOs are
+   still gated or empty.
 4. **Annotation is complete.** Every window of every workload of every corner
-   binds all 5371 pins to VCD activity; no pin runs on a fallback activity, so
+   binds all 5145 pins to VCD activity; no pin runs on a fallback activity, so
    nothing in the table is an unannotated number presented as measured.
 5. **The budget verdict does not move.** See section 5.
 
@@ -47,15 +49,26 @@ the whole DUT hierarchy, and pins everything by hash.
 (a) re-runs the default flow's 1 MHz session (uniform activity) and (b) reads
 the same SPEF in a second OpenSTA session and, per (workload, window), runs
 `read_vcd -scope tb/dut -begin_time B -end_time E` followed by
-`report_activity_annotation` and `report_power`. One record per corner,
-`sim/records/2026-10-10-digital-sta-activity-{16..30}.md` (current). The
-first family, `-{01..15}`, was minted before issue #456 priced the top-edge
-legs of the six `digital`-facing nets into the interface load; the family was
+`report_activity_annotation` and `report_power`. One record per corner, under
+`sim/records/` with the `-digital-sta-activity-<nn>.md` slug.
+
+**No family is named here, on purpose.** The rule, not a pointer, is what
+holds: the newest *valid* record per corner is the one read, where valid means
+the record pins the committed `layout/digital/trng_top.def` and
+`layout/digital/trng_top.pnr.v` blobs. `--check` resolves that family itself
+and fails if this document's figures no longer match it, so there is no
+hand-maintained "current" annotation to go stale on the next re-capture — a
+pointer that did go stale, for two re-captures, before issue #883. The dated
+account of which re-run minted which family lives in
+[`characterization-digital-sta-area-power.md`](characterization-digital-sta-area-power.md)
+§0c/§0d and is not duplicated here.
+
+An earlier family of this slug was minted before issue #456 priced the
+top-edge legs of the six `digital`-facing nets into the interface load; it was
 re-captured and re-run so that its uniform baseline again equals the default
-flow's (`--check` compares them). The older records are unchanged, the newest
-valid record per corner is the one read, and the generated tables below follow
-the current family (they differ from the first family by at most 0.01 uW in
-the last printed digit).
+flow's (`--check` compares them). Every record ever minted is unchanged — the
+corpus is append-only evidence — and the superseded ones are simply not
+selected.
 
 | workload | what it is |
 |---|---|
@@ -105,6 +118,12 @@ One bring-up finding that shaped the capture: OpenSTA binds VCD activity to
 5371 pins (the top-level ports) and nothing else, which `validate_annotation`
 rejects; dumping the cell instances' hierarchy annotates all 5371.
 
+The `5371` in that finding, and the `unannotated=5371` in the transcript
+above, are quoted verbatim from those earlier runs on the DEF of the day. They
+are history, not a current count: the pin total for the netlist read today is
+whatever the generated coverage table in section 3 reports, and the two are
+not expected to agree.
+
 ## 3. Results
 
 Generated from the records by `python3 sim/tools/activity_power_characterization.py
@@ -117,74 +136,74 @@ Digital total power in uW at 1 MHz (`report_power`), identical SPEF in both colu
 
 | corner | uniform 0.25 | alarm-gated | backpressure | conditioned-streaming | disabled-clock-running | raw-streaming | observed max / uniform |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| ss_125C_3v00/rc-min | 214.89 | 138.37 | 154.42 | 154.62 | 130.37 | 155.40 | 0.723 |
-| ss_125C_3v00/rc-nom | 217.38 | 139.60 | 155.87 | 156.07 | 131.47 | 156.88 | 0.722 |
-| ss_125C_3v00/rc-max | 220.44 | 141.12 | 157.66 | 157.86 | 132.83 | 158.70 | 0.720 |
-| ss_n40C_3v00/rc-min | 200.87 | 129.34 | 144.33 | 144.51 | 121.83 | 145.25 | 0.723 |
-| ss_n40C_3v00/rc-nom | 203.25 | 130.49 | 145.69 | 145.88 | 122.84 | 146.64 | 0.721 |
-| ss_n40C_3v00/rc-max | 206.18 | 131.90 | 147.36 | 147.55 | 124.10 | 148.34 | 0.719 |
-| tt_025C_3v30/rc-min | 255.24 | 163.12 | 182.41 | 182.64 | 153.55 | 183.59 | 0.719 |
-| tt_025C_3v30/rc-nom | 258.39 | 164.72 | 184.28 | 184.52 | 154.99 | 185.49 | 0.718 |
-| tt_025C_3v30/rc-max | 262.27 | 166.69 | 186.59 | 186.83 | 156.77 | 187.84 | 0.716 |
-| ff_125C_3v60/rc-min | 338.60 | 218.00 | 243.70 | 243.91 | 205.48 | 245.15 | 0.724 |
-| ff_125C_3v60/rc-nom | 342.89 | 220.34 | 246.39 | 246.61 | 207.62 | 247.88 | 0.723 |
-| ff_125C_3v60/rc-max | 348.18 | 223.23 | 249.73 | 249.96 | 210.27 | 251.27 | 0.722 |
-| ff_n40C_3v60/rc-min | 309.91 | 197.73 | 221.19 | 221.48 | 186.17 | 222.62 | 0.718 |
-| ff_n40C_3v60/rc-nom | 313.92 | 199.84 | 223.64 | 223.93 | 188.09 | 225.11 | 0.717 |
-| ff_n40C_3v60/rc-max | 318.89 | 202.46 | 226.67 | 226.97 | 190.47 | 228.20 | 0.716 |
+| ss_125C_3v00/rc-min | 208.53 | 141.26 | 157.21 | 157.47 | 130.98 | 158.14 | 0.758 |
+| ss_125C_3v00/rc-nom | 210.90 | 142.52 | 158.68 | 158.94 | 132.10 | 159.63 | 0.757 |
+| ss_125C_3v00/rc-max | 213.81 | 144.08 | 160.48 | 160.75 | 133.48 | 161.46 | 0.755 |
+| ss_n40C_3v00/rc-min | 194.91 | 132.00 | 146.89 | 147.13 | 122.36 | 147.76 | 0.758 |
+| ss_n40C_3v00/rc-nom | 197.17 | 133.18 | 148.26 | 148.51 | 123.39 | 149.16 | 0.756 |
+| ss_n40C_3v00/rc-max | 199.95 | 134.62 | 149.94 | 150.20 | 124.66 | 150.87 | 0.755 |
+| tt_025C_3v30/rc-min | 247.79 | 166.82 | 185.98 | 186.29 | 154.49 | 187.09 | 0.755 |
+| tt_025C_3v30/rc-nom | 250.79 | 168.46 | 187.87 | 188.18 | 155.96 | 189.00 | 0.754 |
+| tt_025C_3v30/rc-max | 254.48 | 170.48 | 190.19 | 190.51 | 157.76 | 191.36 | 0.752 |
+| ff_125C_3v60/rc-min | 328.96 | 223.12 | 248.60 | 248.93 | 206.82 | 249.93 | 0.760 |
+| ff_125C_3v60/rc-nom | 333.06 | 225.51 | 251.31 | 251.64 | 208.99 | 252.68 | 0.759 |
+| ff_125C_3v60/rc-max | 338.12 | 228.46 | 254.65 | 254.99 | 211.68 | 256.06 | 0.757 |
+| ff_n40C_3v60/rc-min | 301.02 | 202.45 | 225.75 | 226.13 | 187.54 | 227.09 | 0.754 |
+| ff_n40C_3v60/rc-nom | 304.87 | 204.63 | 228.23 | 228.61 | 189.50 | 229.60 | 0.753 |
+| ff_n40C_3v60/rc-max | 309.60 | 207.31 | 231.28 | 231.68 | 191.92 | 232.70 | 0.752 |
 
 ### Workload-specific maxima over the 15 corners (uW) and where they bind
 
 | workload | window | max total | at corner | internal | switching | leakage | vs uniform at that corner |
 |---|---|---:|---|---:|---:|---:|---:|
-| alarm-gated | reset | 205.89 | ff_125C_3v60/rc-max | 152.55 | 46.07 | 7.273 | 0.591 |
-| alarm-gated | startup | 231.47 | ff_125C_3v60/rc-max | 167.91 | 55.69 | 7.863 | 0.665 |
-| alarm-gated | steady | 223.23 | ff_125C_3v60/rc-max | 163.14 | 52.25 | 7.842 | 0.641 |
-| backpressure | reset | 205.70 | ff_125C_3v60/rc-max | 152.48 | 45.94 | 7.273 | 0.591 |
-| backpressure | startup | 231.91 | ff_125C_3v60/rc-max | 168.19 | 55.86 | 7.858 | 0.666 |
-| backpressure | steady | 249.73 | ff_125C_3v60/rc-max | 179.22 | 62.32 | 8.192 | 0.717 |
-| conditioned-streaming | reset | 205.84 | ff_125C_3v60/rc-max | 152.53 | 46.04 | 7.273 | 0.591 |
-| conditioned-streaming | startup | 232.49 | ff_125C_3v60/rc-max | 168.48 | 56.14 | 7.860 | 0.668 |
-| conditioned-streaming | steady | 249.96 | ff_125C_3v60/rc-max | 179.36 | 62.50 | 8.098 | 0.718 |
-| disabled-clock-running | reset | 204.66 | ff_125C_3v60/rc-max | 152.04 | 45.35 | 7.273 | 0.588 |
-| disabled-clock-running | startup | 210.52 | ff_125C_3v60/rc-max | 156.03 | 46.83 | 7.656 | 0.605 |
-| disabled-clock-running | steady | 210.27 | ff_125C_3v60/rc-max | 155.86 | 46.75 | 7.656 | 0.604 |
-| raw-streaming | reset | 206.25 | ff_125C_3v60/rc-max | 152.64 | 46.33 | 7.273 | 0.592 |
-| raw-streaming | startup | 233.62 | ff_125C_3v60/rc-max | 168.99 | 56.81 | 7.812 | 0.671 |
-| raw-streaming | steady | 251.27 | ff_125C_3v60/rc-max | 179.93 | 63.22 | 8.116 | 0.722 |
+| alarm-gated | reset | 207.06 | ff_125C_3v60/rc-max | 153.04 | 47.02 | 7.002 | 0.612 |
+| alarm-gated | startup | 236.10 | ff_125C_3v60/rc-max | 170.87 | 57.57 | 7.654 | 0.698 |
+| alarm-gated | steady | 228.46 | ff_125C_3v60/rc-max | 166.29 | 54.54 | 7.635 | 0.676 |
+| backpressure | reset | 206.87 | ff_125C_3v60/rc-max | 152.97 | 46.89 | 7.002 | 0.612 |
+| backpressure | startup | 236.65 | ff_125C_3v60/rc-max | 171.26 | 57.77 | 7.623 | 0.700 |
+| backpressure | steady | 254.65 | ff_125C_3v60/rc-max | 182.36 | 64.35 | 7.937 | 0.753 |
+| conditioned-streaming | reset | 207.02 | ff_125C_3v60/rc-max | 153.02 | 46.99 | 7.002 | 0.612 |
+| conditioned-streaming | startup | 237.43 | ff_125C_3v60/rc-max | 171.71 | 58.08 | 7.634 | 0.702 |
+| conditioned-streaming | steady | 254.99 | ff_125C_3v60/rc-max | 182.57 | 64.57 | 7.853 | 0.754 |
+| disabled-clock-running | reset | 205.36 | ff_125C_3v60/rc-max | 152.14 | 46.22 | 7.002 | 0.607 |
+| disabled-clock-running | startup | 211.92 | ff_125C_3v60/rc-max | 156.35 | 48.24 | 7.335 | 0.627 |
+| disabled-clock-running | steady | 211.68 | ff_125C_3v60/rc-max | 156.18 | 48.17 | 7.336 | 0.626 |
+| raw-streaming | reset | 207.06 | ff_125C_3v60/rc-max | 152.89 | 47.17 | 7.002 | 0.612 |
+| raw-streaming | startup | 238.02 | ff_125C_3v60/rc-max | 171.82 | 58.62 | 7.576 | 0.704 |
+| raw-streaming | steady | 256.06 | ff_125C_3v60/rc-max | 182.96 | 65.25 | 7.855 | 0.757 |
 
 ### Term breakdown at the digital-binding corner of the ratified rollup (ff_125C_3v60/rc-max)
 
 | workload / window | clock | sequential | combinational | internal | switching | leakage | total |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| uniform | 73.71 | 177.39 | 97.09 | 238.81 | 101.53 | 7.842 | 348.18 |
-| alarm-gated / reset | 73.71 | 123.72 | 8.47 | 152.55 | 46.07 | 7.273 | 205.89 |
-| alarm-gated / startup | 73.71 | 135.25 | 22.51 | 167.91 | 55.69 | 7.863 | 231.47 |
-| alarm-gated / steady | 73.71 | 132.34 | 17.19 | 163.14 | 52.25 | 7.842 | 223.23 |
-| backpressure / reset | 73.71 | 123.71 | 8.28 | 152.48 | 45.94 | 7.273 | 205.70 |
-| backpressure / startup | 73.71 | 135.30 | 22.90 | 168.19 | 55.86 | 7.858 | 231.91 |
-| backpressure / steady | 73.71 | 144.18 | 31.84 | 179.22 | 62.32 | 8.192 | 249.73 |
-| conditioned-streaming / reset | 73.71 | 123.72 | 8.42 | 152.53 | 46.04 | 7.273 | 205.84 |
-| conditioned-streaming / startup | 73.71 | 135.53 | 23.25 | 168.48 | 56.14 | 7.860 | 232.49 |
-| conditioned-streaming / steady | 73.71 | 144.14 | 32.11 | 179.36 | 62.50 | 8.098 | 249.96 |
-| disabled-clock-running / reset | 73.71 | 123.66 | 7.28 | 152.04 | 45.35 | 7.273 | 204.66 |
-| disabled-clock-running / startup | 73.71 | 125.97 | 10.84 | 156.03 | 46.83 | 7.656 | 210.52 |
-| disabled-clock-running / steady | 73.71 | 126.03 | 10.53 | 155.86 | 46.75 | 7.656 | 210.27 |
-| raw-streaming / reset | 73.71 | 123.72 | 8.82 | 152.64 | 46.33 | 7.273 | 206.25 |
-| raw-streaming / startup | 73.71 | 135.53 | 24.37 | 168.99 | 56.81 | 7.812 | 233.62 |
-| raw-streaming / steady | 73.71 | 144.18 | 33.39 | 179.93 | 63.22 | 8.116 | 251.27 |
+| uniform | 76.73 | 171.89 | 89.49 | 232.49 | 98.04 | 7.579 | 338.12 |
+| alarm-gated / reset | 76.73 | 122.56 | 7.77 | 153.04 | 47.02 | 7.002 | 207.06 |
+| alarm-gated / startup | 76.73 | 135.28 | 24.10 | 170.87 | 57.57 | 7.654 | 236.10 |
+| alarm-gated / steady | 76.73 | 132.90 | 18.84 | 166.29 | 54.54 | 7.635 | 228.46 |
+| backpressure / reset | 76.73 | 122.55 | 7.60 | 152.97 | 46.89 | 7.002 | 206.87 |
+| backpressure / startup | 76.73 | 135.42 | 24.50 | 171.26 | 57.77 | 7.623 | 236.65 |
+| backpressure / steady | 76.73 | 144.56 | 33.36 | 182.36 | 64.35 | 7.937 | 254.65 |
+| conditioned-streaming / reset | 76.73 | 122.56 | 7.73 | 153.02 | 46.99 | 7.002 | 207.02 |
+| conditioned-streaming / startup | 76.73 | 135.75 | 24.95 | 171.71 | 58.08 | 7.634 | 237.43 |
+| conditioned-streaming / steady | 76.73 | 144.59 | 33.67 | 182.57 | 64.57 | 7.853 | 254.99 |
+| disabled-clock-running / reset | 76.73 | 122.50 | 6.14 | 152.14 | 46.22 | 7.002 | 205.36 |
+| disabled-clock-running / startup | 76.73 | 124.75 | 10.44 | 156.35 | 48.24 | 7.335 | 211.92 |
+| disabled-clock-running / steady | 76.73 | 124.81 | 10.15 | 156.18 | 48.17 | 7.336 | 211.68 |
+| raw-streaming / reset | 76.73 | 122.55 | 7.78 | 152.89 | 47.17 | 7.002 | 207.06 |
+| raw-streaming / startup | 76.73 | 135.48 | 25.81 | 171.82 | 58.62 | 7.576 | 238.02 |
+| raw-streaming / steady | 76.73 | 144.54 | 34.79 | 182.96 | 65.25 | 7.855 | 256.06 |
 
 ### Annotation coverage
 
-Pins in the design as OpenSTA sees them: [5371]. Largest unannotated count in any (corner, workload, window): 0. Every window is annotated from the VCD; no pin runs on a fallback activity in any record.
+Pins in the design as OpenSTA sees them: [5145]. Largest unannotated count in any (corner, workload, window): 0. Every window is annotated from the VCD; no pin runs on a fallback activity in any record.
 
 ### Illustration only: whole-block active power if the digital term were the observed maximum
 
 The ratified rollup (`python3 sim/tools/power_rollup.py`) is unchanged and still uses the uniform-activity digital term. Substituting, at the same digital-binding corner, the largest observed steady-window total of any declared workload for that term:
 
-- ratified digital term (uniform, ff_125C_3v60/rc-max): 348.2 uW
-- largest observed steady total at the same corner: 251.3 uW (0.722 of the ratified term)
-- change to the whole-block active total at any analog corner: -96.9 uW
+- ratified digital term (uniform, ff_125C_3v60/rc-max): 338.1 uW
+- largest observed steady total at the same corner: 256.1 uW (0.757 of the ratified term)
+- change to the whole-block active total at any analog corner: -82.1 uW
 <!-- activity-tables:end -->
 
 ## 4. What the table does and does not say
@@ -197,22 +216,22 @@ The ratified rollup (`python3 sim/tools/power_rollup.py`) is unchanged and still
   less than 0.25 transitions/net/cycle on average, not that the assumption is
   wrong for other stimuli.
 - **Clock-network power is not workload-dependent in this analysis.** The
-  clock group (73.7 uW at the binding corner) is identical in every row,
+  clock group (76.73 uW at the binding corner) is identical in every row,
   because OpenSTA derives clock-network activity from the propagated clock, not
   from the VCD; the VCD's `clk` toggle count is checked against the window
   length instead. This is also why a disabled block with a running clock
   retains most of the power.
 - **Leakage** is a separate column in every row and is state-dependent in the
   library (`when` conditions), so it moves by a few percent between workloads
-  (7.27 to 8.19 uW at the binding corner). It is **not** the stopped-clock idle
+  (7.002 to 7.937 uW at the binding corner). It is **not** the stopped-clock idle
   figure: that state was not simulated and its leakage depends on the flop
-  contents it holds. The default flow's leakage column (7.84 uW at the same
+  contents it holds. The default flow's leakage column (7.579 uW at the same
   corner) is the nearest like-for-like number.
 - **x/z handling.** FIFO memory flops have no reset port and hold x until
   written; the x events are counted per trace (about 0.2 % of events or fewer)
   and kept verbatim. How OpenSTA's reader treats a transition through x is that
   tool's behaviour and is not independently verified here.
-- **Coverage.** 5371 of 5371 pins annotated from the VCD in every window;
+- **Coverage.** 5145 of 5145 pins annotated from the VCD in every window;
   unannotated pins are counted per window in every record and, above 1 %,
   reject the corner.
 - Interconnect, IR drop, I/O timing and extraction caveats are those of the
@@ -221,13 +240,13 @@ The ratified rollup (`python3 sim/tools/power_rollup.py`) is unchanged and still
 ## 5. What changes in the budget, and what does not
 
 Nothing is changed. `python3 sim/tools/power_rollup.py` still prices the digital
-term at its ratified 348.2 uW (uniform activity, `ff_125C_3v60`/`max`) and
-reports the worst active corner at 758.2 uW, 151.6 % of the < 500 uW row. The
+term at its ratified 338.1 uW (uniform activity, `ff_125C_3v60`/`max`) and
+reports the worst active corner at 748.2 uW, 149.6 % of the < 500 uW row. The
 illustration at the end of section 3 shows what a substitution would do: the
-digital term would fall by 96.9 uW, taking that worst-corner total to about
-661 uW, still above the row (about 132 %). The verdict (the active-power row is
+digital term would fall by 82.1 uW, taking that worst-corner total to about
+666.1 uW, still above the row (about 133 %). The verdict (the active-power row is
 not met) is therefore the same under either digital term, which is why this is
-recorded as characterization. The 758.2 uW (and the 661 uW illustration) are a lower bound on the
+recorded as characterization. The 748.2 uW (and the 666.1 uW illustration) are a lower bound on the
 analog side: the ledger now carries the shipped liveness samplers as a required
 term (#463), measured at 1 of 27 corners so far and a gap at this one, so the
 analog term here excludes them. That is independent of the digital choice and
@@ -250,7 +269,26 @@ does not describe the committed DEF and `pnr.v`, if the records disagree about
 trace identities, if a workload no longer generates the stimulus a record was
 captured from, if any record's uniform baseline differs from the default flow's
 `digital-sta-power` 1 MHz total at the same corner, if any window lost pins
-to fallback, or if this document's generated block is stale. Traces
+to fallback, or if this document's generated block is stale.
+
+Two of those failure modes are about this document's **prose**, and are newer
+than the rest (issue #883). `--check` also fails:
+
+- if any figure sections 0, 4 and 5 restate from the generated block — or the
+  ratio bound restated once in
+  [`characterization-digital-supply-ir-drop.md`](characterization-digital-supply-ir-drop.md)
+  — no longer matches what the records generate, naming each figure. The
+  expected text is built from the records, not written down in the tool, so a
+  re-capture moves it and the narrative has to be re-read rather than quietly
+  outdated. Figures are compared at the precision the sentence quotes: quoting
+  fewer digits than the generator prints is fine, inventing one is not;
+- if this document names a dated `YYYY-MM-DD-digital-sta-activity` family in
+  prose instead of stating the selection rule. Section 1 carried such a
+  pointer, annotated `(current)` while naming the oldest of three families,
+  for two re-captures — and nothing failed, because `--check` compared only
+  the text between the generated markers.
+
+Traces
 (16 to 22 MB each) are not committed; their sha256 and stimulus sha256 are in
 every record and regenerate byte-identically (the VCD `$date` header is
 normalised).

@@ -1,0 +1,47 @@
+{
+  "inventory": "repo-hygiene",
+  "t1_item": 10,
+  "partition": "analog",
+  "gates": [
+    {
+      "command": "python3 signoff/check.py --require-tools",
+      "runs_in": ".github/workflows/ci.yml",
+      "runs_without_pdk_or_external_tools": true,
+      "note": "stdlib freshness gate plus the pinned klt grader; runs in the PR-blocking job"
+    }
+  ],
+  "assertions": [
+    "LICENSE contains the Apache License, Version 2.0 text",
+    "README.md has Target specification, Layout, sim/ harness, Checks and License sections and links spec/",
+    "spec/ratification-2026-07-31-target-spec.md carries the ratified specification table",
+    "README.md documents how this partition is reproduced: `python3 sim/run_corners.py`, `design/netlist.py --check`",
+    ".github/workflows/ci.yml runs the check list through `sim/check.sh ci`, whose steps include `npm run lint`, `npm run test`, and runs `python3 signoff/check.py --require-tools` in its signoff job"
+  ],
+  "ci_status": "not captured: green CI is a property of a run, not of a file. This inventory hashes the check list and the workflow and names the commands; whether the last run was green is not recorded here and is not part of what a `met` row asserts.",
+  "files": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "sha256": "sha256:5ce7bda3d63e73258f476d6450bb2ae804dbbcc6f3c0b8359fc523401c4df407"
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "sha256:d4856e2ce49252a8802a1037fd348bd3a1dd1a389042c3f2730c2b620d382b5a"
+    },
+    {
+      "path": "README.md",
+      "sha256": "sha256:ec9974ca7953db1bdbab8441e21a329823411bf42b5075a1ab2bdfc88449c146"
+    },
+    {
+      "path": "sim/README.md",
+      "sha256": "sha256:968bf4094998656fdabb250518cea1d044f51f1620bea448944c36cca9e144f8"
+    },
+    {
+      "path": "sim/check.sh",
+      "sha256": "sha256:1add6ff42819e16d77f6a8d523d358aa2df524ab240805bc22ea5e027c690138"
+    },
+    {
+      "path": "spec/ratification-2026-07-31-target-spec.md",
+      "sha256": "sha256:9621bfcd55f7a80797f33aad67dbb6cde84b0c17787cdcfff3f8cf95470c21d0"
+    }
+  ]
+}

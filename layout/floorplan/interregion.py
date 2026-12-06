@@ -18,18 +18,17 @@ geometry moves, this module follows it; if the net list grows an endpoint
 this module has no anchor for, `wiring_plan()` raises rather than silently
 skipping the wire.
 
-What is drawn, and what deliberately is not
--------------------------------------------
-Exactly the endpoints phase 1 declares in a net's own `endpoints` list. One
-declared thing is deliberately **not** drawn, and that is phase-1's own
-distinction, not a shortcut taken here:
+What is drawn
+-------------
+Exactly the endpoints phase 1 declares in a net's own `endpoints` list --
+every net it declares, with nothing deliberately left undrawn, since #705
+removed the substrate net that was the one declaration carrying no drawn
+wire.
 
-* `vsubs` (`layer_role: "guard_ring_tap"`) -- phase 1 says in as many words
-  that "no metal route is implied; physically this is the guard rings' own
-  p-substrate taps, not a drawn wire". Drawing a metal tie from a guard ring
-  to any region's `vss` would also merge the extraction deck's synthesized
-  substrate handle into `vss`, which is exactly the `net.merged` failure the
-  composed LVS exists to catch.
+Nothing here ties a guard ring to any drawn net, and that is deliberate: a
+metal tie from a guard ring to a region's `vss` would merge the extraction
+deck's synthesized substrate handle into `vss`, which is exactly the
+`net.merged` failure the composed LVS exists to catch.
 
 `vddd`'s and `vss`'s connection into `digital`, resolved by gf180-trng#224
 ----------------------------------------------------------------------------
@@ -43,8 +42,8 @@ that was, if anything, *more* correct.
 
 gf180-trng#224 resolved this on the reference side instead of leaving it
 undrawn permanently: `layout/digital/lvs.py` now promotes `vddd`/`vss` to
-real `.SUBCKT trng_top` pins on both sides of `digital`'s own standalone LVS
-(see that script's own module docstring), `design/floorplan_netlist.py`
+real `.SUBCKT trng_top` pins in the SPICE reference compared against the
+floorplan (see `layout/digital/README.md#power-pins-in-the-spice-reference`), `design/floorplan_netlist.py`
 declares both as ordinary `endpoints` of `digital` (the `implicit_regions`
 escape hatch is gone -- there is no longer a pin it needs to route around),
 and this module draws the tie: a Metal5 route from each net's own trunk,
@@ -117,44 +116,37 @@ one deliberately shared return (phase 1's own net table), and it is the one
 trunk that does span the row -- and, since gf180-trng#224, it is also the
 one whose trunk now reaches all the way into `digital`.
 
-The `digital` PDN tie (gf180-trng#224)
----------------------------------------
+The `digital` PDN tie (gf180-trng#224, redesigned in gf180-trng#803)
+---------------------------------------------------------------------
 `vddd`'s and `vss`'s own endpoint into `digital` is not another Metal3
-riser onto a Metal4 pin the way `clk`/`rst_n` are: those two pins sit right
-at `digital`'s own bottom edge (local y in roughly 0 .. 1.3 um) when that
-was written, reachable by a short riser from below the row; since
-gf180-trng#315 the stub follows the pin's DEF-placed edge instead. `trng_top.
-def`'s own PDN straps for `vddd`/`vss` are Metal5, and they run the width of
-the block at several Y heights spread across nearly the block's *entire*
-549 um height (`digital_pdn_strap_bands`) -- a Metal3 riser reaching one of
-the higher bands would have to cross `digital`'s own dense internal
-Metal1-3 routing for however far short of the target it started, which is
-exactly the "never put a riser inside a cell's own footprint" failure mode
-`combiner_sampler`'s own anchors (`cs_anchors`) already avoid for a similar
-reason.
+riser onto a Metal4 pin the way `clk`/`rst_n` are. `trng_top.def`'s own PDN
+straps for `vddd`/`vss` are Metal5, and they run the width of the block at
+several Y heights across nearly its entire height
+(`digital_pdn_strap_bands`) -- a Metal3 riser reaching one of the higher bands
+would have to cross `digital`'s own dense internal Metal1-3 routing, which is
+the "never put a riser inside a cell's own footprint" failure mode
+`combiner_sampler`'s own anchors (`cs_anchors`) already avoid. Metal5 is drawn
+nowhere else in the composed floorplan except these two nets' own straps, so
+the hop onto a strap touches nothing below Metal5.
 
-The fix is a layer, not a workaround: every PDN strap band spans local x
-=~ 10.08 .. 538.72 um, i.e. its own **west edge sits barely inside
-`digital`'s own boundary**, immediately next to the `combiner_sampler |
-digital` isolation channel -- and Metal5 is drawn *nowhere else* in the
-composed floorplan except these two nets' own straps (verified directly:
-neither the rings, `combiner_sampler`, nor `digital`'s own standard-cell
-routing/PDN below Metal5 uses it). So each tie runs Metal3 only inside the
-channel (empty at every Y, the same property every other net's riser
-already depends on), transitions up through Via4 to Metal5 at the channel's
-own east edge -- still outside `digital`'s footprint -- and only then
-crosses into `digital`, entirely on Metal5, to dock against the **lowest**
-of that net's own bands (shortest reach, and `digital_pdn_strap_bands`
-returns them sorted so "lowest" is just `[0]`). Nothing on this path ever
-touches a layer `digital`'s own interior actually uses for anything else.
+`digital` is stacked above the analog strip (`floorplan.py`'s
+`_stack_origins`), so the tie runs on the stack's **east flank**, which is the
+one corridor that reaches the strip's trunks without crossing a ring's
+isolation channel. Each net gets one wide Metal3 riser (`PDN_RISER_W_UM`),
+east of every top-pin wrap column and `PDN_RISER_GAP_UM` of air from it
+(`pdn_riser_x_local`), landing on the Metal4 trunk through a row of
+`PDN_VIA_COLS` Via3 cuts and on a Metal4 pad through a `PDN_VIA_COLS` squared
+Via3 + Via4 array, then docking onto the *east end* of the lowest strap with a
+Metal5 rectangle as tall as the strap. Single 0.30 um risers with one cut per
+end priced at about 85 ohm (high-resistance variant) and lengthened with the
+stack; the wide, multi-cut tie is about 15 ohm
+(`sim/characterization-digital-supply-ir-drop.md`).
 
-`VSS_PDN_RISER_X_LOCAL`/`VDDD_PDN_RISER_X_LOCAL` place the two risers 1 um
-apart inside the channel -- clearing `metal3.space.1` by more than 3x --
-and well clear of both `combiner_sampler`'s own channel risers
-(`CS_CHANNEL_RISER_X`, which land within about 4.4 um of *that* region's
-edge) and `digital`'s own 1 um guard ring band. `PDN_STRAP_DOCK_REACH_UM`
-is how far past each strap's own west edge the docking rectangle reaches --
-comfortably inside real drawn strap metal, nowhere near its own east edge.
+The cuts of one landing carry a shared `_array` annotation so a consumer
+(`sim/tools/digital_supply_ir_drop.py`) prices them as n parallel cuts rather
+than n single ones. `stack_digital_east_um` derives `digital`'s east edge so the
+first wrap column clears `combiner_sampler`'s own east-edge riser columns by
+construction.
 
 Geometry legality
 -----------------
@@ -176,7 +168,6 @@ module computes numbers.
 
 from __future__ import annotations
 
-import importlib.util
 import re
 import sys
 from pathlib import Path
@@ -190,6 +181,7 @@ sys.path.insert(0, str(REPO_ROOT / "design"))
 import floorplan_netlist  # noqa: E402  (design/floorplan_netlist.py, issue #221)
 
 from layout._klt import _rect  # noqa: E402
+from sim.tools.pathload import load_module_from_path  # noqa: E402  (#553)
 
 
 class WiringError(RuntimeError):
@@ -314,6 +306,15 @@ EAST_RISER_PITCH_UM = 0.7
 #: How close (um) a pin's drawn edge must be to the block's bbox edge to
 #: count as sitting on it.
 PIN_EDGE_TOLERANCE_UM = 0.05
+#: How far above a top-edge pin's centre the Metal4 stub starts (um). The
+#: stub is 0.3 um wide against a 0.28 um pin, so it is 0.01 um wider than the
+#: pin on each side. Starting it at the pin's centre put its bottom edge beside
+#: the Metal4 enclosure of a router Via3 sitting 0.27 um to its side (below
+#: `metal4.space`) -- #709's re-placed block has that at one pin. 0.2 um starts
+#: the stub above that enclosure's top, far enough that the corner-to-corner
+#: distance clears 0.28 um, and keeps 0.06 um of real overlap with the 0.52 um
+#: pin rectangle (centred, so its top is 0.26 um above the centre).
+TOP_STUB_START_ABOVE_PIN_CENTRE_UM = 0.2
 
 assert TOP_TRACK_PITCH_UM - WIRE_W >= 0.28, "top track spacing floor"
 assert EAST_RISER_PITCH_UM - WIRE_W >= 0.28, "east riser spacing floor"
@@ -325,85 +326,87 @@ assert TOP_TRACK_CLEAR_UM > 1.0 and EAST_RISER_CLEAR_UM > 1.0, \
 #: own `metal3.space.1`. Used by the gap-slot picker below.
 MIN_SPACE = 0.28
 
-#: The `digital` PDN tie (gf180-trng#224) -- see the module docstring's own
-#: section. Local X bounds (digital's own content-origin frame) of the
-#: `combiner_sampler | digital` isolation channel, verified directly against
-#: the committed composed placement (`reports/compose.json`'s own
-#: `origins_um`): `combiner_sampler`'s own guarded region ends at absolute
-#: x = 499.58, `digital`'s own guard ring starts at x = 519.58 (the 20 um
-#: `ISOLATION_CHANNEL_UM` gap `floorplan.py`'s own `_row_offsets` leaves),
-#: and `digital`'s own *content* origin -- what every `origin["digital"]`
-#: this module receives actually is -- sits one more `GUARD_RING_WIDTH_UM`
-#: (1 um) east of that, at x = 520.58. So in `digital`'s own local frame the
-#: channel runs from 499.58 - 520.58 = -21.0 to 519.58 - 520.58 = -1.0.
-_DIGITAL_CHANNEL_X_LOCAL = (-21.0, -1.0)
-
-#: Where the two PDN-tie risers cross that channel, one micron apart --
-#: clearing `metal3.space.1` more than 3x over -- and clear of both
-#: `combiner_sampler`'s own channel risers (`CS_CHANNEL_RISER_X`, which land
-#: within about 4.4 um of *that* region's own edge, i.e. near this channel's
-#: own west bound) and `digital`'s own 1 um guard ring band at this
-#: channel's own east bound.
-VSS_PDN_RISER_X_LOCAL = -9.0
-VDDD_PDN_RISER_X_LOCAL = -8.0
-
-#: How far past each PDN strap's own drawn west edge (`digital_pdn_strap_
-#: bands` reads it from `trng_top.def`, ~10.08 um local for both `vddd` and
-#: `vss`) this module's own docking rectangle reaches -- enough for a real
-#: overlap, nowhere near that strap's own east edge (~538.7 um), which
-#: nothing this module draws ever comes close to.
-PDN_STRAP_DOCK_REACH_UM = 2.0
-
-#: How far west of the PDN riser's own X the Metal5 docking rectangle's own
-#: west edge extends, so the Via4 landing at that riser X (`_via(VIA4, x,
-#: y_mid)`) sits *inside* the Metal5 rectangle rather than exactly on its
-#: edge. Without this, the rectangle drawn as `_hrect(METAL5, x, x_dock,
-#: ...)` starts exactly at the via's own centre X, giving zero overlap on
-#: the via's west half -- `metal5.enclosing.via4.1` (minimum metal5 overlap
-#: of via4, threshold 0.01 um in this deck) then fails on exactly that
-#: sliver (verified directly: `klt drc` on the composed stream reported two
-#: `metal5.enclosing.via4.1` violations, one per net, before this margin was
-#: added). 0.15 um clears that threshold by 15x and costs nothing -- the
-#: channel is 20 um wide and nothing else this module draws is anywhere
-#: near this riser's own west side.
+#: The `digital` PDN tie (gf180-trng#224, redesigned for the stacked
+#: arrangement in gf180-trng#803) -- see the module docstring's section.
+#:
+#: `digital` sits above the analog strip, so its supply risers cannot use the
+#: `combiner_sampler | digital` channel the side-by-side row had: the only
+#: vertical corridor that reaches the strip's trunks without crossing a ring's
+#: isolation channel is the stack's own **east flank**. There each tie is one
+#: wide Metal3 riser, placed east of every top-pin wrap column
+#: (`EAST_RISER_*`), that docks onto the *east end* of the lowest Metal5 PDN
+#: strap -- Metal5 is drawn nowhere else, so the hop onto the strap crosses
+#: only `digital`'s own guard ring and touches nothing below Metal5.
+#:
+#: How far west of a Via4 landing the Metal5 rectangle's own west edge
+#: extends, so the via sits *inside* the rectangle rather than on its edge
+#: (`metal5.enclosing.via4.1`, threshold 0.01 um in this deck, failed on
+#: exactly that sliver before this margin; verified with `klt drc` on the
+#: composed stream). 0.15 um clears it 15x.
 METAL5_VIA4_ENCLOSE_UM = 0.15
 
-assert (
-    _DIGITAL_CHANNEL_X_LOCAL[0] + 4.4 + MIN_SPACE
-    < VSS_PDN_RISER_X_LOCAL
-    < _DIGITAL_CHANNEL_X_LOCAL[1] - 1.0
-), "vss PDN riser must clear combiner_sampler's own channel risers and digital's own guard band"
-assert (
-    _DIGITAL_CHANNEL_X_LOCAL[0] + 4.4 + MIN_SPACE
-    < VDDD_PDN_RISER_X_LOCAL
-    < _DIGITAL_CHANNEL_X_LOCAL[1] - 1.0
-), "vddd PDN riser must clear combiner_sampler's own channel risers and digital's own guard band"
-assert abs(VSS_PDN_RISER_X_LOCAL - VDDD_PDN_RISER_X_LOCAL) >= MIN_SPACE + WIRE_W, \
-    "the two PDN risers must clear metal3.space.1 from each other"
+#: `PDN_RISER_W_UM` is the riser's drawn Metal3 width, which sets both its
+#: sheet-resistance squares and how many cuts fit across it. Both ends land
+#: through a Via array rather than the single 0.26 um cut the signal risers
+#: use: the row of `PDN_VIA_COLS` Via3 cuts across the Metal4 trunk, and a
+#: `PDN_VIA_COLS` x `PDN_VIA_COLS` Via3 + Via4 array on the Metal4 pad under
+#: the strap dock. `PDN_VIA_PITCH_UM` leaves 0.30 um between cuts (the deck's
+#: via3/via4 spacing floor is 0.28 um).
+PDN_RISER_W_UM = 2.0
+PDN_VIA_COLS = 4
+PDN_VIA_PITCH_UM = 0.56
+#: Edge-to-edge air between the last top-pin wrap column and the first PDN
+#: riser, and between the two PDN risers.
+PDN_RISER_GAP_UM = 1.0
+#: How far the Metal5 dock reaches *into* the strap from its east end.
+PDN_STRAP_DOCK_REACH_UM = 2.0
+#: Clearance, beyond the deck's own `metal3.space.1`, kept between the
+#: eastmost `combiner_sampler` riser column and the first wrap column.
+STACK_EAST_MARGIN_UM = 0.5
 
-#: `{pin name -> its own PDN riser's local X}` -- `wiring_plan`'s own
-#: `anchor_for` uses this to recognise a `digital` endpoint that needs the
-#: `"digital_pdn_strap"` anchor kind instead of the generic per-pin
-#: `digital_pin_positions()` lookup every other `digital` endpoint uses.
-_DIGITAL_PDN_RISER_X_LOCAL = {"vss": VSS_PDN_RISER_X_LOCAL, "vddd": VDDD_PDN_RISER_X_LOCAL}
+assert PDN_VIA_PITCH_UM - VIA_SZ >= 0.28, "via3/via4 cut-to-cut spacing floor"
+assert (PDN_VIA_COLS - 1) * PDN_VIA_PITCH_UM + VIA_SZ <= PDN_RISER_W_UM - 0.02, \
+    "the cut array must sit inside the riser/pad with >= 0.01 um enclosure per side"
+assert PDN_RISER_GAP_UM >= MIN_SPACE, "metal3.space.1 between wrap and PDN risers"
+
+#: `{pin name -> its position among the PDN risers, west to east}` --
+#: `wiring_plan`'s own `_resolve_endpoint_anchor` uses this to recognise a
+#: `digital` endpoint that needs the `"digital_pdn_strap"` anchor kind
+#: instead of the generic per-pin `digital_pin_positions()` lookup.
+_DIGITAL_PDN_RISER_SLOT = {"vss": 0, "vddd": 1}
+
+
+def stack_digital_east_um(cs_east_abs: float) -> float:
+    """The least composed-frame x at which `digital`'s content east edge can
+    sit in the stacked arrangement (gf180-trng#803).
+
+    `combiner_sampler`'s own block-level tracks leave its east edge on
+    Metal3 risers at `cs_east_abs + CS_CHANNEL_RISER_X[net]`; the stack's
+    first top-pin wrap column is `EAST_RISER_CLEAR_UM` east of `digital`'s own
+    content edge. Both run vertically on Metal3 over the same y range, so the
+    first wrap column must clear the eastmost CS column by `metal3.space.1`
+    (`MIN_SPACE`) plus `STACK_EAST_MARGIN_UM`. Derived from the two tables
+    rather than set as an overhang constant, so changing either re-derives
+    it."""
+    cs_last = cs_east_abs + max(CS_CHANNEL_RISER_X.values())
+    first_wrap = cs_last + WIRE_W + MIN_SPACE + STACK_EAST_MARGIN_UM
+    return round(first_wrap - EAST_RISER_CLEAR_UM, 3)
+
+
+def pdn_riser_x_local(pin: str, digital_east_local: float, top_slots: int) -> float:
+    """Local x (digital's content-origin frame) of `pin`'s PDN riser centre:
+    east of the `top_slots` wrap columns, `PDN_RISER_GAP_UM` of air from the
+    last one, the two risers `PDN_RISER_GAP_UM` apart."""
+    last_wrap_edge = (digital_east_local + EAST_RISER_CLEAR_UM
+                      + max(top_slots - 1, 0) * EAST_RISER_PITCH_UM + WIRE_W / 2)
+    first_centre = last_wrap_edge + PDN_RISER_GAP_UM + PDN_RISER_W_UM / 2
+    return round(first_centre + _DIGITAL_PDN_RISER_SLOT[pin]
+                 * (PDN_RISER_W_UM + PDN_RISER_GAP_UM), 4)
 
 
 # --------------------------------------------------------------------------- #
 # The region build modules -- imported, never transcribed
 # --------------------------------------------------------------------------- #
-
-
-def _load(name: str, path: Path):
-    """Load a region's own `build.py` under a unique module name -- the same
-    helper (and the same reason for it) as `layout/verify.py`'s own
-    `_load_build_module`: every region directory names its geometry module
-    `build.py`, so a bare `import build` would hand back whichever one was
-    imported first."""
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
 
 
 _RING_BUILD = {
@@ -498,7 +501,9 @@ def ring_anchors(rid: str) -> dict[str, tuple[float, float, str]]:
     """`{pin: (local x, local y, kind)}` for one ring region, from that
     ring's own build module."""
     name, path = _RING_BUILD[rid]
-    ring = _load(name, path)
+    # A bare `import build` would collide across regions -- hence the unique
+    # module name per region (`layout/verify.py` loads its own the same way).
+    ring = load_module_from_path(name, path)
     bboxes, locals_ = ring._bboxes_and_locals()
     offsets = ring.row_offsets(ring.ROW_ORDER, bboxes)
 
@@ -563,7 +568,7 @@ def cs_anchors(east_edge_um: float) -> dict[str, tuple]:
       `vss`) that leave the region eastwards into the isolation channel.
     """
     name, path = _CS_BUILD
-    cs = _load(name, path)
+    cs = load_module_from_path(name, path)
     offsets = cs.row_offsets()
     anchors: dict[str, tuple] = {}
 
@@ -690,15 +695,11 @@ def digital_pdn_strap_bands(pin_name: str) -> list[tuple[float, float, float, fl
     always the *lowest* band, the one this module's own PDN tie docks
     against (shortest reach from the isolation channel below).
 
-    These are the real, placed PDN straps -- `layout/digital/README.md`'s
-    own "Power" section and this repository's own `layout/digital/lvs.py`
-    module docstring both record that `trng_top.def`'s `PINS` section has
-    carried `vddd`/`vss` as Metal5 straps since #171 -- not the single
-    reference point `digital_pin_positions()` returns for every other pin
-    (that generic reader only ever captures a PINS entry's own `+ FIXED`/
-    `+ PLACED` coordinate, which for `vddd`/`vss` is a placement *origin*
-    the `PORT LAYER` rectangles below are drawn relative to, not itself a
-    point on drawn metal -- see gf180-trng#224).
+    The `PINS` section of `trng_top.def` places `vddd` and `vss` on Metal5
+    straps (see `layout/digital/README.md#power`). `digital_pin_positions()`
+    returns each pin's `+ FIXED` or `+ PLACED` coordinate. For the supply
+    pins that coordinate is the origin of the `PORT LAYER` rectangles.
+    The rectangles give the extent of the drawn metal (gf180-trng#224).
     """
     text = DIGITAL_DEF.read_text(errors="replace")
     match = _DEF_UNITS_RE.search(text)
@@ -759,16 +760,12 @@ def digital_pdn_strap_bands(pin_name: str) -> list[tuple[float, float, float, fl
 
 
 def drawn_nets() -> list[dict]:
-    """Every phase-1 net with at least one mechanically-checkable endpoint,
-    in declaration order. A net whose `endpoints` list is empty or whose
-    `layer_role` says it is not a drawn wire at all (`vsubs`) is not
-    returned -- see the module docstring for why each is deliberate. As of
-    gf180-trng#224, `vddd` and `vss` both have real `endpoints` into
-    `digital` (previously `vddd` had none at all and was excluded here)."""
-    return [
-        net for net in floorplan_netlist.INTER_REGION_NETS
-        if net.get("endpoints") and net["layer_role"] != "guard_ring_tap"
-    ]
+    """Every net phase 1 declares, in declaration order -- this module draws
+    all of them, and filters none out. Since #705 removed the substrate net,
+    every declared net has `endpoints`, and `wiring_plan()` requires them: it
+    reads `net["endpoints"]` directly, so a net declared without any fails
+    loudly instead of being silently dropped from the floorplan."""
+    return list(floorplan_netlist.INTER_REGION_NETS)
 
 
 #: Where each drawn chip-pin net's own top-level pin lands, as an X offset
@@ -820,14 +817,14 @@ def _vrect(layer: list[int], x: float, y0: float, y1: float, w: float = WIRE_W) 
 
 def _top_edge_coords(anchor: tuple, origin: dict[str, float]
                      ) -> tuple[float, float, float, float]:
-    """`(pin x, pin y, Metal5 track y, east-flank riser x)` of one
+    """`(pin x, stub start y, Metal5 track y, east-flank riser x)` of one
     `digital_pin_top` endpoint, in the composed frame. The single owner of
     this arithmetic: `_endpoint_geometry` draws from it and
     `top_edge_legs` (the report's per-leg lengths, gf180-trng#456) measures
     from it, so the two cannot disagree."""
     _, lx, ly, top, east, slot = anchor
     x = lx + origin["x"]
-    y_pin = ly + origin["y"]
+    y_pin = ly + origin["y"] + TOP_STUB_START_ABOVE_PIN_CENTRE_UM
     track_y = round(origin["y"] + top + TOP_TRACK_CLEAR_UM
                     + slot * TOP_TRACK_PITCH_UM, 4)
     x_east = round(origin["x"] + east + EAST_RISER_CLEAR_UM
@@ -862,9 +859,11 @@ def top_edge_legs(anchor: tuple, origin: dict[str, float], trunk_y: float
 
 
 def _endpoint_geometry(anchor: tuple, origin: dict[str, float], trunk_y: float
-                       ) -> tuple[list[dict], float]:
+                       ) -> tuple[list[dict], float, float]:
     """Draw one endpoint's own via stack and its Metal3 riser down to
-    `trunk_y`; return `(shapes, riser x)` in the composed frame."""
+    `trunk_y`; return `(shapes, riser x, half extent)` in the composed
+    frame. The half extent is how far the Metal4 trunk must reach past the
+    riser centre: the via runout, or half the riser for a wide PDN riser."""
     kind = anchor[0]
     shapes: list[dict] = []
 
@@ -902,8 +901,8 @@ def _endpoint_geometry(anchor: tuple, origin: dict[str, float], trunk_y: float
         # block bbox's local top and east edges; `slot` numbers this
         # endpoint among the top-edge ones so each gets its own track/riser.
         x, y_pin, track_y, x_east = _top_edge_coords(anchor, origin)
-        # Metal4 stub: from the pin's centre (real overlap with the pin
-        # rectangle) straight up past the guard ring to the track.
+        # Metal4 stub: from just above the pin's centre (real overlap with
+        # the pin rectangle, see `TOP_STUB_START_ABOVE_PIN_CENTRE_UM`) straight up past the guard ring to the track.
         shapes.append(_vrect(METAL4, x, y_pin, track_y + VIA_RUNOUT))
         shapes.append(_via(VIA4, x, track_y))            # Metal4 stub -> Metal5
         shapes.append(_hrect(METAL5, x - METAL5_VIA4_ENCLOSE_UM,
@@ -913,34 +912,209 @@ def _endpoint_geometry(anchor: tuple, origin: dict[str, float], trunk_y: float
         shapes.append(_via(VIA3, x_east, track_y))       # Metal4 landing -> Metal3 riser
         riser_x, riser_top = x_east, track_y
     elif kind == "digital_pdn_strap":
-        # gf180-trng#224 -- see the module docstring's "The `digital` PDN
-        # tie" section. `lx_riser` is one of VSS_PDN_RISER_X_LOCAL/
-        # VDDD_PDN_RISER_X_LOCAL (inside the isolation channel, west of
-        # `digital`'s own boundary); `(ly0, ly1)` is the lowest PDN strap
-        # band `digital_pdn_strap_bands` found; `lx_dock` is that band's own
-        # west edge plus PDN_STRAP_DOCK_REACH_UM (east of `lx_riser`, inside
-        # `digital`'s own footprint, overlapping real strap metal). The
-        # riser stays Metal3 the whole way up from the trunk (drawn by the
-        # generic code below); only the final, purely-in-channel-then-onto-
-        # the-strap hop is this net's own Metal4/Via4/Metal5.
+        # gf180-trng#224/#803 -- see the module docstring's "The `digital`
+        # PDN tie". `lx_riser` is the riser centre on the stack's east flank
+        # (`pdn_riser_x_local`); `(ly0, ly1)` is the lowest PDN strap band;
+        # `lx_dock` is that band's east end minus `PDN_STRAP_DOCK_REACH_UM`.
+        # One wide Metal3 riser climbs from the trunk to the strap's height,
+        # lands through a Via3 + Via4 array on a Metal4 pad, and a Metal5 dock
+        # as tall as the strap runs west onto it.
         _, lx_riser, ly0, ly1, lx_dock = anchor
         x = lx_riser + origin["x"]
         y0 = ly0 + origin["y"]
         y1 = ly1 + origin["y"]
         y_mid = (y0 + y1) / 2
         x_dock = lx_dock + origin["x"]
-        shapes.append(_hrect(METAL5, x - METAL5_VIA4_ENCLOSE_UM, x_dock, y_mid,
-                             h=(y1 - y0)))
-        shapes.append(_via(VIA4, x, y_mid))          # Metal4 landing -> Metal5
-        shapes.append(_pad(METAL4, x, y_mid))
-        shapes.append(_via(VIA3, x, y_mid))          # Metal3 riser  -> Metal4
-        riser_x, riser_top = x, y_mid
+        half = PDN_RISER_W_UM / 2
+        offs = [(i - (PDN_VIA_COLS - 1) / 2) * PDN_VIA_PITCH_UM
+                for i in range(PDN_VIA_COLS)]
+        shapes.append(_hrect(METAL5, x_dock, x + half, y_mid, h=(y1 - y0)))
+        shapes.append(_rect(METAL4, x - half, y_mid - half, x + half, y_mid + half))
+        for dx in offs:
+            for dy in offs:
+                shapes.append(dict(_via(VIA4, x + dx, y_mid + dy), _array="pdn-via4-top"))
+                shapes.append(dict(_via(VIA3, x + dx, y_mid + dy), _array="pdn-via3-top"))
+        shapes.append(_vrect(METAL3, x, trunk_y - VIA_RUNOUT, y_mid + half, w=PDN_RISER_W_UM))
+        shapes.append(_hrect(METAL4, x - half, x + half, trunk_y))
+        for dx in offs:
+            shapes.append(dict(_via(VIA3, x + dx, trunk_y), _array="pdn-via3-trunk"))
+        return shapes, x, half
     else:  # pragma: no cover - guarded by wiring_plan's own validation
         raise WiringError(f"unknown endpoint anchor kind {kind!r}")
 
     shapes.append(_vrect(METAL3, riser_x, trunk_y - VIA_RUNOUT, riser_top + VIA_RUNOUT))
     shapes.append(_via(VIA3, riser_x, trunk_y))  # Metal3 riser -> Metal4 trunk
-    return shapes, riser_x
+    return shapes, riser_x, VIA_RUNOUT
+
+
+def _count_top_edge_slots(nets: list[dict],
+                          digital_pins: dict[str, tuple[float, float]],
+                          digital_bbox: dict[str, float]) -> int:
+    """How many top-edge wrap slots the whole plan needs: one per non-PDN
+    `digital` endpoint whose placed pin is off the block's bottom edge.
+    `wiring_plan` counts this over every net *before* routing any of them,
+    because a PDN riser's x (`pdn_riser_x_local`) depends on the last wrap
+    column, and which column an endpoint takes is only settled as the nets
+    are routed."""
+    return sum(
+        1
+        for net in nets
+        for rid, pin in net["endpoints"]
+        if rid == "digital" and pin not in _DIGITAL_PDN_RISER_SLOT
+        and digital_pin_edge(digital_pins[pin][1], digital_bbox) != "bottom"
+    )
+
+
+def _resolve_endpoint_anchor(rid: str, pin: str, *,
+                             ring_anchor_tables: dict[str, dict[str, tuple]],
+                             cs_table: dict[str, tuple],
+                             digital_pins: dict[str, tuple[float, float]],
+                             digital_bbox: dict[str, float],
+                             top_slot_count: int,
+                             next_top_slot: int) -> tuple[tuple, int]:
+    """`(anchor, next free top-edge slot)` for one declared `(region, pin)`
+    endpoint -- `wiring_plan`'s whole endpoint validation, as a pure
+    function of the plan-level tables: the slot counter comes in as
+    `next_top_slot` and goes back out, so nothing is captured or mutated.
+    Only a `digital` signal endpoint off the bottom edge consumes a slot;
+    every other endpoint hands `next_top_slot` straight back."""
+    if rid in ring_anchor_tables:
+        table = ring_anchor_tables[rid]
+        if pin not in table:
+            raise WiringError(
+                f"region {rid!r} pin {pin!r} is declared by "
+                "design/floorplan_netlist.py but this module has no "
+                "anchor for it"
+            )
+        lx, ly, kind = table[pin]
+        return (kind, lx, ly), next_top_slot
+    if rid == "combiner_sampler":
+        if pin not in cs_table:
+            raise WiringError(
+                f"region 'combiner_sampler' pin {pin!r} is declared by "
+                "design/floorplan_netlist.py but this module has no "
+                "anchor for it"
+            )
+        return cs_table[pin], next_top_slot
+    if rid == "digital":
+        if pin in _DIGITAL_PDN_RISER_SLOT:
+            # gf180-trng#224/#803 -- `vddd`/`vss` dock against the east
+            # end of a real PDN strap, not the small per-pin Metal4 stub
+            # every other `digital` endpoint uses; see
+            # `digital_pdn_strap_bands` and the module docstring.
+            _bx0, band_y0, band_x1, band_y1 = digital_pdn_strap_bands(pin)[0]
+            riser_x = pdn_riser_x_local(pin, digital_bbox["x1"], top_slot_count)
+            return (("digital_pdn_strap", riser_x, band_y0, band_y1,
+                     band_x1 - PDN_STRAP_DOCK_REACH_UM), next_top_slot)
+        if pin not in digital_pins:
+            raise WiringError(
+                f"region 'digital' pin {pin!r} is declared by "
+                "design/floorplan_netlist.py but "
+                f"{DIGITAL_DEF.relative_to(REPO_ROOT)}'s own PINS section "
+                "does not place it"
+            )
+        lx, ly = digital_pins[pin]
+        edge = digital_pin_edge(ly, digital_bbox)
+        if edge == "bottom":
+            return ("digital_pin", lx, ly), next_top_slot
+        return (("digital_pin_top", lx, ly, digital_bbox["y1"],
+                 digital_bbox["x1"], next_top_slot), next_top_slot + 1)
+    raise WiringError(f"unknown region id {rid!r}")
+
+
+def _route_net(index: int, net: dict, origins: dict[str, dict[str, float]], *,
+               ring_anchor_tables: dict[str, dict[str, tuple]],
+               cs_table: dict[str, tuple],
+               digital_pins: dict[str, tuple[float, float]],
+               digital_bbox: dict[str, float],
+               top_slot_count: int,
+               next_top_slot: int) -> tuple[list[dict], dict, dict, int]:
+    """Draw one net on its own trunk: `(shapes, label, route, next free
+    top-edge slot)`. `index` is the net's position among the drawn nets,
+    which fixes its trunk y. The shapes come back already tagged with
+    `_net`; the slot counter is whatever `_resolve_endpoint_anchor` left
+    after the net's last endpoint."""
+    name = net["name"]
+    trunk_y = round(TRUNK_Y0 - index * TRUNK_PITCH_UM, 4)
+    shapes: list[dict] = []
+    riser_xs: list[float] = []
+    reaches: list[float] = []
+    endpoints: list[dict] = []
+    for rid, pin in net["endpoints"]:
+        anchor, next_top_slot = _resolve_endpoint_anchor(
+            rid, pin,
+            ring_anchor_tables=ring_anchor_tables, cs_table=cs_table,
+            digital_pins=digital_pins, digital_bbox=digital_bbox,
+            top_slot_count=top_slot_count, next_top_slot=next_top_slot)
+        origin = origins[rid]
+        geometry, riser_x, reach = _endpoint_geometry(anchor, origin, trunk_y)
+        shapes.extend(geometry)
+        riser_xs.append(riser_x)
+        reaches.append(reach)
+        endpoint = {
+            "region": rid, "pin": pin, "anchor": anchor[0],
+            "riser_x_um": round(riser_x, 4),
+        }
+        if anchor[0] == "digital_pin_top":
+            # gf180-trng#456: the #315 legs are most of the drawn
+            # conductor on these nets; report them so a consumer prices
+            # them from here rather than re-deriving the rules.
+            endpoint["legs"] = top_edge_legs(anchor, origin, trunk_y)
+        endpoints.append(endpoint)
+
+    chip_pin_x = None
+    if net["chip_pin"]:
+        side, offset = CHIP_PIN_PLACEMENT[name]
+        base = min(riser_xs) if side == "west" else max(riser_xs)
+        chip_pin_x = round(base + offset, 4)
+
+    x0 = min(min(r - w for r, w in zip(riser_xs, reaches)),
+             (chip_pin_x - VIA_RUNOUT) if chip_pin_x is not None else float("inf"))
+    x1 = max(max(r + w for r, w in zip(riser_xs, reaches)),
+             (chip_pin_x + VIA_RUNOUT) if chip_pin_x is not None else float("-inf"))
+    shapes.append(_hrect(METAL4, x0, x1, trunk_y))
+
+    # Every drawn net gets a label on its own trunk, not just the ones
+    # that are chip pins: a label is what makes the net *findable* in
+    # `klt extract`'s output, and finding it is how `floorplan.py`'s own
+    # `check_interregion()` verifies the route landed. KLayout joins
+    # every label on one electrical net into a single name, so a net
+    # whose riser failed to reach its endpoint shows up as this label
+    # sitting on a net of its own, and an endpoint pair that failed to
+    # join shows up as *two* nets carrying the same label -- which is
+    # exactly the unrouted floorplan's own signature (four nets named
+    # `vss`, two named `clk`, two named `rst_n`).
+    label_x = chip_pin_x if chip_pin_x is not None else round((x0 + x1) / 2, 4)
+    label = {"_net": name, "layer": METAL4_LABEL, "text": name,
+             "at_um": [label_x, trunk_y]}
+
+    # Tag every shape this net contributed with the net it belongs to.
+    # `_`-prefixed keys are `klt draw`'s own documented caller-annotation
+    # escape hatch (`draw.ANNOTATION_KEY_PREFIX`): accepted everywhere in
+    # a request, ignored everywhere, and guaranteed never to be given
+    # meaning by a future version. It makes the written params document
+    # readable on its own, and it is what lets
+    # `layout/tests/test_interregion.py` check -- stdlib-only, with no
+    # `klt` and no PDK, on every push -- that no two nets' drawn shapes
+    # come within `MIN_SPACE` of each other on the same layer.
+    for shape in shapes:
+        shape["_net"] = name
+
+    route = {
+        "net": name,
+        "role": net["role"],
+        "chip_pin": net["chip_pin"],
+        "declared_layer_role": net["layer_role"],
+        "trunk_layer": "metal4",
+        "riser_layer": "metal3",
+        "trunk_y_um": trunk_y,
+        "trunk_x_um": [round(x0, 4), round(x1, 4)],
+        "trunk_length_um": round(x1 - x0, 4),
+        "chip_pin_x_um": chip_pin_x,
+        "label_x_um": label_x,
+        "endpoints": endpoints,
+    }
+    return shapes, label, route, next_top_slot
 
 
 def wiring_plan(origins: dict[str, dict[str, float]],
@@ -960,131 +1134,23 @@ def wiring_plan(origins: dict[str, dict[str, float]],
     cs_table = cs_anchors(content_bboxes["combiner_sampler"]["x1"])
     digital_pins = digital_pin_positions()
     digital_bbox = content_bboxes.get("digital") or digital_die_bbox()
-    top_slots = {"next": 0}
-
-    def anchor_for(rid: str, pin: str) -> tuple:
-        if rid in ring_anchor_tables:
-            table = ring_anchor_tables[rid]
-            if pin not in table:
-                raise WiringError(
-                    f"region {rid!r} pin {pin!r} is declared by "
-                    "design/floorplan_netlist.py but this module has no "
-                    "anchor for it"
-                )
-            lx, ly, kind = table[pin]
-            return (kind, lx, ly)
-        if rid == "combiner_sampler":
-            if pin not in cs_table:
-                raise WiringError(
-                    f"region 'combiner_sampler' pin {pin!r} is declared by "
-                    "design/floorplan_netlist.py but this module has no "
-                    "anchor for it"
-                )
-            return cs_table[pin]
-        if rid == "digital":
-            riser_x = _DIGITAL_PDN_RISER_X_LOCAL.get(pin)
-            if riser_x is not None:
-                # gf180-trng#224 -- `vddd`/`vss` dock against a real PDN
-                # strap, not the small per-pin Metal4 stub every other
-                # `digital` endpoint uses; see `digital_pdn_strap_bands` and
-                # the module docstring's "The `digital` PDN tie" section.
-                band_x0, band_y0, _band_x1, band_y1 = digital_pdn_strap_bands(pin)[0]
-                dock_x = band_x0 + PDN_STRAP_DOCK_REACH_UM
-                return ("digital_pdn_strap", riser_x, band_y0, band_y1, dock_x)
-            if pin not in digital_pins:
-                raise WiringError(
-                    f"region 'digital' pin {pin!r} is declared by "
-                    "design/floorplan_netlist.py but "
-                    f"{DIGITAL_DEF.relative_to(REPO_ROOT)}'s own PINS section "
-                    "does not place it"
-                )
-            lx, ly = digital_pins[pin]
-            edge = digital_pin_edge(ly, digital_bbox)
-            if edge == "bottom":
-                return ("digital_pin", lx, ly)
-            slot = top_slots["next"]
-            top_slots["next"] += 1
-            return ("digital_pin_top", lx, ly, digital_bbox["y1"],
-                    digital_bbox["x1"], slot)
-        raise WiringError(f"unknown region id {rid!r}")
+    nets = drawn_nets()
+    top_slot_count = _count_top_edge_slots(nets, digital_pins, digital_bbox)
 
     shapes: list[dict] = []
     labels: list[dict] = []
     routes: list[dict] = []
 
-    for index, net in enumerate(drawn_nets()):
-        name = net["name"]
-        trunk_y = round(TRUNK_Y0 - index * TRUNK_PITCH_UM, 4)
-        net_shape_start = len(shapes)
-        riser_xs: list[float] = []
-        endpoints: list[dict] = []
-        for rid, pin in net["endpoints"]:
-            anchor = anchor_for(rid, pin)
-            origin = origins[rid]
-            geometry, riser_x = _endpoint_geometry(anchor, origin, trunk_y)
-            shapes.extend(geometry)
-            riser_xs.append(riser_x)
-            endpoint = {
-                "region": rid, "pin": pin, "anchor": anchor[0],
-                "riser_x_um": round(riser_x, 4),
-            }
-            if anchor[0] == "digital_pin_top":
-                # gf180-trng#456: the #315 legs are most of the drawn
-                # conductor on these nets; report them so a consumer prices
-                # them from here rather than re-deriving the rules.
-                endpoint["legs"] = top_edge_legs(anchor, origin, trunk_y)
-            endpoints.append(endpoint)
-
-        chip_pin_x = None
-        if net["chip_pin"]:
-            side, offset = CHIP_PIN_PLACEMENT[name]
-            base = min(riser_xs) if side == "west" else max(riser_xs)
-            chip_pin_x = round(base + offset, 4)
-
-        xs = riser_xs + ([chip_pin_x] if chip_pin_x is not None else [])
-        x0, x1 = min(xs) - VIA_RUNOUT, max(xs) + VIA_RUNOUT
-        shapes.append(_hrect(METAL4, x0, x1, trunk_y))
-
-        # Every drawn net gets a label on its own trunk, not just the ones
-        # that are chip pins: a label is what makes the net *findable* in
-        # `klt extract`'s output, and finding it is how `floorplan.py`'s own
-        # `check_interregion()` verifies the route landed. KLayout joins
-        # every label on one electrical net into a single name, so a net
-        # whose riser failed to reach its endpoint shows up as this label
-        # sitting on a net of its own, and an endpoint pair that failed to
-        # join shows up as *two* nets carrying the same label -- which is
-        # exactly the unrouted floorplan's own signature (four nets named
-        # `vss`, two named `clk`, two named `rst_n`).
-        label_x = chip_pin_x if chip_pin_x is not None else round((x0 + x1) / 2, 4)
-        labels.append({"_net": name, "layer": METAL4_LABEL, "text": name,
-                       "at_um": [label_x, trunk_y]})
-
-        # Tag every shape this net contributed with the net it belongs to.
-        # `_`-prefixed keys are `klt draw`'s own documented caller-annotation
-        # escape hatch (`draw.ANNOTATION_KEY_PREFIX`): accepted everywhere in
-        # a request, ignored everywhere, and guaranteed never to be given
-        # meaning by a future version. It makes the written params document
-        # readable on its own, and it is what lets
-        # `layout/tests/test_interregion.py` check -- stdlib-only, with no
-        # `klt` and no PDK, on every push -- that no two nets' drawn shapes
-        # come within `MIN_SPACE` of each other on the same layer.
-        for shape in shapes[net_shape_start:]:
-            shape["_net"] = name
-
-        routes.append({
-            "net": name,
-            "role": net["role"],
-            "chip_pin": net["chip_pin"],
-            "declared_layer_role": net["layer_role"],
-            "trunk_layer": "metal4",
-            "riser_layer": "metal3",
-            "trunk_y_um": trunk_y,
-            "trunk_x_um": [round(x0, 4), round(x1, 4)],
-            "trunk_length_um": round(x1 - x0, 4),
-            "chip_pin_x_um": chip_pin_x,
-            "label_x_um": label_x,
-            "endpoints": endpoints,
-        })
+    next_top_slot = 0
+    for index, net in enumerate(nets):
+        net_shapes, label, route, next_top_slot = _route_net(
+            index, net, origins,
+            ring_anchor_tables=ring_anchor_tables, cs_table=cs_table,
+            digital_pins=digital_pins, digital_bbox=digital_bbox,
+            top_slot_count=top_slot_count, next_top_slot=next_top_slot)
+        shapes.extend(net_shapes)
+        labels.append(label)
+        routes.append(route)
 
     return {"shapes": shapes, "labels": labels, "routes": routes}
 

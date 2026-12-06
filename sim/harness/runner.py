@@ -202,9 +202,14 @@ def compose_deck(
     """Build the complete, self-contained ngspice deck for one PVT point.
 
     ``seed`` -- when given -- is emitted as ``.option seed=<seed>`` ahead of
-    the model include, so it governs every random draw in the run (device
-    mismatch, ``trnoise()`` sources, Monte Carlo skew). Required by the
-    harness for any testbench whose ``analysis_type`` is stochastic.
+    the model include. It governs the netlist-parameter draws (device
+    mismatch, Monte Carlo skew) and the control-language random functions.
+    It does **not** govern ``trnoise()`` sources: on the measured ngspice-46
+    build their white noise comes from a generator seeded from the process
+    id at start-up, and no tested seed or start-up control changes that
+    (``sim/tool-experiments/2026-10-11-ngspice-trnoise-seed-replay/``,
+    DR-0031). Required by the harness for any testbench whose
+    ``analysis_type`` is stochastic.
 
     ``snapshot_dir`` -- when given and ``tb`` carries bytes captured at load --
     makes the deck include the frozen snapshots in that directory (see
@@ -311,6 +316,10 @@ class RunResult:
     deck_name: str = ""
     log_name: str = ""
     message: str = ""
+    # Process id of the launched child (``Popen.pid``) as seen by this
+    # harness; 0 when no process was started. Used by
+    # :func:`duplicate_realization_problem` (#605).
+    pid: int = 0
 
 
 def _scan_measurements(text: str) -> tuple[dict[str, float], dict[str, str]]:
@@ -340,18 +349,6 @@ def _scan_measurements(text: str) -> tuple[dict[str, float], dict[str, str]]:
             non_finite[name] = raw
             finite.pop(name, None)
     return finite, non_finite
-
-
-def parse_measurements(text: str) -> dict[str, float]:
-    """Finite measurements printed by ngspice; non-finite values are dropped
-    (see :func:`parse_non_finite_measurements`)."""
-    return _scan_measurements(text)[0]
-
-
-def parse_non_finite_measurements(text: str) -> dict[str, str]:
-    """Measurements printed with a non-finite value, mapped to the raw text
-    ngspice printed for them (e.g. ``{"vout": "1e999"}``)."""
-    return _scan_measurements(text)[1]
 
 
 def _timeout_result(
@@ -414,46 +411,17 @@ def validate_timeout_s(timeout_s: object) -> int:
     return timeout_s
 
 
-def run_one(
+def _stage_run(
     tb: Testbench,
     pdk: Pdk,
     point: PvtPoint,
     workdir: Path,
-    seed: int | None = None,
-    run_index: int = 0,
-    timeout_s: int = DEFAULT_TIMEOUT_S,
-) -> RunResult:
-    """Simulate one (PVT point, seed) pair. Never raises for sim failure.
-
-    ``workdir`` holds both the generated deck and the raw ngspice log --
-    it is the eventual ``sim/records/raw/<record-stem>/`` directory (or a
-    scratch directory for a ``--no-write`` run).
-
-    The ngspice invocation is bounded by ``timeout_s`` two ways at once
-    (see issue #83, filed after a hung ngspice ran ~4.5h undetected because
-    the harness process that launched it had itself been killed):
-
-    - An OS-level watchdog (``timeout(1)``/``gtimeout``, see
-      :func:`timeout_bin`) wraps the ngspice invocation directly. It runs
-      as ngspice's parent, independent of this Python process staying
-      alive, so it still fires even if this harness is itself killed
-      mid-run.
-    - ``Popen.communicate(timeout=...)`` is a secondary, in-process guard
-      for the common case (harness alive for the whole run), padded past
-      the watchdog's own bound so the watchdog gets first chance to act.
-
-    Both the ngspice invocation and (when present) the watchdog wrapping it
-    run in a fresh process session (``start_new_session=True``), so a kill
-    -- whether the watchdog's own default group-kill or this function's
-    :func:`_kill_process_group` fallback -- reaches every descendant, not
-    just the direct child.
-
-    Raises ``ValueError`` (before creating ``workdir`` or spawning anything)
-    if ``timeout_s`` is not a strictly positive integer; see
-    :func:`validate_timeout_s`.
-    """
-    validate_timeout_s(timeout_s)
-    validate_artifact_namespace(tb, [(point.corner_id, seed, run_index)])
+    *,
+    seed: int | None,
+    run_index: int,
+    startup_snapshot: startup.Snapshot | None,
+) -> tuple[Path, Path]:
+    """Materialize input snapshots, startup script, and composed deck in ``workdir``."""
     workdir.mkdir(parents=True, exist_ok=True)
     deck_name, log_name = run_artifact_names(point.corner_id, seed, run_index)
     deck_path = workdir / deck_name
@@ -462,8 +430,29 @@ def run_one(
     # directory and compose the deck against those copies, never the
     # working-tree originals (which may change between corner launches).
     write_input_snapshots(tb, workdir)
+    # Likewise the ngspice start-up script: the bytes captured once by the
+    # caller before its first launch (captured here only for a direct caller
+    # that did not pass one), served to the child as SPICE_SCRIPTS=workdir.
+    if startup_snapshot is None:
+        startup_snapshot = startup.capture()
+    startup.write_snapshot(startup_snapshot, workdir)
     deck_path.write_text(compose_deck(tb, pdk, point, seed=seed, snapshot_dir=workdir))
+    return deck_path, log_path
 
+
+def _execute_ngspice(
+    deck_path: Path,
+    log_path: Path,
+    workdir: Path,
+    point: PvtPoint,
+    seed: int | None,
+    timeout_s: int,
+) -> tuple[str, int, float, int] | RunResult:
+    """Run ngspice under the dual OS-watchdog / in-process timeout guard.
+
+    Writes ``log_path`` and returns ``(output, returncode, elapsed, pid)`` on
+    normal exit, or returns a timeout :class:`RunResult` if either guard fires.
+    """
     watchdog = timeout_bin()
     cmd = ngspice_command(deck_path, watchdog, timeout_s)
     if watchdog is not None:
@@ -486,7 +475,7 @@ def run_one(
             stderr=subprocess.PIPE,
             text=True,
             cwd=workdir,
-            env=startup.environment(),
+            env=startup.environment(scripts_dir=workdir.resolve()),
             start_new_session=True,
         )
     except FileNotFoundError as exc:
@@ -528,7 +517,21 @@ def run_one(
         )
 
     log_path.write_text(output)
+    return output, returncode, elapsed, proc.pid
 
+
+def _classify_run(
+    tb: Testbench,
+    point: PvtPoint,
+    seed: int | None,
+    deck_path: Path,
+    log_path: Path,
+    output: str,
+    returncode: int,
+    elapsed: float,
+    pid: int,
+) -> RunResult:
+    """Classify a completed ngspice log into a :class:`RunResult`."""
     measurements, invalid = _scan_measurements(output)
     # A requested value that is present but non-finite is invalid, not
     # absent: it fails the run under its own reason (issue #527).
@@ -573,6 +576,7 @@ def run_one(
             deck_name=deck_path.name,
             log_name=log_path.name,
             message="; ".join(parts),
+            pid=pid,
         )
 
     return RunResult(
@@ -583,6 +587,109 @@ def run_one(
         seconds=elapsed,
         deck_name=deck_path.name,
         log_name=log_path.name,
+        pid=pid,
+    )
+
+
+def run_one(
+    tb: Testbench,
+    pdk: Pdk,
+    point: PvtPoint,
+    workdir: Path,
+    seed: int | None = None,
+    run_index: int = 0,
+    timeout_s: int = DEFAULT_TIMEOUT_S,
+    startup_snapshot: startup.Snapshot | None = None,
+) -> RunResult:
+    """Simulate one (PVT point, seed) pair. Never raises for sim failure.
+
+    ``workdir`` holds both the generated deck and the raw ngspice log --
+    it is the eventual ``sim/records/raw/<record-stem>/`` directory (or a
+    scratch directory for a ``--no-write`` run).
+
+    The ngspice invocation is bounded by ``timeout_s`` two ways at once
+    (see issue #83, filed after a hung ngspice ran ~4.5h undetected because
+    the harness process that launched it had itself been killed):
+
+    - An OS-level watchdog (``timeout(1)``/``gtimeout``, see
+      :func:`timeout_bin`) wraps the ngspice invocation directly. It runs
+      as ngspice's parent, independent of this Python process staying
+      alive, so it still fires even if this harness is itself killed
+      mid-run.
+    - ``Popen.communicate(timeout=...)`` is a secondary, in-process guard
+      for the common case (harness alive for the whole run), padded past
+      the watchdog's own bound so the watchdog gets first chance to act.
+
+    Both the ngspice invocation and (when present) the watchdog wrapping it
+    run in a fresh process session (``start_new_session=True``), so a kill
+    -- whether the watchdog's own default group-kill or this function's
+    :func:`_kill_process_group` fallback -- reaches every descendant, not
+    just the direct child.
+
+    Raises ``ValueError`` (before creating ``workdir`` or spawning anything)
+    if ``timeout_s`` is not a strictly positive integer; see
+    :func:`validate_timeout_s`.
+    """
+    validate_timeout_s(timeout_s)
+    validate_artifact_namespace(tb, [(point.corner_id, seed, run_index)])
+    deck_path, log_path = _stage_run(
+        tb, pdk, point, workdir,
+        seed=seed, run_index=run_index, startup_snapshot=startup_snapshot,
+    )
+    executed = _execute_ngspice(deck_path, log_path, workdir, point, seed, timeout_s)
+    if isinstance(executed, RunResult):
+        return executed
+    output, returncode, elapsed, pid = executed
+    return _classify_run(
+        tb, point, seed, deck_path, log_path, output, returncode, elapsed, pid,
+    )
+
+
+def duplicate_realization_problem(tb: Testbench, results: list[RunResult]) -> str:
+    """Why a multi-seed ``tran-noise`` point may hold duplicated noise, or "".
+
+    On the measured ngspice-46 build ``trnoise`` is seeded from the process
+    id, not ``.option seed`` (DR-0031), so runs that share a process id (one
+    container or PID namespace per run) would replay one realization under N
+    distinct seeds. Two cheap checks, applied to the completed runs of one
+    PVT point:
+
+    - two runs recorded the same child process id; or
+    - two runs have bit-identical values for every requested measurement.
+
+    This guards against duplication only; it does not establish statistical
+    independence between runs.
+    """
+    if tb.analysis_type != "tran-noise":
+        return ""
+    ok = [r for r in results if r.status == "ok"]
+    if len(ok) < 2:
+        return ""
+    problems: list[str] = []
+    by_pid: dict[int, list[int | None]] = {}
+    for r in ok:
+        if r.pid:
+            by_pid.setdefault(r.pid, []).append(r.seed)
+    for pid, seeds in by_pid.items():
+        if len(seeds) > 1:
+            problems.append(
+                f"seeds {', '.join(str(s) for s in seeds)} ran as the same process id {pid}"
+            )
+    by_values: dict[tuple, list[int | None]] = {}
+    for r in ok:
+        key = tuple(r.measurements.get(name) for name in tb.measure)
+        if tb.measure and all(v is not None for v in key):
+            by_values.setdefault(key, []).append(r.seed)
+    for seeds in by_values.values():
+        if len(seeds) > 1:
+            problems.append(
+                f"seeds {', '.join(str(s) for s in seeds)} have bit-identical measurements"
+            )
+    if not problems:
+        return ""
+    return (
+        "possible duplicated trnoise realizations (" + "; ".join(problems) + "); "
+        "trnoise is seeded from the process id, not the seed (DR-0031)"
     )
 
 
@@ -602,10 +709,13 @@ def plan_runs(tb: Testbench, seeds: list[int] | None) -> list[tuple[int | None, 
             f"{tb.slug}: stochastic testbench (analysis_type={tb.analysis_type!r}) "
             "requires at least one seed -- sim/README.md: 'no seed, no evidence'"
         )
-    # Each seed is one independent realization; report.py summarizes the
-    # per-seed values as a sample (mean, stdev), so a repeated seed would be
-    # the same realization counted twice. Reject rather than deduplicate, so
-    # the requested and executed sample counts never silently differ.
+    # Each seed labels one run; report.py summarizes the per-seed values as
+    # a sample (mean, stdev), so a repeated seed would count the seeded draws
+    # of one realization twice. Reject rather than deduplicate, so the
+    # requested and executed sample counts never silently differ. Distinct
+    # seeds do not by themselves make trnoise() realizations distinct (they
+    # differ because each run is a separate ngspice process; DR-0031), and
+    # nothing here establishes statistical independence between runs.
     repeated = _repeated(seeds)
     if repeated:
         raise ValueError(
@@ -634,10 +744,16 @@ def run_point(
     workdir: Path,
     seeds: list[int] | None,
     timeout_s: int = DEFAULT_TIMEOUT_S,
+    startup_snapshot: startup.Snapshot | None = None,
 ) -> list[RunResult]:
     """Run every seed (or the single deterministic run) for one PVT point."""
     validate_timeout_s(timeout_s)
+    if startup_snapshot is None:
+        startup_snapshot = startup.capture()
     return [
-        run_one(tb, pdk, point, workdir, seed=seed, run_index=index, timeout_s=timeout_s)
+        run_one(
+            tb, pdk, point, workdir, seed=seed, run_index=index, timeout_s=timeout_s,
+            startup_snapshot=startup_snapshot,
+        )
         for seed, index in plan_runs(tb, seeds)
     ]

@@ -5,35 +5,29 @@ from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 sys.path.insert(0, str(TOOLS))
+sys.path.append(str(Path(__file__).resolve().parents[2]))
+
 import verify_report_host_paths as guard  # noqa: E402
+from sim.tests._temp_git_repo import TempGitRepoCase  # noqa: E402
 
 HIST = "signoff/evidence/post-route/gate_klt_response.json"
 
 
-class GuardTests(unittest.TestCase):
+class GuardTests(TempGitRepoCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.repo = Path(self._tmp.name)
-        self._git("init", "-q")
-
-    def _git(self, *args):
-        subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True)
+        super().setUp()
+        self.init_repo()
 
     def _write(self, rel, content, track=True):
-        p = self.repo / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content if isinstance(content, str) else json.dumps(content))
+        p = self.write_file(rel, content if isinstance(content, str) else json.dumps(content))
         if track:
-            self._git("add", "-f", rel)
+            self.git("add", "-f", rel)
         return p
 
     def test_safe_relative_paths_pass(self):
@@ -83,6 +77,8 @@ class GuardTests(unittest.TestCase):
         (self.repo / HIST).write_text(body + " ")
         self.assertEqual(len(guard.check(self.repo)), 2)
 
+
+class CommittedTreeTests(unittest.TestCase):
     def test_production_exemption_is_fixed(self):
         self.assertEqual(
             guard.HISTORICAL_EXEMPTIONS,

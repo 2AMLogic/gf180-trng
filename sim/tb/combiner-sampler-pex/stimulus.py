@@ -57,7 +57,6 @@ TESTBENCH = HERE / "tb_combiner_sampler_pex.sp"
 REQUEST = HERE / "request.json"
 DUT_FILE = "combiner_sampler_schematic.spice"
 
-NS = 1e-9
 PERIOD = 40.0  # ns
 EDGE = 0.1  # ns, every stimulus transition
 STOP = 370.0  # ns
@@ -69,7 +68,7 @@ LOW_MAX = 0.1
 #: Port order of the extraction's header, as the DUT renders it. build_dut.py
 #: checks the testbench's xdut line against the committed DUT.
 XDUT_PORTS = ["rn1", "rn2", "ro1", "ro2", "clk", "vdd", "xo", "raw_bit", "raw_valid",
-              "ring_bit1", "ring_bit2", "rst_n", "vss", "vsubs"]
+              "ring_bit1", "ring_bit2", "rst_n", "vss"]
 
 #: (time ns, rn1, rn2) -- input levels from that time on (changes at falling edges).
 INPUTS = [
@@ -129,11 +128,6 @@ def _level(events: list[tuple], t: float, col: int = 1):
         if ev[0] <= t:
             val = ev[col]
     return val
-
-
-def clk_at(t: float) -> int:
-    phase = t % PERIOD
-    return 1 if 20.0 <= phase < 40.0 else 0
 
 
 def expected() -> dict[str, int]:
@@ -270,17 +264,14 @@ def render_request() -> dict:
         "analysis": {"kind": "tran", "args": f"10p {STOP:g}n"},
         "measurements": measurements,
         "options": {"timeout_s": 900, "keep_artifacts": False, "waveforms": False},
+        # Batch only (ignored by other backends): wait for fleet vCPU budget
+        # rather than failing a burst with batch_no_capacity.
+        "batch": {"capacity_wait_s": 600},
     }
 
 
 def render_request_text() -> str:
     return json.dumps(render_request(), indent=2) + "\n"
-
-
-def contract_rows() -> dict[str, dict]:
-    """name -> {"min"/"max"} for every limited row, from the committed request."""
-    req = json.loads(REQUEST.read_text())
-    return {m["name"]: m["limits"] for m in req["measurements"] if m.get("limits")}
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -20,7 +20,7 @@ SIM_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = SIM_DIR.parent
 sys.path.insert(0, str(SIM_DIR))
 
-from harness import corners, pdk_models, report, runner, testbench  # noqa: E402
+from harness import corners, pdk_models, report, runner, startup, testbench  # noqa: E402
 from harness.pdk import Pdk  # noqa: E402
 
 
@@ -31,6 +31,29 @@ class ChecksumTests(unittest.TestCase):
             path.write_text("hello evidence\n")
             expected = hashlib.sha256(path.read_bytes()).hexdigest()
             self.assertEqual(report.sha256_file(path), expected)
+
+    def test_sha256_file_streams_across_chunk_boundaries(self):
+        chunk = 1 << 20
+        with tempfile.TemporaryDirectory() as tmp:
+            for size in (0, chunk, chunk + 1, 2 * chunk + 7):
+                path = Path(tmp) / f"blob-{size}.bin"
+                data = bytes(i % 251 for i in range(size))
+                path.write_bytes(data)
+                with self.subTest(size=size):
+                    self.assertEqual(
+                        report.sha256_file(path), hashlib.sha256(data).hexdigest()
+                    )
+
+    def test_sha256_file_does_not_read_whole_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.bin"
+            path.write_bytes(b"abc")
+            with mock.patch.object(
+                Path, "read_bytes", side_effect=AssertionError("read_bytes called")
+            ):
+                self.assertEqual(
+                    report.sha256_file(path), hashlib.sha256(b"abc").hexdigest()
+                )
 
     def test_blob_sha_is_stable_for_identical_content(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -49,6 +72,66 @@ class ChecksumTests(unittest.TestCase):
             a.write_text("content one\n")
             b.write_text("content two\n")
             self.assertNotEqual(report.blob_sha(root, a), report.blob_sha(root, b))
+
+
+class ToolVersionTests(unittest.TestCase):
+    """`report.tool_version` -- the one tool ``--version`` probe (#920).
+
+    Failure modes degrade to ``None``; success is the first line of
+    ``stdout`` or, when empty, ``stderr``. The first-line rule is pinned
+    with a multi-line banner because ``gen_sdf`` previously recorded the
+    whole stripped output and must not regress silently.
+    """
+
+    CMD = ["fake-tool", "-version"]
+
+    def test_missing_binary_returns_none(self):
+        with mock.patch("shutil.which", return_value=None):
+            self.assertIsNone(report.tool_version(self.CMD))
+
+    def test_stderr_banner_returns_first_line(self):
+        done = subprocess.CompletedProcess(
+            self.CMD, 0, stdout="", stderr="Fake Tool v1.2.3\nbuild 2026.11.16\n"
+        )
+        with mock.patch("shutil.which", return_value="/fake/bin/fake-tool"), \
+                mock.patch("subprocess.run", return_value=done):
+            self.assertEqual(report.tool_version(self.CMD), "Fake Tool v1.2.3")
+
+    def test_multiline_stdout_returns_first_line(self):
+        done = subprocess.CompletedProcess(
+            self.CMD, 0, stdout="Fake Tool v2.0.0\nbuilt with flags\n", stderr=""
+        )
+        with mock.patch("shutil.which", return_value="/fake/bin/fake-tool"), \
+                mock.patch("subprocess.run", return_value=done):
+            self.assertEqual(report.tool_version(self.CMD), "Fake Tool v2.0.0")
+
+    def test_empty_output_returns_none(self):
+        done = subprocess.CompletedProcess(self.CMD, 0, stdout="", stderr="")
+        with mock.patch("shutil.which", return_value="/fake/bin/fake-tool"), \
+                mock.patch("subprocess.run", return_value=done):
+            self.assertIsNone(report.tool_version(self.CMD))
+
+    def test_timeout_returns_none(self):
+        with mock.patch("shutil.which", return_value="/fake/bin/fake-tool"), \
+                mock.patch(
+                    "subprocess.run",
+                    side_effect=subprocess.TimeoutExpired(self.CMD, 60),
+                ):
+            self.assertIsNone(report.tool_version(self.CMD))
+
+    def test_oserror_returns_none(self):
+        # An unexecutable-but-on-PATH binary raises PermissionError (an
+        # OSError): the clean "tool missing" answer, never a traceback.
+        with mock.patch("shutil.which", return_value="/fake/bin/fake-tool"), \
+                mock.patch("subprocess.run", side_effect=PermissionError(13, "denied")):
+            self.assertIsNone(report.tool_version(self.CMD))
+
+    def test_timeout_is_forwarded(self):
+        done = subprocess.CompletedProcess(self.CMD, 0, stdout="v1\n", stderr="")
+        with mock.patch("shutil.which", return_value="/fake/bin/fake-tool"), \
+                mock.patch("subprocess.run", return_value=done) as run:
+            report.tool_version(self.CMD, timeout=5)
+            self.assertEqual(run.call_args.kwargs["timeout"], 5)
 
 
 class RawPathValidationTests(unittest.TestCase):
@@ -79,15 +162,15 @@ class RecordStemTests(unittest.TestCase):
     def test_first_allocation_is_01(self):
         with tempfile.TemporaryDirectory() as tmp:
             records_dir = Path(tmp)
-            stem = report.allocate_record_stem(records_dir, "2026-08-14", "ro-jitter")
+            stem = report.allocate_record_stems(records_dir, "2026-08-14", "ro-jitter", 1)[0]
             self.assertEqual(stem, "2026-08-14-ro-jitter-01")
 
     def test_allocation_never_reuses_an_existing_stem(self):
         with tempfile.TemporaryDirectory() as tmp:
             records_dir = Path(tmp)
-            first = report.allocate_record_stem(records_dir, "2026-08-14", "ro-jitter")
+            first = report.allocate_record_stems(records_dir, "2026-08-14", "ro-jitter", 1)[0]
             (records_dir / f"{first}.md").write_text("# first\n")
-            second = report.allocate_record_stem(records_dir, "2026-08-14", "ro-jitter")
+            second = report.allocate_record_stems(records_dir, "2026-08-14", "ro-jitter", 1)[0]
             self.assertEqual(second, "2026-08-14-ro-jitter-02")
             # the existing record was not touched
             self.assertEqual((records_dir / f"{first}.md").read_text(), "# first\n")
@@ -101,9 +184,9 @@ class RecordStemTests(unittest.TestCase):
         """
         with tempfile.TemporaryDirectory() as tmp:
             records_dir = Path(tmp)
-            in_flight = report.allocate_record_stem(records_dir, "2026-08-14", "ro-jitter")
+            in_flight = report.allocate_record_stems(records_dir, "2026-08-14", "ro-jitter", 1)[0]
             (records_dir / report.RAW_DIRNAME / in_flight).mkdir(parents=True)
-            second = report.allocate_record_stem(records_dir, "2026-08-14", "ro-jitter")
+            second = report.allocate_record_stems(records_dir, "2026-08-14", "ro-jitter", 1)[0]
             self.assertEqual(in_flight, "2026-08-14-ro-jitter-01")
             self.assertEqual(second, "2026-08-14-ro-jitter-02")
 
@@ -111,7 +194,7 @@ class RecordStemTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             records_dir = Path(tmp)
             (records_dir / "2026-08-14-alpha-01.md").write_text("x")
-            stem = report.allocate_record_stem(records_dir, "2026-08-14", "beta")
+            stem = report.allocate_record_stems(records_dir, "2026-08-14", "beta", 1)[0]
             self.assertEqual(stem, "2026-08-14-beta-01")
 
 
@@ -362,6 +445,184 @@ def fake_pdk(root: Path) -> Pdk:
     (root / "libs.tech" / "ngspice" / "design.ngspice").write_text("* fake\n")
     (root / "SOURCES").write_text("open_pdks deadbeef\n")
     return Pdk(path=root, variant=root.name, source="test")
+
+
+class BehavioralRecordTests(unittest.TestCase):
+    """behavioral_record() is the write_record scaffolding the four
+    unconditional behavioral runners share (#889): derive the UTC date,
+    write payloads plus a filtered summary.json into the reserved raw
+    directory, hash them in the caller's order, publish render_text.
+    """
+
+    DATE = "2026-08-14"
+    SLUG = "a-behavioral-demo"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo_root = Path(self.tmp.name)
+        self.records_dir = self.repo_root / "sim" / "records"
+        self.fixed_now = _dt.datetime(2026, 8, 14, 12, 0, 0, tzinfo=_dt.timezone.utc)
+        self.seen: dict[str, object] = {}
+
+    def _mint(self, result, *, render_text=None, **kwargs) -> Path:
+        """Call behavioral_record() with the clock pinned to self.DATE."""
+        if render_text is None:
+
+            def render_text(stem, raw_files):
+                self.seen["stem"] = stem
+                self.seen["raw_files"] = list(raw_files)
+                return "".join(
+                    f"record: {stem}\n" + "".join(
+                        f"file: {name} sha256:{digest}\n" for name, digest in raw_files
+                    )
+                )
+
+        clock = mock.Mock()
+        clock.datetime.now.return_value = self.fixed_now
+        clock.timezone.utc = _dt.timezone.utc
+        with mock.patch.object(report, "_dt", clock):
+            return report.behavioral_record(
+                self.records_dir, self.SLUG, result, render_text=render_text, **kwargs
+            )
+
+    def _raw_file(self, stem: str, name: str) -> Path:
+        return self.records_dir / report.RAW_DIRNAME / stem / name
+
+    def test_summary_only_record_serializes_every_key_exactly(self):
+        result = {"b": 2, "a": [1, 2], "_hidden": "x"}
+        path = self._mint(result)
+        stem = f"{self.DATE}-{self.SLUG}-01"
+        self.assertEqual(path, self.records_dir / f"{stem}.md")
+        self.assertEqual(
+            self._raw_file(stem, "summary.json").read_text(),
+            json.dumps(result, indent=2, default=str) + "\n",
+        )
+        self.assertEqual(
+            self.seen["raw_files"],
+            [("summary.json", report.sha256_file(self._raw_file(stem, "summary.json")))],
+        )
+        self.assertEqual(
+            path.read_text(),
+            f"record: {stem}\n"
+            f"file: summary.json sha256:{self.seen['raw_files'][0][1]}\n",
+        )
+
+    def test_multi_file_record_writes_payloads_and_manifest_in_order(self):
+        result = {"_raw_bytes": b"\x01\x02", "raw_bits": 2, "_hex": "ff\n", "n": 1}
+        self._mint(
+            result,
+            payloads=[("raw.bin", b"\x01\x02"), ("words.hex", "ff\n")],
+            exclude=lambda k: k.startswith("_"),
+        )
+        stem = f"{self.DATE}-{self.SLUG}-01"
+        self.assertEqual(self._raw_file(stem, "raw.bin").read_bytes(), b"\x01\x02")
+        self.assertEqual(self._raw_file(stem, "words.hex").read_text(), "ff\n")
+        summary_path = self._raw_file(stem, "summary.json")
+        expected_summary = {"raw_bits": 2, "n": 1}
+        self.assertEqual(
+            summary_path.read_text(),
+            json.dumps(expected_summary, indent=2, default=str) + "\n",
+        )
+        self.assertEqual(
+            [name for name, _ in self.seen["raw_files"]],
+            ["raw.bin", "words.hex", "summary.json"],
+        )
+        self.assertEqual(
+            [digest for _, digest in self.seen["raw_files"]],
+            [
+                report.sha256_file(self._raw_file(stem, "raw.bin")),
+                report.sha256_file(self._raw_file(stem, "words.hex")),
+                report.sha256_file(summary_path),
+            ],
+        )
+
+    def test_exclusion_preserves_result_key_order(self):
+        result = {"_raw_bytes": b"", "raw_bits": 3, "_hex": "", "cond_words": 4, "alpha": 0.5}
+        self._mint(result, payloads=[], exclude=lambda k: k.startswith("_"))
+        summary = json.loads(self._raw_file(f"{self.DATE}-{self.SLUG}-01", "summary.json").read_text())
+        self.assertEqual(list(summary), ["raw_bits", "cond_words", "alpha"])
+
+    def test_default_str_serialization_covers_non_json_values(self):
+        result = {"path_value": Path("design/x.py"), "ratio": 0.25}
+        self._mint(result)
+        text = self._raw_file(f"{self.DATE}-{self.SLUG}-01", "summary.json").read_text()
+        self.assertEqual(
+            text, json.dumps({"path_value": "design/x.py", "ratio": 0.25}, indent=2) + "\n"
+        )
+
+    def test_minted_record_verifies(self):
+        def render_text(stem, raw_files):
+            rel = (
+                self.records_dir / report.RAW_DIRNAME / stem
+            ).relative_to(self.repo_root).as_posix()
+            return (
+                "---\n"
+                f"record: {stem}\n"
+                "raw:\n"
+                f"  path: {rel}\n"
+                "  files:\n"
+                + "".join(f"    - {name}  sha256:{digest}\n" for name, digest in raw_files)
+                + "---\n\n"
+                f"# {stem}\n"
+            )
+
+        result = {"payload": b"\xaa\x55", "keep": 1, "_drop": 0}
+        path = self._mint(
+            result,
+            payloads=[("payload.bin", b"\xaa\x55")],
+            exclude=lambda k: k.startswith("_"),
+            render_text=render_text,
+        )
+        self.assertEqual(report.verify_record_file(path, self.repo_root), [])
+
+
+class BehavioralFrontmatterTests(unittest.TestCase):
+    def _render(self, **overrides) -> str:
+        kwargs = dict(
+            stem="2026-01-02-demo-01",
+            git={"commit": "abc123", "dirty": True},
+            raw_files=[("a.txt", "d1")],
+            repo_root=Path(__file__).resolve().parents[2],
+            testbench="sim/harness/report.py",
+            netlist="sim/harness/runner.py",
+            netlist_note=["line one", "line two"],
+            analysis_type="behavioral-bitstream",
+            tstop="n/a (cycle-count driven: 8 sampler clocks)",
+            noise_params="n/a",
+            seeds="[1]",
+            wall_time="1.0s",
+            sections=[["source_model:", "  kind: x"]],
+        )
+        kwargs.update(overrides)
+        return report.behavioral_frontmatter(**kwargs)
+
+    def test_skeleton_and_parameters(self):
+        text = self._render()
+        lines = text.split("\n")
+        self.assertEqual(lines[0], "---")
+        self.assertEqual(lines[-1], "---")
+        self.assertIn("record: 2026-01-02-demo-01", lines)
+        self.assertIn("repo_commit: abc123-dirty", lines)
+        self.assertIn("    line two", lines)
+        self.assertIn("  type: behavioral-bitstream", lines)
+        self.assertIn("    - a.txt  sha256:d1", lines)
+        self.assertIn("wall_time: 1.0s", lines)
+        self.assertIn("source_model:\n  kind: x\n\nraw:", text)
+        self.assertIn(report.BEHAVIORAL_NGSPICE, text)
+
+    def test_pre_commit_section_and_overrides(self):
+        text = self._render(
+            pre_commit_sections=[["analog_boundary:", "  schematic: s"]],
+            tool_extra=["  extra_sha: 1"],
+            level_suffix=" -- suffix",
+            pdk="custom pdk",
+        )
+        self.assertIn("note: >-\n    line one\n    line two\n\nanalog_boundary:", text)
+        self.assertIn("  schematic: s\n\nrepo_commit:", text)
+        self.assertIn("-- suffix\n", text)
+        self.assertIn("pdk: custom pdk\n", text)
+        self.assertRegex(text, r'python: "[^"]+"\n  extra_sha: 1\n  platform:')
 
 
 class BuildRecordTests(unittest.TestCase):
@@ -688,7 +949,25 @@ class ChangedRecordDiscoveryTests(unittest.TestCase):
 
     def test_changed_records_that_exist_are_reported_as_existing(self):
         """End-to-end against the real repo: whatever this branch added must
-        resolve to files on disk, never to a doubled `sim/sim/...` path."""
+        resolve to files on disk, never to a doubled `sim/sim/...` path.
+
+        Needs a local `origin/main` to diff against. That is an environment
+        precondition, not the behaviour under test: a shallow single-branch
+        checkout or a clone without an `origin` remote lacks it (#621). Skip
+        then, unless the strict switch (`REQUIRE_RTL_TOOLS=1`, set by the
+        nightly, which fetches full history) is on -- there a missing ref is
+        a broken environment and must fail rather than hide the check."""
+        have_base = (
+            subprocess.run(
+                ["git", "rev-parse", "--verify", "--quiet", "origin/main^{commit}"],
+                cwd=self.vrc.REPO_ROOT,
+                capture_output=True,
+                check=False,
+            ).returncode
+            == 0
+        )
+        if not have_base and os.environ.get("REQUIRE_RTL_TOOLS") != "1":
+            self.skipTest("origin/main is not fetched; cannot diff changed records")
         for path in self.vrc._changed_records("origin/main"):
             with self.subTest(path=str(path)):
                 self.assertTrue(path.is_file(), f"discovered a path that does not exist: {path}")
@@ -709,80 +988,6 @@ class ChangedRecordDiscoveryTests(unittest.TestCase):
         self.assertIn("nope", str(ctx.exception))
         self.assertIn("128", str(ctx.exception))
         self.assertIn("bad revision", str(ctx.exception))
-
-    def _git(self, repo, *args):
-        subprocess.run(
-            ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
-             "-c", "commit.gpgsign=false", *args],
-            cwd=repo, check=True, capture_output=True, text=True)
-
-    def _temp_repo(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        repo = Path(tmp.name)
-        self._git(repo, "init", "-q", "-b", "main")
-        (repo / "sim" / "records").mkdir(parents=True)
-        (repo / "sim" / "records" / ".keep").write_text("")
-        self._git(repo, "add", "-A")
-        self._git(repo, "commit", "-q", "-m", "base")
-        for name, value in (("SIM_DIR", repo / "sim"), ("REPO_ROOT", repo)):
-            old = getattr(self.vrc, name)
-            setattr(self.vrc, name, value)
-            self.addCleanup(setattr, self.vrc, name, old)
-        return repo
-
-    def _run_cli(self, argv):
-        import contextlib  # noqa: PLC0415
-        import io  # noqa: PLC0415
-
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            rc = self.vrc.main(argv)
-        return rc, out.getvalue(), err.getvalue()
-
-    def test_cli_fails_closed_on_unknown_base(self):
-        self._temp_repo()
-        rc, out, err = self._run_cli(["--changed", "nonexistent-base"])
-        self.assertNotEqual(rc, 0)
-        self.assertIn("nonexistent-base", err)
-        self.assertNotIn("no records to check", out)
-
-    def test_cli_fails_closed_on_missing_base_history(self):
-        self._temp_repo()
-        # A base that names an object this clone does not have.
-        rc, out, err = self._run_cli(["--changed", "0123456789abcdef0123456789abcdef01234567"])
-        self.assertNotEqual(rc, 0)
-        self.assertIn("0123456789abcdef", err)
-        self.assertNotIn("no records to check", out)
-
-    def test_cli_fails_closed_on_unrelated_histories(self):
-        repo = self._temp_repo()
-        self._git(repo, "checkout", "-q", "--orphan", "other")
-        (repo / "other.txt").write_text("x\n")  # sim/records stays on disk
-        self._git(repo, "add", "-A")
-        self._git(repo, "commit", "-q", "-m", "unrelated")
-        rc, out, err = self._run_cli(["--changed", "main"])
-        self.assertNotEqual(rc, 0)
-        self.assertIn("'main'", err)
-        self.assertNotIn("no records to check", out)
-
-    def test_valid_base_with_empty_diff_succeeds(self):
-        repo = self._temp_repo()
-        (repo / "README").write_text("not a record\n")
-        self._git(repo, "add", "-A")
-        self._git(repo, "commit", "-q", "-m", "no record")
-        rc, out, err = self._run_cli(["--changed", "HEAD~1"])
-        self.assertEqual(rc, 0, err)
-        self.assertIn("no records to check", out)
-
-    def test_valid_base_with_added_record_is_discovered(self):
-        repo = self._temp_repo()
-        rec = repo / "sim" / "records" / "2026-01-01-x-01.md"
-        rec.write_text("# record\n")
-        self._git(repo, "add", "-A")
-        self._git(repo, "commit", "-q", "-m", "add record")
-        paths = self.vrc._changed_records("HEAD~1")
-        self.assertEqual([p.resolve() for p in paths], [rec.resolve()])
 
 
 class RawFileVerificationTests(unittest.TestCase):
@@ -1023,6 +1228,135 @@ class RawFileVerificationTests(unittest.TestCase):
             report.parse_raw_section(broken)
 
 
+class FileSectionParserTests(unittest.TestCase):
+    """``parse_raw_section`` and ``parse_stored_section`` share one scanner (#1047).
+
+    Characterisation tests: each case held before the two parsers were
+    collapsed onto one scanner, and must keep holding afterwards. Their value
+    is that a strictness correction now has one place to be made -- these
+    assert it takes effect for both record formats, not just the ``raw:``
+    format that carried the parser tests until now.
+    """
+
+    HEX = "0" * 64
+
+    def _good(self, name):
+        if name == "raw":
+            return (
+                report.parse_raw_section,
+                "raw:\n  path: r/x-01\n  files:\n"
+                f"    - a.log  sha256:{self.HEX}",
+                "path",
+            )
+        return (
+            report.parse_stored_section,
+            "stored_evidence:\n  manifest: manifests/artifacts/x-01.manifest.json\n  files:\n"
+            f"    - a.log  size:12  sha256:{self.HEX}",
+            "manifest",
+        )
+
+    def _wrapped(self, section):
+        return f"---\nrecord: x\n{section}\nwall_time: 1\n---\n\n# Record\n"
+
+    def _assert_both_raise(self, build, message=None):
+        for name in ("raw", "stored_evidence"):
+            parse, section, key = self._good(name)
+            with self.subTest(section=name):
+                with self.assertRaises(report.RawSectionError) as caught:
+                    parse(build(section))
+                if message:
+                    self.assertIn(message.format(section=name, key=key), str(caught.exception))
+
+    def test_both_read_their_rendered_section(self):
+        _parse, section, _ = self._good("raw")
+        self.assertEqual(
+            report.parse_raw_section(self._wrapped(section)),
+            ("r/x-01", [("a.log", self.HEX)]),
+        )
+        _parse, section, _ = self._good("stored_evidence")
+        self.assertEqual(
+            report.parse_stored_section(self._wrapped(section)),
+            ("manifests/artifacts/x-01.manifest.json", [("a.log", 12, self.HEX)]),
+        )
+
+    def test_absent_section_returns_the_absent_sentinel(self):
+        text = self._wrapped("analysis:\n  type: tran")
+        self.assertEqual(report.parse_raw_section(text), ("", []))
+        self.assertIsNone(report.parse_stored_section(text))
+
+    def test_body_only_section_is_not_accepted(self):
+        _parse, section, _ = self._good("raw")
+        text = "---\nrecord: x\nwall_time: 1\n---\n\n```\n" + section + "\n```\n"
+        self.assertEqual(report.parse_raw_section(text), ("", []))
+        self.assertIsNone(report.parse_stored_section(text))
+
+    def test_no_frontmatter_ignores_a_section_in_the_body(self):
+        _parse, section, _ = self._good("raw")
+        text = "\n".join(self._wrapped(section).splitlines()[1:])
+        self.assertEqual(report.parse_raw_section(text), ("", []))
+        self.assertIsNone(report.parse_stored_section(text))
+
+    def test_unterminated_frontmatter_raises(self):
+        self._assert_both_raise(
+            lambda s: "---\nrecord: x\n" + s,
+            "frontmatter is not terminated by a closing '---' line",
+        )
+
+    def test_unsupported_section_header_raises(self):
+        self._assert_both_raise(
+            lambda s: self._wrapped(s.splitlines()[0] + " extra"),
+            "unsupported {section} declaration",
+        )
+
+    def test_duplicate_section_declaration_raises(self):
+        self._assert_both_raise(
+            lambda s: self._wrapped(s).replace(
+                "\nwall_time: 1", "\n" + s.splitlines()[0] + "\nwall_time: 1", 1),
+            "duplicate '{section}:' declaration in frontmatter",
+        )
+
+    def test_duplicate_scalar_declaration_raises(self):
+        self._assert_both_raise(
+            lambda s: self._wrapped(s).replace(
+                "\n  files:", "\n" + s.splitlines()[1] + "\n  files:", 1),
+            "duplicate '{section}.{key}' declaration",
+        )
+
+    def test_a_second_files_header_inside_the_entries_block_still_raises(self):
+        # Inserted after the entries, "  files:" is consumed by the entries
+        # loop, not the section loop -- so it reports as a malformed entry,
+        # exactly as the pre-#1047 scanner did for raw: records.
+        self._assert_both_raise(
+            lambda s: self._wrapped(s).replace(
+                "\nwall_time: 1", "\n  files:\nwall_time: 1", 1),
+            "malformed {section}.files entry",
+        )
+
+    def test_malformed_entry_after_a_valid_one_raises(self):
+        self._assert_both_raise(
+            lambda s: self._wrapped(s + "\n    - ghost.log  sha256:abc123"),
+            "malformed {section}.files entry",
+        )
+
+    def test_invalid_first_entry_not_rescued_by_later_lines(self):
+        def break_first(s):
+            lines = s.splitlines()
+            return self._wrapped("\n".join([*lines[:3], "    - first.log  sha256:zzz", *lines[4:]]))
+        self._assert_both_raise(break_first, "malformed {section}.files entry")
+
+    def test_unexpected_line_inside_the_section_raises(self):
+        self._assert_both_raise(
+            lambda s: self._wrapped(s).replace("\n  files:", "\n  note: hi\n  files:", 1),
+            "unexpected line inside {section}",
+        )
+
+    def test_three_space_indent_is_not_the_scalar_key(self):
+        def three_space(s):
+            key = s.splitlines()[1].strip().split(":", 1)[0]
+            return self._wrapped(s).replace("\n  files:", f"\n   {key}: other\n  files:", 1)
+        self._assert_both_raise(three_space, "unexpected line inside {section}")
+
+
 class VerifyRecordChecksumsCliTests(unittest.TestCase):
     """The verify_record_checksums.py entry point on malformed evidence."""
 
@@ -1197,6 +1531,71 @@ class ManifestSnapshotTests(unittest.TestCase):
         self.assertEqual(report.verify_record_file(path, self.root), [])
 
 
+class FrontmatterBlockReaderTests(unittest.TestCase):
+    """The top-level block readers agree on how a block is delimited (#868).
+
+    Characterisation tests: each case held before the readers were collapsed
+    onto one scanner, and must keep holding afterwards. Their value is that a
+    correction to a delimiter rule now has one place to be made -- these
+    assert it takes effect for every reader, not just the one it was made in.
+    """
+
+    READERS = {
+        "manifest": report.parse_manifest_section,
+        "inputs": report.parse_inputs_section,
+        "pdk_content": report.parse_pdk_content_section,
+    }
+
+    def _for_each(self, body, expected):
+        for name, read in self.READERS.items():
+            with self.subTest(block=name):
+                self.assertEqual(read(body.format(name=name)), expected)
+
+    def test_every_reader_reads_its_own_block(self):
+        self._for_each("---\n{name}:\n  a: 1\n  b: two\n---\n", {"a": "1", "b": "two"})
+
+    def test_every_reader_ignores_a_foreign_block(self):
+        self._for_each("---\nother:\n  a: 1\n---\n", {})
+
+    def test_every_reader_treats_an_absent_block_as_empty(self):
+        self._for_each("---\nrecord: x\n---\n", {})
+
+    def test_every_reader_requires_closed_frontmatter(self):
+        self._for_each("{name}:\n  a: 1\n", {})
+        self._for_each("---\n{name}:\n  a: 1\n", {})
+
+    def test_every_reader_tolerates_trailing_space_after_the_header(self):
+        self._for_each("---\n{name}:  \n  a: 1\n---\n", {"a": "1"})
+
+    def test_every_reader_ends_the_block_at_the_first_unindented_line(self):
+        self._for_each("---\n{name}:\n  a: 1\nnext: 2\n  b: 3\n---\n", {"a": "1"})
+
+    def test_every_reader_strips_padding_and_keeps_colons_in_a_value(self):
+        self._for_each("---\n{name}:\n  a:   x: y   \n---\n", {"a": "x: y"})
+
+    def test_startup_reader_filters_by_prefix_and_strips_quotes(self):
+        text = (
+            "---\ntool:\n"
+            '  ngspice_startup_spinit_sha256: "abc"\n'
+            "  ngspice_startup_spinit_snapshot: spinit\n"
+            "  version: 44\n"
+            "---\n"
+        )
+        self.assertEqual(
+            report.parse_startup_section(text),
+            {"spinit_sha256": "abc", "spinit_snapshot": "spinit"},
+        )
+
+    def test_startup_reader_shares_the_block_delimiting_rules(self):
+        self.assertEqual(report.parse_startup_section("tool:\n  ngspice_startup_a: 1\n"), {})
+        self.assertEqual(
+            report.parse_startup_section(
+                "---\ntool:\n  ngspice_startup_a: 1\nx: 2\n  ngspice_startup_b: 3\n---\n"
+            ),
+            {"a": "1"},
+        )
+
+
 class ManifestWriteIdempotenceTests(unittest.TestCase):
     """Manifest writers accept identical existing bytes and refuse others."""
 
@@ -1340,6 +1739,193 @@ class InputSnapshotTests(unittest.TestCase):
         tb = testbench.Testbench(directory=self.tb_dir, slug="h", netlist=self.frag)
         self.assertEqual(testbench.write_input_snapshots(tb, self.root / "o"), [])
         self.assertEqual(tb.input_snapshots(), [])
+
+
+class StartupSnapshotRecordTests(unittest.TestCase):
+    """#582: the start-up script the runs consumed is listed in raw.files and
+    the metadata digest is cross-checked against it. No PDK, no ngspice."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        tb_dir = self.root / "tb" / "an-experiment"
+        tb_dir.mkdir(parents=True)
+        (tb_dir / "x.spice").write_text("v1 out 0 dc {vdd_val}\n")
+        (tb_dir / "tb.json").write_text(
+            json.dumps({"name": "an-experiment", "netlist": "x.spice", "measure": {"vout": "v(out)"}})
+        )
+        self.tb = testbench.load(tb_dir)
+        self.pdk = fake_pdk(self.root / "gf180mcuD")
+        self.point = corners.build_grid(corners.resolve_corners(["tt"]), (27,), [3.3])[0]
+        self.live = self.root / "live-spinit"
+        self.live.write_bytes(b"* captured\n")
+        with mock.patch.object(startup, "SPINIT_PATH", self.live):
+            self.snap = startup.capture()
+        self.live.write_bytes(b"echo EDITED\n")  # after capture, before publication
+
+    def _record(self, snapshot, stem="2026-07-31-an-experiment-01"):
+        raw_dir = self.root / "records" / "raw" / stem
+        raw_dir.mkdir(parents=True)
+        (raw_dir / "d.spice").write_text("* deck\n")
+        (raw_dir / "d.log").write_text("m_vout = 1\n")
+        testbench.write_input_snapshots(self.tb, raw_dir)
+        if snapshot is not None:
+            startup.write_snapshot(snapshot, raw_dir)
+        results = [runner.RunResult(
+            point=self.point, seed=None, status="ok", measurements={"vout": 1.0},
+            deck_name="d.spice", log_name="d.log",
+        )]
+        with mock.patch.object(startup, "SPINIT_PATH", self.live):
+            return report.build_record(
+                tb=self.tb, pdk=self.pdk, point=self.point, results=results,
+                ngspice="ngspice-46", repo_root=self.root, stem=stem,
+                completed_utc=_dt.datetime(2026, 7, 31, 12, 0, 0, tzinfo=_dt.timezone.utc),
+                wall_seconds=1.0, raw_dir=raw_dir, git={"commit": "f" * 40, "dirty": True},
+                startup_snapshot=snapshot,
+            )
+
+    def test_digest_and_raw_file_are_of_the_captured_bytes(self):
+        rec = self._record(self.snap)
+        self.assertEqual(rec["tool_ngspice_startup"]["spinit_sha256"], self.snap.sha256)
+        self.assertIn(("spinit", self.snap.sha256), rec["raw_files"])
+        self.assertEqual((Path(rec["raw_dir"]) / "spinit").read_bytes(), b"* captured\n")
+        text = report.render_frontmatter(rec)
+        self.assertIn("  ngspice_startup_spinit_snapshot: spinit", text)
+        self.assertEqual(report.verify_record(rec), [])
+        path = report.write_record(rec, self.tb, self.root / "records", ["c"])
+        self.assertEqual(report.verify_record_file(path, self.root), [])
+
+    def test_missing_or_changed_snapshot_is_detected(self):
+        rec = self._record(self.snap)
+        path = report.write_record(rec, self.tb, self.root / "records", ["c"])
+        spinit = Path(rec["raw_dir"]) / "spinit"
+        spinit.write_bytes(b"echo TAMPERED\n")
+        problems = report.verify_record_file(path, self.root)
+        self.assertTrue(any(p.startswith("spinit:") for p in problems), problems)
+        spinit.unlink()
+        problems = report.verify_record_file(path, self.root)
+        self.assertTrue(any("spinit" in p and "not present" in p for p in problems), problems)
+
+    def test_inconsistent_metadata_digest_is_detected(self):
+        rec = self._record(self.snap)
+        path = report.write_record(rec, self.tb, self.root / "records", ["c"])
+        bad = path.read_text().replace(self.snap.sha256, "0" * 64, 1)
+        problems = report.verify_startup_reference(bad, rec["raw_files"])
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("ngspice_startup_spinit_sha256", problems[0])
+        unlisted = [f for f in rec["raw_files"] if f[0] != "spinit"]
+        self.assertEqual(len(report.verify_startup_reference(path.read_text(), unlisted)), 1)
+
+    def test_legacy_formats_stay_valid(self):
+        rec = self._record(None, stem="2026-07-31-an-experiment-02")
+        self.assertNotIn("spinit_snapshot", rec["tool_ngspice_startup"])
+        text = report.render_frontmatter(rec)
+        self.assertNotIn("ngspice_startup_spinit_snapshot", text)
+        self.assertEqual(report.verify_startup_reference(text, rec["raw_files"]), [])
+        self.assertEqual(report.verify_startup_reference("---\nrecord: x\n---\n", []), [])
+
+
+class TransientNoiseReproductionScopeTests(unittest.TestCase):
+    """#574 / DR-0031: a tran-noise record states that its seeds replay the
+    deck and configuration but not the trnoise waveforms; deterministic and
+    Monte Carlo records are not given that (unmeasured) limit. No PDK, no
+    ngspice."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.pdk = fake_pdk(self.root / "gf180mcuD")
+        self.point = corners.build_grid(corners.resolve_corners(["tt"]), (27,), [3.3])[0]
+
+    def _record(self, analysis_type, seeds, stem):
+        tb_dir = self.root / "tb" / stem
+        tb_dir.mkdir(parents=True)
+        (tb_dir / "x.spice").write_text("vn out 0 dc 0 trnoise(1m 1n 0 0)\nr1 out 0 1k\n")
+        (tb_dir / "tb.json").write_text(json.dumps({
+            "name": stem, "netlist": "x.spice", "measure": {"vout": "v(out)"},
+            "analysis_type": analysis_type,
+        }))
+        tb = testbench.load(tb_dir)
+        raw_dir = self.root / "records" / "raw" / stem
+        raw_dir.mkdir(parents=True)
+        results = []
+        for i, seed in enumerate(seeds):
+            deck, log = testbench.run_artifact_names(self.point.corner_id, seed, i)
+            (raw_dir / deck).write_text("* deck\n")
+            (raw_dir / log).write_text("m_vout = 1\n")
+            results.append(runner.RunResult(
+                point=self.point, seed=seed, status="ok", measurements={"vout": 1.0 + i},
+                deck_name=deck, log_name=log,
+            ))
+        testbench.write_input_snapshots(tb, raw_dir)
+        record = report.build_record(
+            tb=tb, pdk=self.pdk, point=self.point, results=results,
+            ngspice="ngspice-46", repo_root=self.root, stem=stem,
+            completed_utc=_dt.datetime(2026, 10, 11, 12, 0, 0, tzinfo=_dt.timezone.utc),
+            wall_seconds=1.0, raw_dir=raw_dir, git={"commit": "f" * 40, "dirty": False},
+        )
+        return tb, record
+
+    def test_tran_noise_record_states_configuration_replay_only(self):
+        tb, rec = self._record("tran-noise", [11, 12], "2026-10-11-tn-01")
+        front = report.render_frontmatter(rec)
+        self.assertIn(
+            "reproduction:\n"
+            "  scope: deck-and-configuration\n"
+            "  trnoise_waveform_replay: false\n"
+            f"  basis: {report.TRNOISE_REPLAY_EVIDENCE}\n"
+            f"  decision: {report.TRNOISE_REPLAY_DECISION}\n",
+            front,
+        )
+        # Seeds are still recorded verbatim, in run order.
+        self.assertIn("seeds: [11, 12]", front)
+        text = report.render_reproduce_section(rec, tb)
+        self.assertIn("--seeds 11 ", text)
+        self.assertIn("--seeds 12 ", text)
+        self.assertIn("do not reproduce the `trnoise` transient-noise", text)
+        self.assertIn("Exact waveform replay is not claimed.", text)
+        self.assertIn("statistical claim that needs its own", text)
+        self.assertIn(report.TRNOISE_REPLAY_EVIDENCE, text)
+
+    def test_tran_noise_record_round_trips_through_the_verifiers(self):
+        tb, rec = self._record("tran-noise", [3], "2026-10-11-tn-02")
+        path = report.write_record(rec, tb, self.root / "records", ["c"])
+        raw_path, files = report.parse_raw_section(path.read_text())
+        self.assertEqual(raw_path, rec["raw_path"])
+        self.assertEqual(files, rec["raw_files"])
+        self.assertEqual(report.verify_record_file(path, self.root), [])
+
+    def test_mc_and_deterministic_records_carry_no_trnoise_limit(self):
+        for analysis_type, seeds, stem in (
+            ("mc", [1, 2], "2026-10-11-mc-01"),
+            ("tran", [None], "2026-10-11-tr-01"),
+            ("op", [None], "2026-10-11-op-01"),
+        ):
+            with self.subTest(analysis_type=analysis_type):
+                tb, rec = self._record(analysis_type, seeds, stem)
+                self.assertIsNone(rec["reproduction"])
+                self.assertNotIn("reproduction:", report.render_frontmatter(rec))
+                self.assertNotIn("trnoise", report.render_reproduce_section(rec, tb))
+
+    def test_record_dicts_without_the_field_still_render(self):
+        tb, rec = self._record("tran-noise", [5], "2026-10-11-tn-03")
+        legacy = {k: v for k, v in rec.items() if k != "reproduction"}
+        self.assertNotIn("reproduction:", report.render_frontmatter(legacy))
+        self.assertNotIn("trnoise", report.render_reproduce_section(legacy, tb))
+
+    def test_cited_experiment_and_decision_record_exist_and_verify(self):
+        experiment = REPO_ROOT / report.TRNOISE_REPLAY_EVIDENCE
+        self.assertTrue((experiment / "README.md").is_file())
+        decision = REPO_ROOT / "spec" / "decision-records" / f"{report.TRNOISE_REPLAY_DECISION}.md"
+        self.assertTrue(decision.is_file())
+        sums = (experiment / "SHA256SUMS").read_text().splitlines()
+        self.assertTrue(sums)
+        for line in sums:
+            digest, name = line.split("  ", 1)
+            data = (experiment / name).read_bytes()
+            self.assertEqual(hashlib.sha256(data).hexdigest(), digest, name)
 
 
 if __name__ == "__main__":

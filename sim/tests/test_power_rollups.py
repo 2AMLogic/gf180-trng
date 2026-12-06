@@ -24,10 +24,13 @@ here: everything in this file runs with no ngspice and no PDK.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SIM_DIR = Path(__file__).resolve().parents[1]
@@ -107,13 +110,23 @@ class BudgetTests(unittest.TestCase):
         self.assertEqual(ttfv.SAMPLER_SAMPLES, 1)
 
     def test_budget_at_the_ratified_rate_matches_the_readme_floor(self):
+        # DR-0011-raw-rate-at-the-measured-starved-cell-jitter-energy §1: 2 kbps.
+        self.assertEqual(ttfv.RATIFIED_RAW_RATE_BPS, 2000.0)
         b = ttfv.budget(ttfv.RATIFIED_RAW_RATE_BPS)
-        self.assertAlmostEqual(b["health_test_s"], 1.024e-3)
-        self.assertAlmostEqual(b["conditioner_s"], 256e-6)
+        self.assertAlmostEqual(b["health_test_s"], 0.512)
+        self.assertAlmostEqual(b["conditioner_s"], 0.128)
         # 1281 samples, i.e. the README's 1280 plus the one sampler clock the
         # floor does not count.
-        self.assertAlmostEqual(b["digital_total_s"], 1.281e-3)
+        self.assertAlmostEqual(b["digital_total_s"], 0.6405)
+        self.assertAlmostEqual(ttfv.README_FLOOR_S, 1280 / ttfv.RATIFIED_RAW_RATE_BPS)
         self.assertGreater(b["digital_total_s"], ttfv.README_FLOOR_S)
+
+    def test_historical_one_mbps_figures_stay_reproducible(self):
+        # #14's 1.281 ms total and the 1.28 ms floor were stated at DR-0003's
+        # original 1 Mbps; they are historical and reachable only explicitly.
+        b = ttfv.budget(ttfv.DR0003_RAW_RATE_BPS)
+        self.assertAlmostEqual(b["digital_total_s"], 1.281e-3)
+        self.assertAlmostEqual(ttfv.DR0003_FLOOR_S, 1280 / ttfv.DR0003_RAW_RATE_BPS)
 
     def test_the_row_scales_exactly_with_the_rate(self):
         fast = ttfv.budget(1e6)["digital_total_s"]
@@ -561,6 +574,77 @@ def _flops(inventory) -> int:
                for s, n in counts.items() if s.startswith("dff"))
 
 
+class DigitalRateNormalizationTests(unittest.TestCase):
+    """``digital_measured`` scales from the fixed 1 MHz measurement, not from
+    the current ratified rate, so moving the default must not move the
+    normalization (#585)."""
+
+    RATES = (2000.0, 500.0, 1e6, 20e6)
+
+    def test_current_default_is_2000_bps_and_measurement_rate_is_fixed(self):
+        self.assertEqual(pr.RATIFIED_RAW_RATE_BPS, 2000.0)
+        self.assertEqual(pr.DIGITAL_MEASUREMENT_RATE_HZ, 1e6)
+
+    def test_leakage_is_rate_independent_and_dynamic_scales_linearly(self):
+        ref = pr.digital_measured(pr.DIGITAL_MEASUREMENT_RATE_HZ)
+        leak = ref["leakage_w"]
+        dyn_1mhz = ref["active_w"] - leak
+        self.assertGreater(dyn_1mhz, 0.0)
+        # At the measurement rate the scaled figure is the measured figure.
+        self.assertAlmostEqual(ref["active_w"], ref["active_w_at_1mhz"], places=12)
+        for rate in self.RATES:
+            with self.subTest(rate=rate):
+                d = pr.digital_measured(rate)
+                self.assertEqual(d["leakage_w"], leak)
+                self.assertEqual(d["active_w_at_1mhz"], ref["active_w_at_1mhz"])
+                self.assertAlmostEqual(
+                    d["active_w"], leak + dyn_1mhz * rate / 1e6,
+                    delta=1e-12 * max(1.0, d["active_w"]))
+
+    def test_2000_bps_does_not_keep_the_full_1mhz_dynamic_term(self):
+        d = pr.digital_measured(2000.0)
+        dyn_1mhz = d["active_w_at_1mhz"] - d["leakage_w"]
+        self.assertAlmostEqual(d["active_w"] - d["leakage_w"], dyn_1mhz * 2e-3,
+                               delta=1e-12 * dyn_1mhz)
+
+    def test_20mhz_agrees_with_the_committed_record_pair(self):
+        # The family's own 20 MHz records agree with the linear model to
+        # better than 2e-6 relative (digital_measured's docstring).
+        import digital_corner_characterization as dcc  # noqa: PLC0415
+        p20 = dcc.power(dcc.load())
+        self.assertAlmostEqual(
+            pr.digital_measured(20e6)["active_w"] / p20["max_20mhz_w"], 1.0, delta=1e-4)
+
+
+class EstimateDefaultRateTests(unittest.TestCase):
+    """``design/digital_power_estimate.py`` defaults to the ratified 2000 bps
+    (DR-0011); older rates are reachable only via an explicit ``--raw-rate``."""
+
+    def test_default_constant_is_2000_bps(self):
+        self.assertEqual(dpe.RAW_RATE_HZ, 2000.0)
+        self.assertEqual(dpe.RAW_RATE_HZ, pr.RATIFIED_RAW_RATE_BPS)
+
+    def _rate_passed_to_run(self, argv):
+        seen = []
+
+        def fake_run(root, corner, raw_rate_hz, *a, **k):
+            seen.append(raw_rate_hz)
+            return {"raw_rate_hz": raw_rate_hz}
+
+        with mock.patch.object(dpe, "run", fake_run), \
+                contextlib.redirect_stdout(io.StringIO()):
+            rc = dpe.main(["--pdk-root", "/nonexistent", "--json", *argv])
+        self.assertEqual(rc, 0)
+        return seen
+
+    def test_default_reaches_run(self):
+        self.assertEqual(self._rate_passed_to_run([]), [2000.0])
+
+    def test_explicit_rate_passes_through(self):
+        self.assertEqual(self._rate_passed_to_run(["--raw-rate", "1e6"]), [1e6])
+        self.assertEqual(self._rate_passed_to_run(["--raw-rate", "500"]), [500.0])
+
+
 class InventoryStalenessTests(unittest.TestCase):
     """Fail if the RTL moves out from under the gate inventories.
 
@@ -588,13 +672,13 @@ class InventoryStalenessTests(unittest.TestCase):
         # floorplan's own area rollup together.
         self.assertEqual(_param(RTL["interface"], "FIFO_DEPTH"), 2)
         # TRNG_LEVEL_BITS stays 4 although 2 would now cover 0..FIFO_DEPTH:
-        # trng_interface.v sizes raw_bit_count (a 0..31 RAW_PACK_BITS counter)
-        # off it, so narrowing it would silently truncate that counter --
-        # DR-0020's own sizing hazard. See design/interface/regmap.py.
+        # narrowing it is a regmap change (DR-0013/DR-0020), not an inventory
+        # tweak. raw_bit_count no longer depends on it (#709: it is sized from
+        # TRNG_RAW_PACK_BITS). See design/interface/regmap.py.
         self.assertEqual(_param(RTL["regmap"], "TRNG_LEVEL_BITS"), 4)
         self.assertEqual(_param(RTL["regmap"], "TRNG_RAW_PACK_BITS"), 32)
-        # 2 x 2 x 32 FIFO + 2 head + 8 count + 32 shift + 6 bitcount + 8 ctrl
-        self.assertEqual(_flops(dpe.INTERFACE_INVENTORY), 184)
+        # 2 x 2 x 32 FIFO + 2 head + 8 count + 32 shift + 5 bitcount + 8 ctrl
+        self.assertEqual(_flops(dpe.INTERFACE_INVENTORY), 183)
 
     def test_conditioner_inventory_is_the_one_area_estimate_ships(self):
         import area_estimate

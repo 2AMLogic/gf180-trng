@@ -1,0 +1,60 @@
+{
+  "inventory": "layout",
+  "t1_item": 2,
+  "partition": "digital",
+  "gates": [
+    {
+      "command": "python3 layout/digital/build.py --check-input",
+      "runs_in": "sim/check.sh",
+      "runs_without_pdk_or_external_tools": true,
+      "note": "stdlib only; runs in the PR-blocking job through `sim/check.sh ci`"
+    },
+    {
+      "command": "python3 layout/digital/tap_distance.py --check --require-tools",
+      "runs_in": ".github/workflows/pdk-nightly.yml",
+      "runs_without_pdk_or_external_tools": false,
+      "note": "needs klt and the PDK; the PR-blocking job runs `npm run check:digital-tap-distance`, which self-skips without them"
+    }
+  ],
+  "stream": [
+    {
+      "path": "layout/digital/trng_top.gds",
+      "sha256": "sha256:338a16684ecd4381bb9ea898c9b98e234c4f5c33700b6eac106d80f157b711a6"
+    }
+  ],
+  "implementation": [
+    {
+      "path": "layout/digital/_physical_only.py",
+      "sha256": "sha256:33014525048306ba25399bfa9faa8f1f53f5d851be4ea800f2b91c1b3a374071"
+    },
+    {
+      "path": "layout/digital/build.py",
+      "sha256": "sha256:1d7da38740c338fbc965def00f394fc1554af34c3c34d119539d11ca874775c5"
+    },
+    {
+      "path": "layout/digital/trng_top.def",
+      "sha256": "sha256:1fcdf262ae772a6d36b615eafd970dd07e77277123ec68659b9aa9c15af3e208"
+    },
+    {
+      "path": "layout/digital/trng_top.lvs_reference.spice",
+      "sha256": "sha256:557a95c0275d58b1fbc97ba118981593c55b9303b2eb7b53a0291889f7ab00d1"
+    },
+    {
+      "path": "layout/digital/trng_top.pnr.v",
+      "sha256": "sha256:b14039c4100a1db5e85b1f9f98c255c2dd44febf0298512944d4d8cd49219ed4"
+    },
+    {
+      "path": "layout/digital/trng_top.sdf",
+      "sha256": "sha256:9c86bfde5f02b96638b91b6afa887c5af8d2a1152ac90e3f93c1d31ac9d5c209"
+    }
+  ],
+  "pinned_by_citations": {
+    "stream": {
+      "path": "layout/digital/trng_top.gds",
+      "sha256": "sha256:338a16684ecd4381bb9ea898c9b98e234c4f5c33700b6eac106d80f157b711a6"
+    },
+    "manifest_keys": [
+      "3.digital"
+    ]
+  }
+}

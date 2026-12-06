@@ -7,8 +7,8 @@ PDK layout; actual ngspice execution is exercised by sim/selftest.sh instead.
 
 from __future__ import annotations
 
+import hashlib
 import json
-import shutil
 import subprocess
 import os
 import sys
@@ -20,9 +20,11 @@ from unittest import mock
 
 SIM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM_DIR))
+sys.path.append(str(Path(__file__).resolve().parent))  # sim/tests: _tool_gate
 
 from harness import corners, runner, startup, testbench  # noqa: E402
 from harness.pdk import Pdk  # noqa: E402
+from _tool_gate import requires_tools  # noqa: E402
 
 
 def fake_pdk(root: Path) -> Pdk:
@@ -89,6 +91,46 @@ class DeckTests(unittest.TestCase):
         self.assertNotIn(".option seed=", deck_no_seed)
         deck_seeded = runner.compose_deck(self.tb, self.pdk, self.point, seed=7)
         self.assertIn(".option seed=7", deck_seeded)
+
+
+class TransientNoiseSeedControlTests(unittest.TestCase):
+    """#574 / DR-0031: no tested control made trnoise replay, so none was
+    integrated. A seeded tran-noise deck carries exactly the harness's one
+    ``.option seed=<n>`` and no start-up or control-block seed command, and
+    decks for different seeds differ only in that line."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        (root / "tb").mkdir()
+        (root / "tb" / "x.spice").write_text("vn out 0 dc 0 trnoise(1m 1n 0 0)\nr1 out 0 1k\n")
+        (root / "tb" / "tb.json").write_text(json.dumps({
+            "name": "x", "netlist": "x.spice", "measure": {"vout": "v(out)"},
+            "analysis_type": "tran-noise", "analyses": ["tran 1n 16n"],
+        }))
+        self.tb = testbench.load(root / "tb")
+        self.pdk = fake_pdk(root / "gf180mcuD")
+        self.point = corners.build_grid(corners.resolve_corners(["tt"]), (27,), [3.3])[0]
+
+    def test_one_harness_seed_line_and_nothing_else(self):
+        for seed in (11, 12):
+            deck = runner.compose_deck(self.tb, self.pdk, self.point, seed=seed)
+            found = testbench.scan_seed_controls(deck)
+            self.assertEqual(len(found), 1, found)
+            self.assertIn(f".option seed={seed}", found[0])
+
+    def test_decks_for_two_seeds_differ_only_in_the_seed_line(self):
+        a = runner.compose_deck(self.tb, self.pdk, self.point, seed=11).splitlines()
+        b = runner.compose_deck(self.tb, self.pdk, self.point, seed=12).splitlines()
+        diff = [(x, y) for x, y in zip(a, b) if x != y]
+        self.assertEqual(len(a), len(b))
+        self.assertEqual(diff, [(".option seed=11", ".option seed=12")])
+
+    def test_pinned_startup_script_sets_no_seed(self):
+        self.assertEqual(
+            testbench.scan_seed_controls(startup.SPINIT_PATH.read_text()), []
+        )
 
 
 class AnalysisContextSubstitutionTests(unittest.TestCase):
@@ -183,9 +225,9 @@ class ParseTests(unittest.TestCase):
                 "m_bad = not_a_number",
             ]
         )
-        self.assertEqual(
-            runner.parse_measurements(text), {"vout": 1.2003456789, "iq": -4.5e-05}
-        )
+        finite, non_finite = runner._scan_measurements(text)
+        self.assertEqual(finite, {"vout": 1.2003456789, "iq": -4.5e-05})
+        self.assertEqual(non_finite, {})
 
     def test_non_finite_values_are_never_parsed_as_measurements(self):
         # `1e999` matches the numeric syntax but float() overflows it to
@@ -200,9 +242,10 @@ class ParseTests(unittest.TestCase):
                 "m_ok = 2.5e-3",
             ]
         )
-        self.assertEqual(runner.parse_measurements(text), {"ok": 2.5e-3})
+        finite, non_finite = runner._scan_measurements(text)
+        self.assertEqual(finite, {"ok": 2.5e-3})
         self.assertEqual(
-            runner.parse_non_finite_measurements(text),
+            non_finite,
             {
                 "big": "1e999",
                 "small": "-1e999",
@@ -211,6 +254,76 @@ class ParseTests(unittest.TestCase):
                 "nan": "nan",
             },
         )
+
+
+class ClassifyRunTests(unittest.TestCase):
+    """Direct unit tests for the pure log-classification helper ``_classify_run``."""
+
+    def setUp(self):
+        self.tb = testbench.Testbench(
+            directory=Path("/tmp/tb"),
+            slug="x",
+            netlist=Path("/tmp/tb/x.spice"),
+            measure={"vout": "v(out)", "iq": "-i(v1)"},
+        )
+        self.point = corners.build_grid(corners.resolve_corners(["tt"]), (27,), [3.3])[0]
+        self.deck = Path("/tmp/work/tt_27c_3.30v.spice")
+        self.log = Path("/tmp/work/tt_27c_3.30v.log")
+
+    def test_clean_output_returns_ok_result(self):
+        result = runner._classify_run(
+            self.tb, self.point, 7, self.deck, self.log,
+            "m_vout = 1.65\nm_iq = -1.2e-5\n", 0, 0.42, 4321,
+        )
+        self.assertEqual(result.status, "ok")
+        self.assertEqual(result.measurements, {"vout": 1.65, "iq": -1.2e-5})
+        self.assertEqual(result.missing, [])
+        self.assertEqual(result.non_finite, [])
+        self.assertEqual(result.seed, 7)
+        self.assertEqual(result.seconds, 0.42)
+        self.assertEqual(result.deck_name, "tt_27c_3.30v.spice")
+        self.assertEqual(result.log_name, "tt_27c_3.30v.log")
+        self.assertEqual(result.message, "")
+        self.assertEqual(result.pid, 4321)
+
+    def test_no_measurements_parsed_when_all_missing(self):
+        result = runner._classify_run(
+            self.tb, self.point, None, self.deck, self.log,
+            "Circuit: * x\n", 0, 0.1, 100,
+        )
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.missing, ["vout", "iq"])
+        self.assertEqual(result.message, "no measurements parsed")
+
+    def test_partial_missing_names_only_absent_measurements(self):
+        result = runner._classify_run(
+            self.tb, self.point, None, self.deck, self.log,
+            "m_vout = 3.3\n", 0, 0.1, 100,
+        )
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.measurements, {"vout": 3.3})
+        self.assertEqual(result.missing, ["iq"])
+        self.assertEqual(result.message, "missing measurements: iq")
+
+    def test_all_failure_reasons_join_in_order(self):
+        output = "\n".join([
+            "Error: transient step too small",
+            "m_vout = nan",
+        ])
+        result = runner._classify_run(
+            self.tb, self.point, None, self.deck, self.log,
+            output, 2, 1.5, 999,
+        )
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.non_finite, ["vout"])
+        self.assertEqual(result.missing, ["iq"])
+        self.assertEqual(
+            result.message,
+            "ngspice exit 2; Error: transient step too small; "
+            "non-finite measurements: vout (vout = nan); "
+            "missing measurements: iq",
+        )
+        self.assertEqual(result.pid, 999)
 
 
 class RunPointContractTests(unittest.TestCase):
@@ -410,39 +523,61 @@ class TimeoutTests(unittest.TestCase):
         """A hung corner must not delay or extend a sibling's own bound
         (the -j/ThreadPoolExecutor edge case from issue #83's test plan).
         Both share the one fake ``ngspice`` on PATH; it tells the two apart
-        by which corner's deck it was asked to run (embedded in the deck
-        filename by ``compose_deck``)."""
+        by the run directory it was asked to run in (``.../ss`` hangs,
+        ``.../tt`` returns at once) -- never by a substring of the whole
+        deck path, which includes the random temporary-directory name.
+
+        Independence is asserted structurally rather than as a race against
+        a wall-clock number (issue #1092): the quick corner must be finished
+        while the hung corner is still running, i.e. before the hung
+        corner's own bound has expired. That bound is only the window during
+        which this must hold -- hundreds of times longer than the quick run
+        needs even on an oversubscribed host, so start-up latency on a
+        loaded runner cannot close it. The quick corner's own bound is
+        longer still, so its watchdog is never what ends it, and the
+        ``fast.result()`` timeout is a hang detector that a merely busy
+        runner never reaches."""
         _install_fake_ngspice(
             self.bin_dir,
             "#!/usr/bin/env python3\n"
-            "import sys, time\n"
+            "import os, sys, time\n"
             "deck = sys.argv[-1]\n"
-            "if 'ss_' in deck:\n"
+            "if os.path.basename(os.path.dirname(deck)) == 'ss':\n"
             "    time.sleep(120)\n"
             "else:\n"
             "    print('m_vout = 1.0')\n",
         )
         import concurrent.futures
 
+        hung_bound_s, quick_bound_s, hang_detector_s = 10, 30, 60
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            started = time.monotonic()
             slow = pool.submit(
                 runner.run_one, self.tb, self.pdk, self.ss_point,
-                self.workdir / "ss", timeout_s=2,
+                self.workdir / "ss", timeout_s=hung_bound_s,
             )
             fast = pool.submit(
                 runner.run_one, self.tb, self.pdk, self.tt_point,
-                self.workdir / "tt", timeout_s=30,
+                self.workdir / "tt", timeout_s=quick_bound_s,
             )
-            fast_result = fast.result(timeout=10)
-            fast_elapsed = time.monotonic() - started
-            slow_result = slow.result(timeout=10)
+            try:
+                fast_result = fast.result(timeout=hang_detector_s)
+            except concurrent.futures.TimeoutError:
+                self.fail(
+                    f"the quick corner had not finished {hang_detector_s}s after "
+                    "launch beside a hung corner"
+                )
+            # Read before the pool's exit joins the slow worker.
+            slow_already_done = slow.done()
+        slow_result = slow.result()
 
+        self.assertFalse(
+            slow_already_done,
+            "the quick corner waited for the hung corner's own "
+            f"{hung_bound_s}s bound to expire (fast: {fast_result.status}, "
+            f"slow: {slow_result.status}) -- the two runs are serialized",
+        )
         self.assertEqual(fast_result.status, "ok")
         self.assertEqual(slow_result.status, "timeout")
-        # The fast corner must not have been held up waiting on the slow
-        # one's own (much longer) bound.
-        self.assertLess(fast_elapsed, 5.0)
 
     def _run_fake(self, body: str):
         _install_fake_ngspice(self.bin_dir, "#!/usr/bin/env python3\n" + body)
@@ -553,10 +688,6 @@ class TimeoutTests(unittest.TestCase):
 
     def tmp_path_for(self, name: str) -> Path:
         return Path(self.tmp.name) / name
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class TimeoutBoundValidationTests(unittest.TestCase):
@@ -739,7 +870,13 @@ class StartupPolicyTests(unittest.TestCase):
                 self.assertEqual(cmd[at:at + 3], [runner.NGSPICE, "-n", "-b"])
                 self.assertEqual(cmd[0] == "/usr/bin/timeout", watchdog is not None)
                 env = call.kwargs["env"]
-                self.assertEqual(env["SPICE_SCRIPTS"], str(startup.SCRIPTS_DIR))
+                # The child reads the run's own captured copy (#582), not the
+                # live checkout directory.
+                self.assertEqual(env["SPICE_SCRIPTS"], str(call.kwargs["cwd"].resolve()))
+                self.assertNotEqual(env["SPICE_SCRIPTS"], str(startup.SCRIPTS_DIR))
+                self.assertEqual(
+                    (call.kwargs["cwd"] / "spinit").read_bytes(), startup.SPINIT_PATH.read_bytes()
+                )
                 self.assertNotIn("SPICE_LIB_DIR", env)
                 self.assertTrue(call.kwargs["start_new_session"])
 
@@ -754,17 +891,107 @@ class StartupPolicyTests(unittest.TestCase):
         self.assertEqual(len(meta["spinit_sha256"]), 64)
         self.assertTrue((SIM_DIR.parent / meta["spinit"]).is_file())
 
-    @unittest.skipUnless(shutil.which("ngspice"), "ngspice not on PATH; hostile-fixture probe skipped")
+    def _tb_and_point(self, root):
+        (root / "tb").mkdir()
+        (root / "tb" / "x.spice").write_text("v1 out 0 dc {vdd_val}\n")
+        (root / "tb" / "tb.json").write_text(
+            json.dumps({"name": "x", "netlist": "x.spice", "measure": {"vout": "v(out)"}})
+        )
+        point = corners.build_grid(corners.resolve_corners(["tt"]), (27,), [3.3])[0]
+        return testbench.load(root / "tb"), point
+
+    def test_edit_after_capture_changes_neither_consumed_bytes_nor_digest(self):
+        """#582: every launch (both watchdog paths, several points) consumes
+        the bytes captured before the first one, and the recorded digest
+        identifies those bytes, whatever the live file does afterwards."""
+        for watchdog in ("/usr/bin/timeout", None):
+            with self.subTest(watchdog=watchdog), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                live = root / "live-spinit"
+                live.write_bytes(b"* original\n")
+                tb, point = self._tb_and_point(root)
+                proc = mock.Mock(returncode=0)
+                proc.communicate.return_value = ("m_vout = 1.65\n", "")
+                proc.pid = 1
+                with mock.patch.object(startup, "SPINIT_PATH", live):
+                    snap = startup.capture()
+                live.write_bytes(b"echo EDITED_AFTER_CAPTURE\n")  # mid-sweep edit
+                calls = []
+                with mock.patch.object(runner, "timeout_bin", return_value=watchdog), \
+                        mock.patch.object(runner.subprocess, "Popen", return_value=proc) as popen, \
+                        mock.patch.object(startup, "SPINIT_PATH", live):
+                    for name in ("pt-a", "pt-b"):
+                        runner.run_one(
+                            tb, fake_pdk(root / "gf180mcuD"), point, root / name,
+                            timeout_s=9, startup_snapshot=snap,
+                        )
+                        calls.append(popen.call_args)
+                    meta = startup.metadata(snap)
+                for call, name in zip(calls, ("pt-a", "pt-b")):
+                    scripts = Path(call.kwargs["env"]["SPICE_SCRIPTS"])
+                    self.assertEqual(scripts, (root / name).resolve())
+                    self.assertEqual((scripts / "spinit").read_bytes(), b"* original\n")
+                self.assertEqual(meta["spinit_sha256"], hashlib.sha256(b"* original\n").hexdigest())
+                self.assertEqual(meta["spinit_snapshot"], "spinit")
+
+    def test_write_snapshot_refuses_a_changed_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            snap = startup.Snapshot(b"* a\n")
+            startup.write_snapshot(snap, Path(tmp))
+            startup.write_snapshot(snap, Path(tmp))  # identical: no-op
+            (Path(tmp) / "spinit").write_bytes(b"* b\n")
+            with self.assertRaisesRegex(RuntimeError, "modified during the run"):
+                startup.write_snapshot(snap, Path(tmp))
+
+    def test_dut_include_may_not_take_the_snapshot_name(self):
+        self.assertIn(startup.SNAPSHOT_NAME, testbench.fixed_artifact_names())
+
+    @requires_tools("ngspice", reason="ngspice not on PATH; snapshot probe skipped")
+    def test_ngspice_reads_the_snapshot_not_the_live_script(self):
+        """PDK-free: a sentinel in the captured copy is echoed by ngspice;
+        a different sentinel in the live file (edited after capture) is not."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            live = root / "live-spinit"
+            live.write_text("echo SENTINEL_CAPTURED\n")
+            with mock.patch.object(startup, "SPINIT_PATH", live):
+                snap = startup.capture()
+            live.write_text("echo SENTINEL_LIVE_EDIT\n")
+            work = root / "work"
+            startup.write_snapshot(snap, work)
+            deck = work / "d.cir"
+            deck.write_text("* probe\nV1 a 0 1\nR1 a 0 1k\n.op\n.end\n")
+            env = startup.environment(
+                {k: v for k, v in os.environ.items() if not k.startswith("SPICE_")},
+                scripts_dir=work.resolve(),
+            )
+            out = subprocess.run(
+                runner.ngspice_command(deck, None, 60), env=env, cwd=work,
+                capture_output=True, text=True, timeout=60,
+            ).stdout
+            self.assertIn("SENTINEL_CAPTURED", out)
+            self.assertNotIn("SENTINEL_LIVE_EDIT", out)
+
+    @requires_tools("ngspice", reason="ngspice not on PATH; hostile-fixture probe skipped")
     def test_hostile_init_fixtures_affect_plain_batch_but_not_the_policy(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for d in ("home", "work", "scripts"):
+            for d in ("home", "work", "scripts", "userdeck"):
                 (root / d).mkdir()
             (root / "home" / ".spiceinit").write_text("echo SENTINEL_USER\n")
             (root / "work" / ".spiceinit").write_text("echo SENTINEL_WORK\n")
             (root / "scripts" / "spinit").write_text("echo SENTINEL_SYSTEM\n")
+            deck_text = "* probe\nV1 a 0 1\nR1 a 0 1k\n.op\n.end\n"
             deck = root / "work" / "d.cir"
-            deck.write_text("* probe\nV1 a 0 1\nR1 a 0 1k\n.op\n.end\n")
+            deck.write_text(deck_text)
+            # Deck copy outside every hostile .spiceinit directory. The
+            # user-init sanity case must not reuse the work-directory deck:
+            # ngspice-46 searches the deck's directory first (measured in
+            # sim/tool-experiments/2026-10-11-ngspice46-startup-lookup/),
+            # so a deck inside work/ keeps SENTINEL_WORK reachable however
+            # the cwd moves.
+            userdeck = root / "userdeck" / "d.cir"
+            userdeck.write_text(deck_text)
             hostile = {
                 **{k: v for k, v in os.environ.items() if not k.startswith("SPICE_")},
                 "HOME": str(root / "home"),
@@ -776,16 +1003,23 @@ class StartupPolicyTests(unittest.TestCase):
                     cmd, env=env, cwd=cwd, capture_output=True, text=True, timeout=60
                 ).stdout
 
-            # Sanity: the fixtures are effective under ordinary batch mode
-            # (work-directory file shadows the user file; spinit comes from
-            # SPICE_SCRIPTS).
+            # Sanity: the fixtures are effective under ordinary batch mode.
+            # Each plain launch leaves exactly one .spiceinit reachable for
+            # the source it names -- whichever of the working directory
+            # (ngspice-42) or the deck's directory (ngspice-46) is searched,
+            # the work launch runs where the two coincide, and the user
+            # launch uses a deck copy with no .spiceinit around it -- plus
+            # spinit from SPICE_SCRIPTS. Only one of the two .spiceinit
+            # fixtures runs per launch on both measured builds.
             plain = run(["ngspice", "-b", str(deck)], hostile, root / "work")
             self.assertIn("SENTINEL_WORK", plain)
             self.assertIn("SENTINEL_SYSTEM", plain)
+            self.assertNotIn("SENTINEL_USER", plain)
             nowork = root / "nowork"
             nowork.mkdir()
-            plain_user = run(["ngspice", "-b", str(deck)], hostile, nowork)
+            plain_user = run(["ngspice", "-b", str(userdeck)], hostile, root / "userdeck")
             self.assertIn("SENTINEL_USER", plain_user)
+            self.assertNotIn("SENTINEL_WORK", plain_user)
 
             # Controlled launch (command builder + environment builder).
             cmd = runner.ngspice_command(deck, None, 60)
@@ -794,3 +1028,7 @@ class StartupPolicyTests(unittest.TestCase):
                 out = run(cmd, env, cwd)
                 self.assertNotIn("SENTINEL", out)
                 self.assertIn("Circuit:", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

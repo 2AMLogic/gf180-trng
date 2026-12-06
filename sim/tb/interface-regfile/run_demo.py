@@ -29,13 +29,9 @@ line so that "re-run the demonstration" means exactly one thing.
 
 from __future__ import annotations
 
-import argparse
 import hashlib
-import json
-import platform
 import sys
 import time
-from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -48,7 +44,7 @@ sys.path.insert(0, str(SIM_DIR / "tb" / "conditioner-crc32"))
 sys.path.insert(0, str(REPO_ROOT / "design" / "conditioner"))
 sys.path.insert(0, str(REPO_ROOT / "design" / "interface"))
 
-from harness import report  # noqa: E402
+from harness import report, scenario_cli  # noqa: E402
 import crc32_conditioner as cond  # noqa: E402
 import regmap  # noqa: E402
 import source_model  # noqa: E402
@@ -325,80 +321,43 @@ def run_scenario(name: str) -> dict:
 
 
 def _frontmatter(stem: str, result: dict, git: dict, raw_files) -> str:
-    tb_path = TB_DIR / "run_demo.py"
-    model_path = REPO_ROOT / "design" / "interface" / "trng_interface.py"
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    lines = [
-        "---",
-        f"record: {stem}",
-        f"date: {now}",
-        "status: valid",
-        "",
-        "level: behavioral (see spec/decision-records/"
-        "DR-0009-behavioral-vs-transistor-verification-split.md)",
-        "",
-        "testbench:",
-        f"  path: sim/tb/{SLUG}/run_demo.py",
-        f"  sha: {report.blob_sha(REPO_ROOT, tb_path)}",
-        "netlist:",
-        "  path: design/interface/trng_interface.py",
-        f"  sha: {report.blob_sha(REPO_ROOT, model_path)}",
-        "  note: >-",
-        "    Behavioral-level record: the DUT is the normative behavioural model,",
-        "    not a schematic-derived netlist. The synthesisable RTL",
-        "    design/interface/trng_interface.v is checked against this model",
-        "    cycle-for-cycle by sim/tests/test_interface.py.",
-        f"repo_commit: {report.repo_commit_field(git)}",
-        "",
-        "pdk: n/a (behavioral-level record -- no device models are instantiated, "
-        "per DR-0009)",
-        "pdk.models:",
-        "  - n/a (behavioral-level record)",
-        "",
-        "tool:",
-        '  ngspice: "n/a (behavioral-level record -- ngspice is not invoked)"',
-        f'  python: "{platform.python_version()} ({platform.python_implementation()})"',
-        f"  platform: {platform.platform()}",
-        "",
-        "corner:",
-        "  process: n/a (behavioral-level record -- no device models, so no process "
-        "corner exists; DR-0009 forbids citing this record for any P/V/T-dependent "
-        "claim)",
-        "  voltage: n/a (behavioral-level record)",
-        "  temperature: n/a (behavioral-level record)",
-        "",
-        "analysis:",
-        "  type: behavioral-register-interface",
-        f"  tstop: n/a (cycle-count driven: {result['raw_samples']} sampler clocks)",
-        "  tstep: n/a",
-        "  tmax: n/a",
-        "  noise_params: n/a (no device noise -- the source is the declared synthetic "
+    return report.behavioral_frontmatter(
+        stem=stem,
+        git=git,
+        raw_files=raw_files,
+        repo_root=REPO_ROOT,
+        testbench=f"sim/tb/{SLUG}/run_demo.py",
+        netlist="design/interface/trng_interface.py",
+        netlist_note=[
+            "Behavioral-level record: the DUT is the normative behavioural model,",
+            "not a schematic-derived netlist. The synthesisable RTL",
+            "design/interface/trng_interface.v is checked against this model",
+            "cycle-for-cycle by sim/tests/test_interface.py.",
+        ],
+        analysis_type="behavioral-register-interface",
+        tstop=f"n/a (cycle-count driven: {result['raw_samples']} sampler clocks)",
+        noise_params="n/a (no device noise -- the source is the declared synthetic "
         "model in sim/tb/conditioner-crc32/source_model.py)",
-        "  runs: 1",
-        f"seeds: [{result['seed']}]   # SHA-256 counter-mode source, "
+        seeds=f"[{result['seed']}]   # SHA-256 counter-mode source, "
         "bit-identical on any platform",
-        "",
-        "source_model:",
-        "  kind: IID biased binary",
-        f"  declared_min_entropy_per_sample: {result['declared_h_per_bit']}",
-        f"  target_p_one: {result['source_p_one_target']}",
-        f"  u32_threshold: {result['source_threshold_u32']}",
-        "",
-        "interface:",
-        f"  registers: {', '.join(r.name for r in regmap.REGISTERS)}",
-        f"  fifo_depth_words: {regmap.FIFO_DEPTH}",
-        f"  raw_pack_bits: {regmap.RAW_PACK_BITS}",
-        f"  startup_samples: {STARTUP_SAMPLES}",
-        "",
-        "raw:",
-        f"  path: sim/records/raw/{stem}/",
-        "  files:",
-    ]
-    for name, digest in raw_files:
-        lines.append(f"    - {name}  sha256:{digest}")
-    lines.append(f"wall_time: {result['wall_time_s']:.1f}s")
-    lines.append("---")
-    return "\n".join(lines)
+        sections=[
+            [
+                "source_model:",
+                "  kind: IID biased binary",
+                f"  declared_min_entropy_per_sample: {result['declared_h_per_bit']}",
+                f"  target_p_one: {result['source_p_one_target']}",
+                f"  u32_threshold: {result['source_threshold_u32']}",
+            ],
+            [
+                "interface:",
+                f"  registers: {', '.join(r.name for r in regmap.REGISTERS)}",
+                f"  fifo_depth_words: {regmap.FIFO_DEPTH}",
+                f"  raw_pack_bits: {regmap.RAW_PACK_BITS}",
+                f"  startup_samples: {STARTUP_SAMPLES}",
+            ],
+        ],
+        wall_time=f"{result['wall_time_s']:.1f}s",
+    )
 
 
 def _body(result: dict) -> str:
@@ -511,66 +470,54 @@ via `supersedes` (see `sim/README.md`).
 
 
 def write_record(result: dict, records_dir: Path, git: dict) -> Path:
-    date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-
-    def render(stem: str, raw_dir: Path) -> str:
-        (raw_dir / "data_words.hex").write_text(result["_data_hex"])
-        (raw_dir / "raw_words.hex").write_text(result["_raw_hex"])
-        summary = {k: v for k, v in result.items() if not k.startswith("_")}
-        (raw_dir / "summary.json").write_text(json.dumps(summary, indent=2, default=str) + "\n")
-        raw_files = [
-            (name, report.sha256_file(raw_dir / name))
-            for name in ("data_words.hex", "raw_words.hex", "summary.json")
-        ]
+    def text(stem: str, raw_files) -> str:
         return _frontmatter(stem, result, git, raw_files) + "\n" + _body(result)
 
-    return report.finalize_record(records_dir, date, SLUG, render)
+    return report.behavioral_record(
+        records_dir,
+        SLUG,
+        result,
+        render_text=text,
+        payloads=[("data_words.hex", result["_data_hex"]), ("raw_words.hex", result["_raw_hex"])],
+        exclude=lambda k: k.startswith("_"),
+    )
+
+
+def _print_result(result: dict) -> None:
+    print(
+        f"   {result['raw_samples']} raw samples, "
+        f"{result['data_words_read']} DATA words, "
+        f"{result['raw_words_read']} RAW_DATA words, "
+        f"{result['flush_events']} flush events"
+    )
+    print(
+        f"   final STATUS {result['status_final']}  "
+        f"alarm={result['status_ht_alarm']} startup={result['status_startup']} "
+        f"cond_ready={result['status_cond_ready']} "
+        f"ovf={result['status_ovf_data']}/{result['status_ovf_raw']}"
+    )
+    for key in (
+        "raw_words_packed_while_alarmed",
+        "raw_words_read_while_alarmed",
+        "data_words_read_while_alarmed",
+        "fifo_words_surviving_last_switch",
+        "raw_words_are_a_prefix_of_the_source",
+    ):
+        if key in result:
+            print(f"   {key}: {result[key]}")
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--scenario", action="append", choices=sorted(SCENARIOS),
-        help="run only this scenario (repeatable); default is all of them",
+    return scenario_cli.run_scenarios(
+        argv,
+        description=__doc__,
+        scenarios=SCENARIOS,
+        run_scenario=run_scenario,
+        write_record=write_record,
+        print_result=_print_result,
+        repo_root=REPO_ROOT,
+        records_dir=SIM_DIR / "records",
     )
-    parser.add_argument(
-        "--no-write", action="store_true",
-        help="print the results without minting evidence records",
-    )
-    args = parser.parse_args(argv)
-
-    names = args.scenario or list(SCENARIOS)
-    git = report.git_provenance(REPO_ROOT)
-    records_dir = SIM_DIR / "records"
-
-    for name in names:
-        result = run_scenario(name)
-        print(f"== {name} ==")
-        print(
-            f"   {result['raw_samples']} raw samples, "
-            f"{result['data_words_read']} DATA words, "
-            f"{result['raw_words_read']} RAW_DATA words, "
-            f"{result['flush_events']} flush events"
-        )
-        print(
-            f"   final STATUS {result['status_final']}  "
-            f"alarm={result['status_ht_alarm']} startup={result['status_startup']} "
-            f"cond_ready={result['status_cond_ready']} "
-            f"ovf={result['status_ovf_data']}/{result['status_ovf_raw']}"
-        )
-        for key in (
-            "raw_words_packed_while_alarmed",
-            "raw_words_read_while_alarmed",
-            "data_words_read_while_alarmed",
-            "fifo_words_surviving_last_switch",
-            "raw_words_are_a_prefix_of_the_source",
-        ):
-            if key in result:
-                print(f"   {key}: {result[key]}")
-        if not args.no_write:
-            path = write_record(result, records_dir, git)
-            print(f"   record: {path.relative_to(REPO_ROOT)}")
-    return 0
 
 
 if __name__ == "__main__":

@@ -29,7 +29,6 @@ it absent, `--check` self-skips unless `--require-tools` is given.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import sys
@@ -37,6 +36,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from sim.harness.report import sha256_file  # noqa: E402
 DEFAULT_GDS = HERE / "trng_top.gds"
 DEFAULT_SPEC = HERE / "tap-distance-spec.json"
 DEFAULT_REPORT = HERE / "reports" / "tap-distance.json"
@@ -45,10 +47,6 @@ SCHEMA_VERSION = 1
 #: Report keys that describe the machine/tool rather than the artifact; they
 #: are excluded when `--check` compares a fresh run against the committed one.
 UNSTABLE_KEYS = ("provenance",)
-
-
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _rel(path: Path) -> str:
@@ -497,10 +495,10 @@ def analyze(gds: Path, spec: dict, spec_path: Path | None = None, top: str | Non
         "kind": "tap-distance",
         "input": {
             "gds": _rel(gds),
-            "gds_sha256": _sha256(gds),
+            "gds_sha256": sha256_file(gds),
             "top_cell": geo.top_name,
             "spec": _rel(spec_path) if spec_path else None,
-            "spec_sha256": _sha256(spec_path) if spec_path else None,
+            "spec_sha256": sha256_file(spec_path) if spec_path else None,
             "database_unit_um": geo.dbu,
             "extent_um": _bbox_um(geo, die),
         },
@@ -511,7 +509,19 @@ def analyze(gds: Path, spec: dict, spec_path: Path | None = None, top: str | Non
         "rule_source": {
             "document": "GF180MCU Design Rule Manual, 14.3.1 Core Latch-up Rules and Guidelines",
             "url": "https://gf180mcu-pdk.readthedocs.io/en/latest/physical_verification/design_manual/drm_14_3_1.html",
-            "executable_deck_coverage": "none: neither the open-PDK KLayout decks nor klt's curated gf180mcu deck code a tie-distance rule",
+            "executable_deck_coverage": (
+                "partial: klt's curated gf180mcu deck codes the MV tie-distance rules "
+                "comp.tap_distance.nwell.mv.1 and comp.tap_distance.psub.mv.1, first "
+                "observed here under klayout-tools 0.9.0 against deck content_hash "
+                "sha256:cf44de63f0a5b01c1d09c4d58e0535e990aa4b070bcaae17fd3a94a67a1d97e1 "
+                "(see reports/drc.json for that deck's current verdict on this stream; "
+                "the counts there are geometry, not deck coverage, and move with #449/#717). "
+                "No deck available to this flow coded any tie-distance rule before 0.9.0, "
+                "which is why these limits are transcribed from the DRM text rather than "
+                "read from a deck. Whether that deck codes the remaining 14.3.1/14.3.2 "
+                "rules below is not established here, so a deck-clean result would not "
+                "retire the rules this report still reads as unsupported."
+            ),
         },
         "device_class": {
             "gate_polygons": gates_total,

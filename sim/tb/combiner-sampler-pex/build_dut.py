@@ -9,7 +9,7 @@
                                                                 # hold a klt-pex-written netlist to the DUT
 
 `--check` and the default mode run `klt extract`; set `KLT` to choose the
-binary (for example `KLT="uvx --from klayout-tools==0.6.0 --with
+binary (for example `KLT="uvx --from klayout-tools --with
 klayout==0.30.10 klt"` for DR-0026's producer build). The other two modes
 need no klt, ngspice or PDK.
 
@@ -22,9 +22,10 @@ re-pointed at the netlist it extracted from the layout. The testbench's
 headers must agree position by position.
 
 `klt extract` over `layout/blocks/combiner_sampler/combiner_sampler.gds`
-promotes fourteen ports, named after whatever labels sit on each net inside
+promotes thirteen ports, named after whatever labels sit on each net inside
 the instanced cells: `a a$1 a|d|y b|d|y clk d|vdd d|y q q$1 q$2 q$3 rst_n
-vss vsubs` as of klt 0.6.0. Five of those (`a`, `a$1`, `q` .. `q$3`) say
+vss` as of klt 0.9.0 (klt 0.6.0 also listed a fourteenth, `vsubs`, before the
+layout carried well and substrate taps). Five of those (`a`, `a$1`, `q` .. `q$3`) say
 nothing about which schematic net they are, and three more are merged-label
 names. The layout's own LVS reference (`combiner_sampler.spice`) uses a
 different port list again. This script writes a schematic `combiner_sampler`
@@ -44,10 +45,8 @@ Both netlists are reduced to a bipartite graph of MOSFETs and nets:
 * schematic side: the rendered DUT, flattened through its subcircuits;
 * each device is labelled by (model, W, L); each net by which devices touch
   it as gate or as source/drain (source and drain are interchangeable).
-  Bulk terminals are ignored -- the extraction puts every PMOS body on an
-  anonymous floating well net and every NMOS body on `vsubs`, the schematic
-  ties them to `vdd`/`vss`; that difference is the documented `body_bias`
-  limitation, not a connectivity difference to resolve here.
+  Bulk terminals are ignored -- the tapped layout ties them to `vdd`/`vss`
+  as the schematic does, and they carry no connectivity evidence here.
 
 Colour refinement (1-dimensional Weisfeiler-Leman) runs over both graphs
 jointly until the partition stops splitting. Every colour class must hold
@@ -58,8 +57,9 @@ net; a class with two or more nets is an ambiguity (a symmetry refinement
 cannot break) and is refused rather than guessed. Finally, any extracted port
 whose label set names a schematic top-level net (`clk`, `rst_n`, `vss`,
 `vdd`) must resolve to that net, so the labels can veto but never decide.
-`vsubs` has no schematic counterpart and is passed through by name; it must
-touch no gate, source or drain.
+`PASSTHROUGH_PORTS` is empty since the tapped layout: the extraction no
+longer promotes a `vsubs` port. The mechanism stays for an extracted port with
+no schematic counterpart, which must touch no gate, source or drain.
 
 `--verify-netlist` runs the same derivation over the netlist a `klt pex` run
 actually extracted and simulated and fails unless it reproduces the committed
@@ -82,7 +82,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import os
 import re
 import shlex
 import subprocess
@@ -93,6 +92,16 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[2]
+sys.path.insert(0, str(REPO_ROOT / "sim" / "tools"))
+
+import pex_dut  # noqa: E402
+from pex_dut import (  # noqa: E402
+    BuildError,
+    logical_lines as _logical_lines,
+    rel as _rel,
+    subckt_block as _subckt_block,
+)
+
 ARRAY_SRC = REPO_ROOT / "design" / "ro_array_core.spice"
 SAMPLER_SRC = REPO_ROOT / "design" / "sampler_core.spice"
 GDS = "layout/blocks/combiner_sampler/combiner_sampler.gds"
@@ -116,48 +125,14 @@ MIRRORED_IN_SAMPLER = ("ro_buf", "xor2")
 #: Schematic top-level nets an extracted label may name (labels veto only).
 LABEL_VETO_NETS = ("clk", "rst_n", "vss", "vdd")
 #: Extracted ports with no schematic counterpart, passed through by name.
-PASSTHROUGH_PORTS = ("vsubs",)
+PASSTHROUGH_PORTS: tuple[str, ...] = ()
 MOS_MODELS = ("nfet_03v3", "pfet_03v3")
 
 _PARAM = re.compile(r"^([A-Za-z_]\w*)=(.*)$")
 _SCALE = {"t": 1e12, "g": 1e9, "meg": 1e6, "k": 1e3, "m": 1e-3, "u": 1e-6, "n": 1e-9, "p": 1e-12, "f": 1e-15}
 
 
-class BuildError(Exception):
-    pass
-
-
-def _rel(path: Path) -> str:
-    try:
-        return str(path.relative_to(REPO_ROOT))
-    except ValueError:
-        return str(path)
-
-
 # ---------------------------------------------------------------- source
-
-def _logical_lines(text: str) -> list[str]:
-    out: list[str] = []
-    for raw in text.splitlines():
-        if raw.startswith("+") and out:
-            out[-1] += " " + raw[1:].strip()
-        else:
-            out.append(raw.rstrip())
-    return out
-
-
-def _subckt_block(text: str, name: str, where: str) -> list[str]:
-    """Raw lines of `.subckt name` .. `.ends` (exactly one definition)."""
-    lines = text.splitlines()
-    starts = [i for i, l in enumerate(lines) if re.match(rf"^\.subckt\s+{re.escape(name)}\s", l + " ", re.I)]
-    if len(starts) != 1:
-        raise BuildError(f"{where}: expected one .subckt {name}, found {len(starts)}")
-    start = starts[0]
-    end = next((i for i in range(start, len(lines)) if re.match(r"^\.ends\b", lines[i], re.I)), None)
-    if end is None:
-        raise BuildError(f"{where}: .subckt {name} has no .ends")
-    return lines[start : end + 1]
-
 
 def _canonical(lines: list[str]) -> list[str]:
     """Logical lines without comments/blank lines, whitespace collapsed."""
@@ -252,8 +227,7 @@ def render_dut(port_names: list[str], sources: dict[Path, str] | None = None) ->
         "* schematic net that sits there in the layout (identified by connectivity;",
         "* see build_dut.py). The instance lines are design/ro_array_core.spice's",
         "* xb1/xb2/xa1 and design/sampler_core.spice's xsb/xsv/xsr1/xsr2; the leaf",
-        "* subcircuits are transcribed unchanged. vsubs is declared and unused: the",
-        "* schematic has no substrate-tap net.",
+        "* subcircuits are transcribed unchanged.",
         "",
         f".subckt {TOP} {' '.join(port_names)}",
     ]
@@ -267,10 +241,7 @@ def render_dut(port_names: list[str], sources: dict[Path, str] | None = None) ->
 
 
 def dut_header(text: str) -> list[str]:
-    for line in _logical_lines(text):
-        if re.match(rf"^\.subckt\s+{TOP}\b", line, re.I):
-            return [t for t in line.split()[2:] if "=" not in t]
-    raise BuildError(f"{_rel(DUT)}: no .subckt {TOP}")
+    return pex_dut.dut_header(text, TOP, DUT)
 
 
 def dut_source_problem(dut_text: str | None = None, sources: dict[Path, str] | None = None) -> str | None:
@@ -554,24 +525,11 @@ def extraction_port_map(netlist_text: str, dut_text: str | None = None,
 # -------------------------------------------------------------------- CLI
 
 def check_testbench(port_names: list[str]) -> None:
-    xdut = next(
-        (l for l in _logical_lines(TESTBENCH.read_text()) if l.lower().startswith("xdut ")),
-        None,
-    )
-    want = ["xdut", *port_names, TOP]
-    if xdut is None or xdut.split() != want:
-        raise BuildError(f"{_rel(TESTBENCH)}: xdut line must read {' '.join(want)!r}")
+    pex_dut.check_testbench(port_names, TOP, TESTBENCH)
 
 
 def extract(outdir: Path) -> str:
-    out = outdir / f"{TOP}.extracted.spice"
-    klt = shlex.split(os.environ.get("KLT", "klt"))
-    subprocess.run(
-        [*klt, "extract", GDS, "--deck", "gf180mcu", "--pdk", "gf180mcuD",
-         "--top", TOP, "--parasitics", "-o", str(out), "--format", "json"],
-        cwd=REPO_ROOT, check=True, stdout=subprocess.DEVNULL,
-    )
-    return out.read_text()
+    return pex_dut.extract(outdir, GDS, TOP)
 
 
 def main(argv: list[str] | None = None) -> int:

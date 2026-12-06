@@ -82,10 +82,15 @@ specific to this design's netlist; see `layout/digital/README.md`'s "SDF
 export" section for the friction-protocol issue this filed upstream (the
 gf180-trng-specific write-up lives there, not in this docstring).
 
-OpenROAD provisioning is the same story as `build.py`'s own: `openroad` has
-no Homebrew formula, so `_ensure_openroad_reachable` falls back to
-`../openroad_docker.sh` (the pinned `openroad/orfs` image) when no native
-binary is on `$PATH`.
+OpenROAD provisioning is shared with `build.py` rather than duplicated:
+`openroad` has no Homebrew formula, so `layout/_klt.py`'s
+`_ensure_openroad_reachable` -- imported here, the single copy both this
+script and `build.py` call (#892) -- falls back to `../openroad_docker.sh`
+(the pinned `openroad/orfs` image) when no native binary is on `$PATH`.
+Importing it is *not* the `import build` this file still avoids (see
+"Corner and clock" below): `layout._klt` is reached as a package-qualified
+name that is unique in the tree, so it cannot shadow a sibling script's
+bare `build` module.
 
 Corner and clock
 -----------------
@@ -107,12 +112,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -121,7 +124,13 @@ REPORTS_DIR = DIGITAL_DIR / "reports"
 
 sys.path.insert(0, str(REPO_ROOT))
 
-from layout._klt import klt_version, resolve_pdk  # noqa: E402
+from layout._klt import (  # noqa: E402
+    _ensure_openroad_reachable,
+    klt_version,
+    missing_tools,
+    resolve_pdk,
+)
+from sim.harness.report import tool_version  # noqa: E402
 
 HDL_TOPLEVEL = "trng_top"
 CELL_LIBRARY = "gf180mcu_fd_sc_mcu9t5v0"
@@ -208,61 +217,26 @@ class SdfError(RuntimeError):
     usable artefact."""
 
 
-# --------------------------------------------------------------------------- #
-# OpenROAD provisioning (same fallback build.py's own `_ensure_openroad_reachable`
-# implements; duplicated rather than imported -- see the module docstring's
-# "Corner and clock" note on why this file does not `import build`).
-# --------------------------------------------------------------------------- #
-
-
-def _openroad_on_path() -> bool:
-    return shutil.which("openroad") is not None
-
-
-def _ensure_openroad_reachable() -> list[str]:
-    if _openroad_on_path():
-        return []
-    if shutil.which("docker") is None:
-        return [
-            "openroad is not on PATH and docker is not on PATH either -- "
-            "see layout/digital/README.md's 'OpenROAD' section"
-        ]
-    shim_dir = Path(tempfile.mkdtemp(prefix="klt-openroad-shim-"))
-    shim = shim_dir / "openroad"
-    shim.symlink_to(REPO_ROOT / "layout" / "openroad_docker.sh")
-    os.environ["PATH"] = f"{shim_dir}{os.pathsep}{os.environ.get('PATH', '')}"
-    return []
-
-
 def _check_environment() -> list[str]:
+    """Human-readable reasons an SDF run cannot proceed, or `[]`.
+
+    `klt` is deliberately NOT among the probed tools (issue #902 resolved
+    this explicitly rather than letting the refactor decide): SDF
+    generation runs OpenROAD/OpenSTA only and never invokes `klt`, so a
+    missing `klt` must not block the run. The committed report still stamps
+    `klt_version()` when the tool happens to be installed (provenance, like
+    `engine_version`), reading `null` when it is not -- recording absence,
+    not requiring presence.
+    """
     missing = []
     if not NETLIST_PATH.is_file():
         missing.append(
             f"{NETLIST_PATH.relative_to(REPO_ROOT)} is missing -- run "
             "`python3 layout/digital/build.py` first (#111)"
         )
-    pdk = resolve_pdk()
-    if pdk is None:
-        missing.append("no gf180mcu PDK install found (see sim/harness/pdk.py)")
+    missing += missing_tools(pdk=resolve_pdk())
     missing += _ensure_openroad_reachable()
     return missing
-
-
-def _openroad_version() -> str | None:
-    try:
-        done = subprocess.run(
-            ["openroad", "-version"], capture_output=True, text=True, timeout=60
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return (done.stdout or done.stderr).strip() or None
-
-
-# --------------------------------------------------------------------------- #
-# OpenSTA session: link the as-built netlist against the resolved liberty,
-# no DEF, no placement, no routing -- write_sdf is purely a function of the
-# netlist + liberty + clock constraint at that point.
-# --------------------------------------------------------------------------- #
 
 
 def _lib_paths(pdk) -> dict[str, Path]:
@@ -500,7 +474,7 @@ def _report(stats: dict, sdf_text: str) -> dict:
     return {
         "schema_version": 1,
         "engine": "opensta",
-        "engine_version": _openroad_version(),
+        "engine_version": tool_version(["openroad", "-version"]),
         "klt_version": klt_version(),
         "hdl_toplevel": HDL_TOPLEVEL,
         "netlist_path": str(NETLIST_PATH.relative_to(REPO_ROOT)),

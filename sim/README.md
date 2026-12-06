@@ -26,7 +26,7 @@ of the ratified target specification. `python3 sim/tools/corpus_counts.py
 from this list or a listed file does not exist.
 
 - [`characterization-analog-summary.md`](characterization-analog-summary.md) -- Every analog-partition row of the ratified target specification, one result per row with its claim limit. Status: aggregation for #313; an ordinary summary that runs no new simulation.
-- [`characterization-array-fs-sf-capture.md`](characterization-array-fs-sf-capture.md) -- Asymmetric fs/sf corners on the integrated ring-array, XOR and sampler path at the 1 Mbps clock: ring duty, XOR pulses, reset, `raw_valid` and capture, distinct from the isolated-sampler setup/hold coverage. Status: campaign defined and unit-tested; batch submits refused or rejected (retried in -04, refused again), two-unit local pilot only (2 of 18 PVT points, one phase); no coverage-complete verdict (#472).
+- [`characterization-array-fs-sf-capture.md`](characterization-array-fs-sf-capture.md) -- Asymmetric fs/sf corners on the integrated ring-array, XOR and sampler path at the 1 Mbps clock: ring duty, XOR pulses, reset, `raw_valid` and capture, distinct from the isolated-sampler setup/hold coverage. Status: campaign complete on the batch fleet (2026-11-15, records -05/-06): 18 asymmetric points + tt control measured, pooled verdicts 7 OK / 9 FLAGGED / 2 INSUFFICIENT_COVERAGE / 0 FUNCTIONAL_MISS; a klayout-tools corner-id collision (-05, upstream #5870) forced the deck's time axes to be re-encoded in ns (#472).
 - [`characterization-array-ring-coupling.md`](characterization-array-ring-coupling.md) -- Why one ring shows ~40x more jitter inside the array deck: ring-to-ring coupling through the XOR combiner input stage. Status: complete (#51).
 - [`characterization-array-supply-ripple.md`](characterization-array-supply-ripple.md) -- Susceptibility of the buffered RO array to deterministic supply ripple. Status: campaign defined and unit-tested; simulations not yet run, so no sensitivity numbers (#414).
 - [`characterization-digital-supply-ir-drop.md`](characterization-digital-supply-ir-drop.md) -- DC voltage loss from the chip pins through the digital docking path and power grid, `vddd` and `vss`. Status: complete (#464); verdict: not material at the ratified 1 MHz rate, material at the 20 MHz implementation clock (informational).
@@ -34,6 +34,7 @@ from this list or a listed file does not exist.
 - [`characterization-digital-activity-power.md`](characterization-digital-activity-power.md) -- Digital power from post-route per-net switching activity, five declared workloads against the uniform-activity baseline (Power row, digital share). Status: complete (#453); characterization only, the rollup baseline is unchanged.
 - [`characterization-liveness-sampler-active-power.md`](characterization-liveness-sampler-active-power.md) -- The shipped per-ring liveness samplers (`xsr1`/`xsr2`) in the whole-block active-power ledger: instance inventory, new rate- and topology-matched measurement, like-for-like effect on the total. Status: ledger and tooling complete and unit-tested; 1 of 27 PVT points measured (local probe), the batch submit failed on a runner/client version mismatch, remaining corners are explicit gaps (#463).
 - [`characterization-liveness-tap-phase-cost.md`](characterization-liveness-tap-phase-cost.md) -- Phase cost the liveness digitizer imposes on its ring. Status: complete (#76).
+- [`characterization-power-switch.md`](characterization-power-switch.md) -- Sizing, off-state leakage, droop and wake inrush of the PMOS header that would gate the digital section's supply (Power row, idle half), 45 PVT points on the batch fleet. Status: complete (#707); the gated idle figure is the domain-off figure and retention is #708.
 - [`characterization-post-layout-extracted.md`](characterization-post-layout-extracted.md) -- Entropy-source verification suite re-run on extracted post-layout netlists, device-level through full-chip inter-region. Status: complete (#17, extended by #217 and #232).
 - [`characterization-raw-min-entropy-and-battery.md`](characterization-raw-min-entropy-and-battery.md) -- Raw min-entropy estimation and statistical test battery (Raw min-entropy row). Status: analysis complete (#12); reports no design min-entropy figure.
 - [`characterization-ring-buffer-mitigation.md`](characterization-ring-buffer-mitigation.md) -- Whether buffering each ring output removes the combiner coupling, and its power cost. Status: complete (#75).
@@ -41,7 +42,7 @@ from this list or a listed file does not exist.
 - [`characterization-sampler-bit-bias.md`](characterization-sampler-bit-bias.md) -- Whether the clock-locked liveness modulation reaches the sampled bit. Status: complete (#86).
 - [`characterization-shipped-array-tap-phase.md`](characterization-shipped-array-tap-phase.md) -- Clock-locked digitizer disturbance in the array as shipped. Status: complete (#87).
 - [`characterization-startup-and-power-budget.md`](characterization-startup-and-power-budget.md) -- Time-to-first-valid and whole-block Power rows. Status: complete (#14); depth-2 figures supersede depth-8 ones in-document.
-- [`characterization-starved-cell-jitter-energy.md`](characterization-starved-cell-jitter-energy.md) -- Jitter-energy law on the shipped starved delay cell. Status: complete (#46).
+- [`characterization-starved-cell-jitter-energy.md`](characterization-starved-cell-jitter-energy.md) -- Jitter-energy law on the shipped starved delay cell. Status: complete (#46); hot-corner (ss/+125 C/3.63 V) addendum (#628).
 - [`characterization-supply-current-and-leakage.md`](characterization-supply-current-and-leakage.md) -- Per-ring active supply current and stopped-ring leakage (Power row inputs). Status: complete (#32).
 - [`characterization-vss-trunk-ir-drop.md`](characterization-vss-trunk-ir-drop.md) -- IR drop on the shared vss return trunk, per region. Status: complete (#234); verdict: not material.
 - [`characterization-worst-corner-and-mc-mismatch.md`](characterization-worst-corner-and-mc-mismatch.md) -- Entropy-binding PVT corner over the full 27-point grid, and Monte Carlo mismatch bias. Status: complete (#13).
@@ -52,6 +53,7 @@ These are forward-looking documents. They run no simulation, are not evidence
 records, and are not part of the report index above.
 
 - [`../docs/out-of-envelope-characterization-plan.md`](../docs/out-of-envelope-characterization-plan.md) -- Model-bound audit and execution plan for health-test behaviour just outside the operating envelope. Status: plan (#467); no supported simulation grid and over the CPU budget as of its writing, so the envelope row's out-of-envelope clause remains unverified.
+- [`../docs/higher-rate-source-options-study.md`](../docs/higher-rate-source-options-study.md) -- Design study: what a raw rate of 100 kbps, 1 Mbps or 4 Mbps would cost on gf180, as more XOR-combined starved-cell rings (DR-0007 sizing law at the starved-cell `a`) or as the metastability-hybrid tap, priced from existing records by `sim/tools/higher_rate_options.py`. Status: study (#629); runs no simulation, proposes no row change, makes no entropy claim.
 
 ---
 
@@ -87,6 +89,40 @@ In ngspice-46 a later competing option line is ignored, and a control-block
 `setseed` overrides the seed. That experiment also found that `trnoise`
 waveforms do not repeat under the same seed (#574).
 
+### What a transient-noise seed reproduces (#574, DR-0031)
+
+On the ngspice-46 build measured in
+[`tool-experiments/2026-10-11-ngspice-trnoise-seed-replay/`](tool-experiments/2026-10-11-ngspice-trnoise-seed-replay/README.md),
+the seed does **not** reproduce `trnoise` waveforms. Two processes with the
+same seed shared none of 16 noise samples under the harness start-up policy.
+The same held with `setseed` or `set rndseed` in an explicitly supplied
+`spinit`, with `setseed` in a user `.spiceinit` (the manual's suggestion)
+and with a control-block `setseed`. The noise followed the simulator's
+process id instead. The same seed did reproduce the `agauss` parameter and
+control-language draws. Other ngspice builds have not been measured.
+[DR-0031](../spec/decision-records/DR-0031-transient-noise-reproducibility.md)
+sets the contract that follows:
+
+- **Seeds are still required** and still owned by the harness; rule 2 and
+  the checks above are unchanged. For a transient-noise run the seeds fix
+  the non-`trnoise` random draws and identify the runs.
+- **Replay means deck and configuration, not waveform.** Re-running a
+  `tran-noise` record's commands at its `repo_commit` with its snapshots
+  rebuilds the same decks, PVT point and start-up configuration, but draws
+  fresh `trnoise` noise. Its numbers are a new sample and will differ from
+  the record's. New `tran-noise` records carry a `reproduction` block and
+  say this in "How to reproduce". Deterministic and `mc` records do not:
+  no limit was measured for them.
+- **Distinct seeds do not make the noise distinct.** Runs get different
+  noise because each is a separate ngspice process. Neither the seeds nor
+  the experiment establish that runs are statistically independent.
+- **Statistical repeatability is a separate claim.** Saying a re-run agrees
+  with a record within its spread needs its own tolerance and evidence. It
+  is not demonstrated here.
+
+Records written before DR-0031 have no `reproduction` block and are not
+edited. Read their "How to reproduce" sections under this contract.
+
 Everything below is mechanics in service of those two rules.
 
 ---
@@ -101,7 +137,8 @@ sim/
   records/                      APPEND-ONLY evidence records
     <YYYY-MM-DD>-<testbench-slug>-<nn>.md
     raw/
-      <YYYY-MM-DD>-<testbench-slug>-<nn>/   raw output for that record
+      <YYYY-MM-DD>-<testbench-slug>-<nn>/   raw output for records written
+                                            before stored evidence (see below)
   tool-experiments/             APPEND-ONLY simulator-behaviour probes
     <YYYY-MM-DD>-<topic>/       decks, logs, SHA256SUMS and a README
 ```
@@ -183,6 +220,7 @@ non-finite value or `n/a` is rejected. Failures raise the calling tool's
 | `pdk.models` | The corner model file(s) actually included. |
 | `tool.ngspice` | Full `ngspice -v` version string. |
 | `tool.ngspice_startup` / `tool.ngspice_startup_flags` / `tool.ngspice_startup_spinit` / `tool.ngspice_startup_spinit_sha256` | *Additive; records from `run_corners.py` after #575.* The ngspice start-up-configuration policy in force (`no-user-init+pinned-spinit/1`), its command-line flag (`-n`), and the repo path and SHA-256 of the pinned `spinit` used as the system script. See [ngspice start-up configuration](#ngspice-start-up-configuration-575). Records without these lines predate the field and stay valid unchanged. |
+| `tool.ngspice_startup_spinit_snapshot` | *Additive; records from `run_corners.py` after #582.* Name (`spinit`) of the byte-for-byte copy of the start-up script that ngspice actually read, kept in the record's raw directory and listed in `raw.files`. When present, `tool.ngspice_startup_spinit_sha256` is the digest of that copy and `sim/tools/verify_record_checksums.py` cross-checks the two. Records without it (including #575-format records, whose digest was read from the checkout) stay valid unchanged. |
 | `tool.platform` | OS/arch the run executed on. |
 | `corner.process` | `tt` / `ss` / `ff` / `sf` / `fs` (as named by the PDK). |
 | `corner.voltage` | Supply(s) in volts, with the nominal noted. |
@@ -193,6 +231,7 @@ non-finite value or `n/a` is rejected. Failures raise the calling tool's
 | `analysis.noise_params` | For `tran-noise`: `NOISETSTEP` / `NOISEFMAX` / equivalent, verbatim. |
 | `analysis.runs` | Number of independent runs aggregated into this record. |
 | `seeds` | **Every** seed used, in run order. Required whenever the analysis is stochastic; write `seeds: n/a (deterministic analysis)` otherwise. |
+| `reproduction.scope` / `reproduction.trnoise_waveform_replay` / `reproduction.basis` / `reproduction.decision` | *Additive; `tran-noise` records from `run_corners.py` after #574.* What the "How to reproduce" commands replay: `deck-and-configuration`, with `trnoise_waveform_replay: false`, the tool experiment that measured it and the decision record that adopts it. See [What a transient-noise seed reproduces](#what-a-transient-noise-seed-reproduces-574-dr-0031). Records of other analysis types, and records written before #574, have no such block and stay valid unchanged. |
 | `raw.path` | Repo-relative path to the raw-output directory for this record. |
 | `raw.files` | Raw output filenames with SHA-256 checksums. |
 | `manifest.path` / `manifest.sha` / `manifest.snapshot` / `manifest.sha256` | *Additive; records from `run_corners.py` after #510.* The testbench manifest (`tb.json`) the decks were composed from: its repo path, git blob SHA, the snapshot file kept in the raw directory (`tb.manifest.json`), and that snapshot's SHA-256. The snapshot is also listed in `raw.files`. Records without this block predate the field and stay valid unchanged. |
@@ -211,7 +250,9 @@ indistinguishable from a forgotten one.
   claims.
 - **How to reproduce** — the exact command(s), runnable from the repo root,
   including the seed(s). Someone with the repo and ngspice must be able to
-  copy-paste this.
+  copy-paste this. For a `tran-noise` record the commands replay the deck
+  and configuration, not the `trnoise` waveforms, and the section says so
+  (see [What a transient-noise seed reproduces](#what-a-transient-noise-seed-reproduces-574-dr-0031)).
 - **Caveats** — what this run does *not* show (method limits, truncated
   accumulation time, known weak spots such as flicker-noise handling in
   transient noise). Stating a limit is not a weakness in the record; an
@@ -471,14 +512,23 @@ ngspice through one command/environment builder
 watchdog and the no-`timeout(1)` fallback paths, with an explicit policy
 measured in
 [`tool-experiments/2026-10-11-ngspice-startup-config/`](tool-experiments/2026-10-11-ngspice-startup-config/README.md)
-(ngspice-42; see that README for what was and was not measured):
+(ngspice-42) and
+[`tool-experiments/2026-10-11-ngspice46-startup-lookup/`](tool-experiments/2026-10-11-ngspice46-startup-lookup/README.md)
+(ngspice-46, the minimum this README requires; see each README for what was
+and was not measured):
 
 | Start-up input (batch mode) | Control |
 |---|---|
-| Work-directory `.spiceinit` | `-n` |
-| User `~/.spiceinit` | `-n` |
+| Deck-directory `.spiceinit` — searched first on ngspice-46; on ngspice-42 this slot was the working-directory file, and the deck's directory was not searched | `-n` |
+| Working-directory `.spiceinit` — ngspice-46 falls back to it only when the deck's directory has none; `$HOME/.spiceinit` is the last fallback on both measured builds | `-n` |
 | System `spinit` | `-n` does **not** suppress it; `SPICE_SCRIPTS` is set to `sim/harness/ngspice_scripts/`, whose `spinit` is checked in and content-pinned |
 | `SPICE_LIB_DIR` | removed from the child environment (and overridden by `SPICE_SCRIPTS`) |
+
+Only one of the three `.spiceinit` locations is read per launch (first match
+wins) on both measured builds, and the suppression behaviour (`-n` scope,
+`SPICE_SCRIPTS`, `SPICE_LIB_DIR`) is the same on both; the lookup-order
+difference is the only measured change between the builds, and neither
+measurement is generalized to other versions.
 
 The pinned `spinit` contains no commands: no aliases and no code-model or
 OSDI loading, so a testbench that needs an XSPICE code model or an OSDI
@@ -486,6 +536,24 @@ device would fail loudly rather than inherit whatever the host loads. Its
 SHA-256 is recorded in every new evidence record (`tool.ngspice_startup_*`),
 so changing it is visible. Timeout, process-group and `cwd` handling are
 unchanged.
+
+**Frozen once per invocation (#582).** The checked-in script is only the
+source. `run_corners.py` reads it once, before the first simulator starts,
+writes those bytes as `spinit` into every point's raw directory (scratch
+directory under `--no-write`) and points `SPICE_SCRIPTS` at that directory.
+All points and seeds, serial or `-j`, with or without the `timeout(1)`
+watchdog, therefore read the same captured bytes, and the recorded digest is
+computed from them rather than from the working tree at publication time. An
+edit to `sim/harness/ngspice_scripts/spinit` while a sweep runs does not
+affect that sweep. The copy appears in `raw.files`, so
+`sim/tools/verify_record_checksums.py` detects a missing or altered snapshot and a
+`ngspice_startup_spinit_sha256` that disagrees with it.
+
+To reproduce a run, including one made from a dirty tree, in a scratch
+worktree: check out the record's `repo_commit`, then copy the record's
+`<raw.path>spinit` over `sim/harness/ngspice_scripts/spinit` before running
+(a plain `diff` shows whether the checkout differed), or run ngspice with
+`SPICE_SCRIPTS` set to a directory containing that file and `-n -b`.
 
 Remaining ambient inputs, not controlled: other environment variables the
 simulator reads, the ngspice build itself (recorded as `tool.ngspice`), and
@@ -593,8 +661,12 @@ Mechanical; run through it before committing any record.
       `level: gate-simulation` record does the same and adds a
       `timing_annotation` block naming what the annotation models and omits
       (DR-0022).
-- [ ] Raw output committed under `sim/records/raw/<stem>/` with checksums listed —
-      `python3 sim/tools/verify_record_checksums.py --changed` exits 0 (see below).
+- [ ] Raw output committed under `sim/records/raw/<stem>/` with checksums listed
+      (legacy records), **or** stored in the artifact store with its manifest committed
+      under `manifests/artifacts/` and a `stored_evidence` table in the record (records
+      from `run_corners.py` after #686) —
+      `python3 sim/tools/verify_record_checksums.py --changed` and
+      `npm run check:artifact-manifests` exit 0 (see below).
 - [ ] "How to reproduce" is copy-pasteable from the repo root.
 - [ ] No claim in the record goes beyond what this run measured.
 - [ ] No existing record was modified, except a permitted `status`/`superseded_by` edit —
@@ -619,6 +691,17 @@ If git itself cannot answer (not run from a checkout, git not installed), it
 exits 2 naming git as the cause rather than reporting every file uncommitted.
 CI runs it over every record on every pull request, and `sim/selftest.sh`
 runs it as stage 2.
+
+Only the default invocation (no record arguments, no `--changed`, no
+`--no-git`) validates the whole evidence inventory. It also runs the reverse
+check: every file `git` tracks (or has staged) under `sim/records/raw/` must be
+named in some record's validated `raw.files`, otherwise the run fails and lists
+the orphan paths, including when no records exist at all. This catches an
+abandoned run staged without a record. Untracked local directories are ignored,
+so unfinished work does not break the check. The fix is to add the record that
+cites the output or unstage it (`git rm --cached`); the tool never deletes or
+invents evidence. Record-scoped runs (named records, `--changed`) and `--no-git`
+check only what they select and make no claim about the rest of the inventory.
 
 ### Manifest snapshot and reproducing a historical run
 
@@ -751,6 +834,42 @@ it is visible in the files).
 recomputation from the manifest. Legacy records have no `pdk_content:` block
 and are not affected.
 
+### Stored evidence for new `run_corners.py` runs (#686, DR-0032)
+
+*Additive; records from `run_corners.py` after #686.* A recorded run no longer
+commits its raw output. It stages each point's decks, logs and input snapshots
+in the git-ignored `sim/.work/.stage/<stem>/`, stores them with
+`klt artifact put`, and commits only:
+
+- `manifests/artifacts/<stem>.manifest.json`, one entry per object (name, size,
+  sha256, `uri` starting `artifact:`). It names no bucket, account or broker URL;
+- the record `sim/records/<stem>.md`, whose frontmatter has a `stored_evidence`
+  block (`manifest:` and a `files:` table of `- <name>  size:<bytes>
+  sha256:<hex>`) in place of the `raw:` block. No `sim/records/raw/<stem>/` is
+  created. The `manifest:`, `inputs:` and `pdk_content:` digests are
+  cross-checked against that table exactly as they are against `raw.files`.
+
+The writer fails closed. With `$KLT_ARTIFACT_BROKER` unset, a `klt` that lacks
+`artifact put`, or an unreachable broker, the run exits nonzero (3 before any
+simulation for the first two; 6 if a put fails after the grid) and writes
+nothing under `manifests/` or `sim/records/`; the staged bytes are kept. There
+is no flag that commits bytes instead; `--no-write` is the only run that
+records nothing. Other record writers (the behavioral and gate-level
+`sim/tb/*/run_*.py` callbacks, `signoff/`) are unchanged and keep committing
+their raw output. The store takes 1 byte to 5 GiB per object, so a point with
+an empty staged file is refused before any put rather than half-stored.
+
+Checks: `verify_record_checksums.py` compares the table with the manifest and
+fails on a mismatch, a raw directory beside a stored record, or (corpus run) a
+manifest whose record is missing. `npm run check:artifact-manifests` validates
+schema, `artifact:` URIs and the absence of storage names, and fails if a stored
+object's bytes are committed. Entries named for a harness input snapshot
+(`spinit`, `tb.fragment.spice`, `dut.netlist.spice`, `tb.manifest.json`) are
+exempt from that last check: they are byte copies of tracked inputs by
+construction. Run output (`.log`, `.raw`, decks) stays guarded. Both run in CI. The stored bytes themselves are
+re-hashed by `klt artifact verify manifests/artifacts/<stem>.manifest.json`,
+which needs the broker and so runs on a fleet worker, not in CI.
+
 ### Checking that evidence stays append-only
 
 The checksum command only proves the *current tree* is self-consistent. A record
@@ -777,9 +896,22 @@ The comparison is between the merge-base of the base and HEAD, and HEAD. The
 base must be loadable: an unknown revision, a shallow clone lacking it, or no
 shared history exits 2 rather than checking an empty diff. Fetch the base first
 (`git fetch origin main`) if `origin/main` is missing locally. CI checks out
-full history and uses the pull request's base SHA for `pull_request` events and
-the pre-push SHA for `push` events; the all-zero "before" SHA of a first push
-therefore fails loudly instead of passing.
+full history and uses the pull request's base SHA for `pull_request` events,
+the pre-push SHA for `push` events and the merge queue's base SHA
+(`github.event.merge_group.base_sha`) for `merge_group` events; the all-zero
+"before" SHA of a first push therefore fails loudly instead of passing.
+
+That endpoint comparison is also this guarantee's known blind spot, quantified
+in the [merge-conflict loss audit](../docs/merge-conflict-loss-audit-2026-11-15.md):
+a record added on a branch and then discarded by a conflict-resolution merge on
+the same branch never appears in the endpoint diff — the audit documents three
+such merges (`a395d6e1`, `742bb2af`, `d870871b`) and classifies every candidate
+path they discarded, 177 of which are absent from `main` as a result. The
+append-only rule covers evidence already on `main`; it does not cover evidence
+that never arrives.
+
+`manifests/artifacts/*.manifest.json` are held to the same rule: a new manifest
+passes, any change to or removal of a committed one fails.
 
 ---
 

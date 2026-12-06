@@ -35,16 +35,29 @@ def _row(letter: str) -> str:
 
 
 def _rollup() -> str:
+    # The proposal table quotes Row D at DR-0003's original 1 MHz sample clock
+    # (historical; the tool's default is now the ratified 2 kbps), so pin it.
     proc = subprocess.run(
-        [sys.executable, "-I", str(SIM_DIR / "tools" / "power_rollup.py")],
+        [sys.executable, "-I", str(SIM_DIR / "tools" / "power_rollup.py"),
+         "--rate", "1e6"],
         capture_output=True, text=True, cwd=REPO_ROOT, check=True,
     )
     return proc.stdout
 
 
 def _fmax_by_corner() -> dict[tuple[str, str], float]:
+    """`fmax_bisect_mhz` per (liberty, interconnect) corner, from the record
+    family row G names as the current build.
+
+    The family is read out of the row itself rather than hard-coded here, so
+    re-running the sweep (#293 -> #709 -> #803 -> #866) re-points both at
+    once and the row cannot keep citing a superseded family.
+    """
+    stem = re.search(r"`sim/records/(\d{4}-\d{2}-\d{2})-digital-sta-power-"
+                     r"\{01\.\.15\}\.md`", _row("G"))
+    assert stem, "row G no longer names a digital-sta-power record family"
     out = {}
-    for f in sorted(RECORDS.glob("2026-10-07-digital-sta-power-*.md")):
+    for f in sorted(RECORDS.glob(f"{stem.group(1)}-digital-sta-power-*.md")):
         t = f.read_text()
         lib = re.search(r"^  liberty: \S+__(\S+)$", t, re.M).group(1)
         rc = re.search(r"^  interconnect: (\S+)", t, re.M).group(1)
@@ -67,9 +80,9 @@ class ProposalTableAgreesWithEvidence(unittest.TestCase):
         for corner in ("ss/125/2.97", "tt/27/3.30", "ff/-40/3.63"):
             with self.subTest(corner=corner):
                 self.assertIn(self._rollup_total(corner), row)
-        self.assertRegex(self.rollup, r"digital \(MEASURED-at-gate-level\): 348\.2 uW")
-        self.assertIn("348.2 µW", row)
-        self.assertIn("151.6 %", row)
+        self.assertRegex(self.rollup, r"digital \(MEASURED-at-gate-level\): 338\.1 uW")
+        self.assertIn("338.1 µW", row)
+        self.assertIn("149.6 %", row)
 
     def test_row_d_historical_figures_carry_revision_context(self):
         row = _row("D")
@@ -77,8 +90,8 @@ class ProposalTableAgreesWithEvidence(unittest.TestCase):
 
     def test_row_e_worst_corner_is_the_rollup(self):
         row = _row("E")
-        self.assertRegex(self.rollup, r"Worst idle corner: ff/125/3\.63\s*-> 2\.211 uA")
-        self.assertIn("2.211 µA", row)
+        self.assertRegex(self.rollup, r"Worst idle corner: ff/125/3\.63\s*-> 2\.138 uA")
+        self.assertIn("2.138 µA", row)
         self.assertRegex(row, r"Historical, not current: 3\.979 µA[^|]*depth-8 build")
 
     def test_row_g_fmax_matches_current_record_family(self):

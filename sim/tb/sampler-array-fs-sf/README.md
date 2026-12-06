@@ -40,14 +40,20 @@ summary table — is `sim/tools/fs_sf_capture.py`.
 |---|---|
 | Corners | `fs`, `sf` (MOS skewed, passives typical, as `sim/harness/corners.py`); `tt` control |
 | Temperature / supply | -40, 27, 125 C / 2.97, 3.30, 3.63 V (the ratified envelope) |
-| Clock | 1 us period (1 Mbps, DR-0003), 1 ns edges, 50 % duty; DR-0012 fixed external clock |
+| Clock | 1 us period (1 Mbps, DR-0003), 1 ns edges, 50 % duty; DR-0012-clock fixed external clock |
 | Phase sweep | clock offset 0, 1.5, 3.0, 4.5 ns (`vph`); in addition, each of the 3 post-release edges lands at a different ring phase because 1 us is not a multiple of either ring period. 12 sampling instants per PVT point |
 | Timeline | edge 0 at 0.3 us under reset; reset releases at 0.5 us; edges 1-3 at 1.3, 2.3, 3.3 us; readouts at +8, +50, +300 ns after each nominal edge; `tstop` 3.62 us |
 | Solver | `tmax` = print step = 10 ps, ngspice default tolerances, `measureprec=12` |
 | Ring duty / XOR pulses | high and low durations of `ro1`, `ro2`, `xo` from mid-supply crossings 8-23 (rings) and 8-31 (xo), all before the first clock edge |
 
 Thresholds are the named constants at the top of `fs_sf_capture.py`; `plan` prints
-them. In words: ring and XOR swing >= 0.90 x supply; `raw_valid` and `raw_bit`
+them. **Axis encoding:** the deck's `vph`/`vrel`/`vthw` time axes are DC sources
+consumed only by its B-sources and are encoded in nanoseconds, 1 V = 1 ns — the
+committed requests carry `"vrel": 1e9` and `"vthw": 0.02` for the controls
+described below in physical units (1 s, 20 ps) — because klt derives each fleet
+unit's id from axis values formatted to three decimals, so a seconds encoding
+collides distinct units
+([2AMLogic/klayout-tools#5870](https://github.com/2AMLogic/klayout-tools/issues/5870)). In words: ring and XOR swing >= 0.90 x supply; `raw_valid` and `raw_bit`
 below 0.10 x supply through the edge that arrives during reset; `raw_valid` above
 0.90 x supply after each post-release edge; `raw_bit` within 0.10 x supply of a
 rail at +8 ns and 0.05 x supply at +50/+300 ns, moving no more than 0.05 x supply
