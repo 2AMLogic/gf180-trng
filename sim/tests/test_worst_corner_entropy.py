@@ -317,8 +317,9 @@ class SamplerOffsetLifecycleTests(LifecycleTestCase):
     CORNER = "tt/27/3.30"
 
     def write_offset(self, stem: str, status: str | None, mean: float, *,
-                     body: str = "") -> None:
-        corner = "corner:\n  process: tt\n  temperature: 27\n  voltage: 3.30\n"
+                     body: str = "", temperature: str = "27") -> None:
+        corner = ("corner:\n  process: tt\n"
+                  f"  temperature: {temperature}\n  voltage: 3.30\n")
         text = (_frontmatter(status, extra=corner) + body
                 + f"- `dtrip_v`: mean {mean!r} over 30 seeds (sd 0.01, 1% of mean)\n")
         (self.records / f"{stem}.md").write_text(text)
@@ -339,7 +340,30 @@ class SamplerOffsetLifecycleTests(LifecycleTestCase):
 
     def test_superseded_only_corner_is_missing_evidence(self) -> None:
         self.write_offset("2026-01-01-sampler-dff-mc-offset-01", "superseded", 1.70)
-        with self.assertRaisesRegex(RuntimeError, "no valid .* at corner"):
+        with self.assertRaisesRegex(
+            RuntimeError, r"no valid record matches .*\(every match is superseded\)"
+        ):
+            wce._sampler_offset(self.CORNER)
+
+    def test_record_at_another_corner_is_not_selected(self) -> None:
+        # Valid and current, but `tt/125/3.30` -- not the requested corner.
+        self.write_offset("2026-01-01-sampler-dff-mc-offset-01", "valid", 1.70,
+                          temperature="125")
+        with self.assertRaisesRegex(RuntimeError, f"no valid .* record at {self.CORNER}"):
+            wce._sampler_offset(self.CORNER)
+
+    def test_malformed_corner_on_newest_record_names_it(self) -> None:
+        # The pre-#861 hand-rolled selection skipped a record whose corner it
+        # could not parse, silently falling back to the OLDER record and
+        # reporting its number as if it were current. The shared reader's
+        # frontmatter-only `parse_corner` raises instead, naming the record.
+        self.write_offset("2026-01-01-sampler-dff-mc-offset-01", "valid", 1.70)
+        self.write_offset("2026-01-02-sampler-dff-mc-offset-01", "valid", 1.80,
+                          temperature="twenty-seven")
+        with self.assertRaisesRegex(
+            RuntimeError,
+            r"2026-01-02-sampler-dff-mc-offset-01: malformed `temperature: twenty-seven`",
+        ):
             wce._sampler_offset(self.CORNER)
 
     def test_body_status_line_does_not_override_frontmatter(self) -> None:
@@ -358,6 +382,30 @@ class SamplerOffsetLifecycleTests(LifecycleTestCase):
                 self.write_offset(stem, status, 1.70)
                 with self.assertRaisesRegex(RuntimeError, stem):
                     wce._sampler_offset(self.CORNER)
+
+
+class SupplySweepTests(unittest.TestCase):
+    """``--supply-sweep`` is a read-only report over the committed records."""
+
+    def test_sweep_prints_every_corner_and_power_returned(self) -> None:
+        out = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(wce, "load", lambda glob: grid_records()))
+            stack.enter_context(mock.patch.object(wce, "shipped_ring_count", lambda: RINGS))
+            stack.enter_context(mock.patch.object(wce, "starved_cell_constants",
+                                                  lambda: (1.8, 1.9)))
+            stack.enter_context(contextlib.redirect_stdout(out))
+            wce.report_supply_sweep(2000.0)
+        text = out.getvalue()
+        self.assertIn("not an SP 800-90B entropy assessment", text)
+        self.assertIn("held fixed", text)
+        rows = [l for l in text.splitlines() if l[:2] in ("tt", "ff", "ss")]
+        self.assertEqual(len(rows), 27)
+        # Power returned is zero at the 3.63 V reference and positive below it.
+        ref = next(l for l in rows if l.startswith("ss/125") and " 3.63 " in l).split()
+        low = next(l for l in rows if l.startswith("ss/125") and " 2.97 " in l).split()
+        self.assertEqual(float(ref[4]), 0.0)
+        self.assertGreater(float(low[4]), 0.0)
 
 
 class DefaultRateTests(unittest.TestCase):

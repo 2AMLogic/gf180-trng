@@ -40,8 +40,11 @@ each region against the PDK's own standard-cell LEF and against measured
 device footprints, generates a guard ring per region, composes them into one
 stream with a declared isolation channel between neighbours, runs DRC on the
 result, and compares everything against the committed artefacts under
-[`reports/`](reports/). It prints `PASS` and exits 0 only if the composed
-abstract is DRC-clean **and** the committed artefacts still match.
+[`reports/`](reports/). It prints `PASS` and exits 0 only if composing the
+regions introduces no DRC violation beyond each assembled region's own
+standalone baseline — `reports/floorplan.drc.json`'s own
+`new_violations_from_composition`, not raw DRC-cleanliness of the composed
+abstract — **and** the committed artefacts still match.
 
 Like `layout/verify.py` it **skips with exit 0** when `klt` or the PDK is
 absent, and `--require-tools` turns that skip into a failure. A skip is not a
@@ -811,13 +814,15 @@ pre-synthesis prediction it was.
   in the repository, already guarded by `sim/tests/test_power_rollups.py`.
 - Placement utilisation is reported at both 60 % and 80 %, per [DR-0008]'s
   convention; the floorplan geometry is built at 60 %.
-- **`ring1`/`ring2`/`combiner_sampler`'s guarded footprint is not from this
-  model.** Every other region's guarded footprint is sized from this
-  section's own sqrt(cell_area / utilisation) square, same as always —
-  `ring1`/`ring2` (issue #119) and `combiner_sampler` (issue #135) are the
-  exceptions: once each had committed, DRC-clean, LVS-matching assembled
-  geometry, its real bounding box (read from the committed GDS via
-  `klt stats`) replaced the square estimate for that region only.
+- **No region's guarded footprint is from this model.** Every declared
+  region's guarded footprint is sized from its own committed, DRC-clean,
+  LVS-matching assembled geometry's real bounding box (read from the
+  committed GDS via `klt stats`) — `ring1`/`ring2` since issue #119,
+  `combiner_sampler` since #135, `digital` since #209/#210. A region
+  without a mapping in `ASSEMBLED_RING_GDS` is a build error that names
+  the region (issue #1045 retired the sqrt(cell_area / utilisation)
+  square such a region used to be sized from; the estimate itself is
+  still published per region, under `cell_area_um2`/`placed_area_um2`).
     - `ring1`/`ring2`: `layout/rings/ro_ring11/` (#110/#120) and
       `layout/rings/ro_ring11_ring2/` (#118), real bbox **78.9 × 4.75 µm**
       each — the estimate would have given 19.37 × 19.37 µm each, a
@@ -833,7 +838,7 @@ pre-synthesis prediction it was.
       as #209 anticipated).
 
   (See `region.footprint_source` in [`reports/area.json`](reports/area.json)
-  for the exact numbers and which regions use which method.) Each region's
+  for the exact numbers and each footprint's provenance.) Each region's
   *guarded* (outer) footprint is still sized from that same real bbox
   (**80.9 × 6.75 µm** guarded for each ring, **280.9 × 17.64 µm** guarded for
   `combiner_sampler`, `GUARD_RING_WIDTH_UM` = 1.0 µm in on every side) —
@@ -1231,17 +1236,17 @@ stdlib-only, no `klt`/PDK needed (`npm run check:floorplan-netlist`, run on
 every push/PR); `--write` regenerates the composed reference at
 [`trng_floorplan.lvs_reference.spice`](trng_floorplan.lvs_reference.spice).
 
-**The sixteen declared nets**, condensed from the module's own table
-(supply/ground first, since they are the constraint most likely to be
-gotten wrong):
+**The declared nets** (`npm run check:floorplan-netlist` prints how many),
+condensed from the module's own table (supply/ground first, since they are
+the constraint most likely to be gotten wrong):
 
 | net | crosses | layer role | why |
 |---|---|---|---|
 | `vddr1` | chip pin → `ring1.vddr` | Metal2 | own star branch (Mechanism 2) |
 | `vddr2` | chip pin → `ring2.vddr` | Metal2 | own star branch |
 | `vdd` | chip pin → `combiner_sampler.vdd` | Metal2 | own star branch, also feeds the two DR-0018 `ro_buf` instances |
-| `vddd` | chip pin → `digital`'s own implicit PDN net | Metal4/Metal5 transition | own star branch; `digital`'s committed reference has no `.SUBCKT` `vddd` pin to wire against (SPECIALNETS-only, see `layout/digital/README.md#power`) |
-| `vss` | shared return: `ring1`/`ring2`/`combiner_sampler`'s own `vss` pins, plus `digital`'s implicit ground | Metal2 + PDN transition | the one deliberately shared net (Mechanism 2) |
+| `vddd` | chip pin → `digital.vddd`, a real `.SUBCKT trng_top` pin since [#224](https://github.com/2AMLogic/gf180-trng/issues/224) | Metal5 PDN strap | own star branch; the tie docks onto the east end of the lowest of `digital`'s own Metal5 PDN straps (`digital_pdn_strap_bands`) — see `interregion.py`'s own "The `digital` PDN tie" docstring section |
+| `vss` | shared return: `ring1`/`ring2`/`combiner_sampler`/`digital`'s own `vss` pins — all four real `.SUBCKT` pins since #224 | Metal5 PDN strap | the one deliberately shared net (Mechanism 2); its `digital` end docks onto a PDN strap the same way `vddd`'s does |
 | `en1` / `en2` | chip pin → `ring1.en` / `ring2.en` | Metal1 | ring enable, no fan-out |
 | `ro1` | `ring1.ro` → `combiner_sampler.rn1`, **spans `ring2`'s own region** | Metal2 | entropy tap; the one long-haul route in this table — see below |
 | `ro2` | `ring2.ro` → `combiner_sampler.rn2` | Metal1 | entropy tap, single adjacent channel |
@@ -1249,7 +1254,6 @@ gotten wrong):
 | `rst_n` | chip pin → `digital.rst_n` → `combiner_sampler.rst_n` | Metal4 transition | same topology as `clk` |
 | `raw_bit` / `raw_valid` | `combiner_sampler` → `digital` | Metal4 transition | raw sampler tap |
 | `ring_bit1` / `ring_bit2` | `combiner_sampler` → `digital` (`ring_bit[0]` / `ring_bit[1]` on the digital side — the two committed references spell this pin differently, resolved here rather than by renaming either) | Metal4 transition | DR-0016 per-ring liveness taps |
-| `vsubs` | `ring1`/`ring2`/`combiner_sampler`'s own substrate-global pins | guard-ring tap (no metal route) | not in the design's own schematic at all — a layout-LVS-reference-only artifact of the extraction deck's synthesized substrate handle (`layout/verify.py`'s own `device.body_unverified` disclosure); declared purely so the composed reference has a complete pin list for these three regions |
 
 **The four supply branches must never merge before a star point.**
 `vddr1`, `vddr2`, `vdd` and `vddd` are declared as four separate, disjoint
@@ -1358,12 +1362,11 @@ share, or that broke a guard ring. Neither happens here:
 
 - **Every crossing is on Metal3/Metal4, never on Metal1** — the guard rings'
   own layer. Each tap loop stays geometrically and electrically continuous;
-  no guard ring is cut, bridged, or tied to any drawn net. (`vsubs`, the
-  substrate global, is declared by phase 1 with `layer_role:
-  "guard_ring_tap"` and is deliberately **not** drawn as metal — tying a
-  guard ring to a region's `vss` would merge the extraction deck's own
-  synthesized substrate handle into `vss`, which is precisely the kind of
-  merge the composed LVS exists to catch.)
+  no guard ring is cut, bridged, or tied to any drawn net. (Tying one to a
+  region's `vss` would merge the extraction deck's own synthesized substrate
+  handle into `vss`, which is precisely the kind of merge the composed LVS
+  exists to catch. Since #705 there is no substrate net declared to route
+  either: every cell draws its own tap.)
 - **`ro1` never passes over `ring2` at all.** Phase 1 flagged it as the one
   long-haul route (`spans_regions: ["ring2"]`) and asked for Metal2 so it
   would not share Metal1 with `ring2`'s own chain wiring. It is routed under
@@ -1415,10 +1418,11 @@ return.
 real `.SUBCKT trng_top` pins," not "leave the tie undrawn permanently"):**
 `layout/digital/lvs.py` now reads the two supply net names out of the
 committed `place_and_route.json`'s own `power` block and promotes both to
-real top-level pins on both sides of `digital`'s own standalone LVS (see
-that script's own module docstring's "`vddd`/`vss` are real top-level pins
-too" section and [`layout/digital/README.md#lvs`](../digital/README.md#lvs)
-for the re-run report). `design/floorplan_netlist.py` declares both as
+real top-level pins in the SPICE reference that the floorplan compares
+against (see [`layout/digital/README.md#power-pins-in-the-spice-reference`](../digital/README.md#power-pins-in-the-spice-reference)
+for how the two supply pins enter that header, and
+[`layout/digital/README.md#lvs`](../digital/README.md#lvs) for the re-run
+report). `design/floorplan_netlist.py` declares both as
 ordinary `endpoints` of `digital` — the `implicit_regions` field is gone
 entirely, because there is no longer a connection this module cannot
 mechanically check against a real `.SUBCKT` pin. `layout/floorplan/
@@ -1454,6 +1458,11 @@ which the first top-pin wrap column (`EAST_RISER_CLEAR_UM` east of
 `digital`'s content) clears the eastmost `combiner_sampler` riser column
 (`CS_CHANNEL_RISER_X`) by `metal3.space.1` plus a margin, so the two column
 sets are separated by construction and changing either table re-derives it.
+The derivation is unconditional, but the wrap column it reasons about only
+exists when the run places signal pins on the top edge; the committed DEF
+places all six on the bottom edge, so there is currently no wrap column to
+clear and the bound is satisfied with room to spare (see
+"**`clk`/`rst_n` and DR-0012-clock**" below).
 [`docs/area-floorplan-arrangement-2026-11-09.md`](../../docs/area-floorplan-arrangement-2026-11-09.md)
 measured that the same placement with a hand-picked overhang composes; here
 the overhang is an output.
@@ -1461,7 +1470,9 @@ the overhang is an output.
 **The tie.** The single 0.30 µm Metal3 riser with one Via3 at each end was the
 dominant term of the digital supply IR drop and lengthened with the stack. It
 is replaced by one **2 µm wide Metal3 riser per net on the stack's east
-flank**, east of every top-pin wrap column (`pdn_riser_x_local`), landing
+flank**, east of every top-pin wrap column that exists
+(`pdn_riser_x_local`; the committed bottom-edge placement has none, and
+`test_pdn_risers_clear_every_wrap_column` ties the two together), landing
 through a four-cut Via3 row on the Metal4 trunk and a 16-cut Via3 + 16-cut Via4
 array on a Metal4 pad, and docking onto the **east end** of the net's lowest
 Metal5 PDN strap with a Metal5 rectangle as tall as the strap. The digital
@@ -1485,11 +1496,35 @@ horizontal ones.
 **`clk`/`rst_n` and DR-0012-clock.** The rationale
 `test_clk_and_rst_n_never_run_west_of_the_combiner_sampler_region` encodes is
 that the sample clock reaches the samplers from the `digital` side, never
-across a ring's isolation channel. It still holds: both trunks' west ends are
-the first wrap column, east of the strip (`test_interregion.py` also asserts
-this with the strip's east edge, not only `combiner_sampler`'s west edge). The
-test was not loosened; its helper no longer derives `combiner_sampler`'s east
-edge from the neighbouring region, which is no longer the neighbour.
+across a ring's isolation channel. It still holds — but the bound that
+enforces it is `combiner_sampler`'s own **west** edge, not the strip's east
+edge, and there is no wrap column in this picture at all. The committed DEF
+places all six inter-region signal pins on `digital`'s **bottom** edge, so
+both trunks drop straight into the `combiner_sampler | digital` channel
+rather than wrapping the east flank: `reports/interregion.json` reports zero
+endpoint `legs`, and the `digital` anchors are six `digital_pin` plus two
+`digital_pdn_strap`, with no `digital_pin_top`. Measured on the committed
+stream, `clk`'s digital-side riser sits at x = 270.63 µm against a
+`combiner_sampler` west edge of 231.24 µm and an east edge of 297.9 µm — east
+of the west edge, and west of the east edge.
+
+`test_clk_and_rst_n_stay_clear_of_both_ring_channels` is what asserts this
+mechanically, bounding the `digital`-side riser at `combiner_sampler`'s west
+edge. **It replaced `test_clk_and_rst_n_stay_east_of_the_strip`, which
+asserted the strictly stronger east-edge bound: [#866] loosened the assertion
+deliberately** ([DR-0035]). The stronger bound held only because the previous
+place-and-route run happened to put these pins on the top edge, where they
+wrapped the east flank. [`build.py`](../digital/build.py) sends `place_pins`
+no `io.pin_constraints`, so the edge is a property of the run rather than a
+design input, and it has flipped before — [#315] was filed because an earlier
+re-place-and-route moved these same pins from bottom to top. Against a
+bottom-edge placement the east-edge assertion is unsatisfiable (270.63 µm <
+297.9 µm), while the constraint this section documents — east of
+`combiner_sampler`'s own west edge, out of both ring isolation channels — is
+satisfied by either placement. Pinning the edge remains a live option, but it
+needs an explicit `io.pin_constraints` and its own rationale rather than
+being adopted as a side effect of a regeneration; [DR-0035] argues that
+alternative and rejects taking it silently.
 
 Consumers made stale by the new stream: the extracted full-chip PEX inputs
 and the `sim/tb/*-extracted-fullchip` testbenches (not re-simulated; see
@@ -1716,9 +1751,22 @@ itself change this count).
 
 ### DRC and LVS over the routed result
 
-- `klt drc` over the composed, routed stream: **clean, 0 violations**, and
-  0 beyond each assembled region's own standalone baseline
-  ([`reports/floorplan.drc.json`](reports/floorplan.drc.json)).
+- `klt drc` over the composed, routed stream: **not clean**, and **0 beyond
+  each assembled region's own standalone baseline** — the second clause is
+  what this check establishes, and it is the one that still holds.
+  [`reports/floorplan.drc.json`](reports/floorplan.drc.json) reads
+  `status: violations`, `violation_count: 2721`, all of them the
+  `comp.tap_distance.{nwell,psub}.mv.1` latch-up tie-distance class (1432
+  `nwell` + 1289 `psub`), inherited from the assembled regions' own
+  standalone DRC — overwhelmingly the `digital` region's — and recorded as
+  known violations tracked by [#449]/[#717], not exempted. Composing the
+  regions together introduced none of them:
+  `new_violations_from_composition.count` is `0`, against the baseline of
+  1432 `nwell` + 1305 `psub` those regions already carry on their own.
+  Figures read at this tree, from the report as regenerated by `c1749815`,
+  2026-11-13, under the nightly klt `0.9.1` toolchain — these counts move
+  with every chain re-run, so re-read them from the committed report rather
+  than trusting this prose.
 - `klt lvs` of the extracted netlist against phase 1's own
   [`trng_floorplan.lvs_reference.spice`](trng_floorplan.lvs_reference.spice),
   both sides flattened: **match**
@@ -1796,8 +1844,8 @@ numbers, mutated in a temp dir (no committed file is touched): a baseline with
 a shared two-stack `vss` is clean; removing Via1 under one `vss` stack gives
 `erc.unconnected_net`; a Metal4 bar across two trunks (`vddr1`/`vddr2`, and
 separately `vdd`/`vddd`) gives `erc.supply_short`; a trunk with no label gives
-`erc.unconnected_net`. They need the pinned klt first on PATH and skip
-otherwise (`uvx --from "klayout-tools==0.6.0" klt`). No control was run on
+`erc.unconnected_net`. They need a release klt first on PATH and skip
+otherwise (`uvx --from klayout-tools klt`). No control was run on
 the full composed stream.
 
 **Freshness.** `python3 layout/floorplan/floorplan.py` fails when the report's
@@ -1819,29 +1867,42 @@ and the same PDK resolver `layout/verify.py` uses. Verbatim output in
 **Since issue #110, `ring1`/`ring2` carry their own real, placed content;
 since issue #135, so does `combiner_sampler`; since #209/#210, so does
 `digital`** (`layout/digital/trng_top.gds`, the routed digital section).
-Every region in this composed abstract now carries its own real,
-DRC-clean assembled content. This regeneration's own composed abstract is
-fully clean:
+Every region in this composed abstract now carries its own real, placed
+content — and the composed abstract is **not clean**. The committed report
+([`reports/floorplan.drc.json`](reports/floorplan.drc.json)) records
+`status: "violations"`, `violation_count 2721`, every one of them the
+`comp.tap_distance.{nwell,psub}.mv.1` latch-up tie-distance class
+(1432 `nwell` + 1289 `psub`), inherited from the assembled regions' own
+standalone DRC — `digital`'s own `ring_standalone` entry in
+[`reports/ring_fit.json`](reports/ring_fit.json) carries exactly that class
+(2737 = 1432 + 1305), while `ring1`/`ring2`/`combiner_sampler`'s standalone
+entries are clean — and tracked by [#449]/[#717]. What this regeneration's
+own composition check establishes is **0 beyond each assembled region's own
+standalone baseline**:
 
 ```
-composed abstract: status "clean", violation_count 0, rule_counts {}
+composed abstract: status "violations", violation_count 2721, rule_counts {comp.tap_distance.nwell.mv.1: 1432, comp.tap_distance.psub.mv.1: 1289}
 new violations introduced by composing the regions together: 0
 ```
 
-That is a change from what issue #110's own regeneration recorded here
-(`status "violations", violation_count 98`, `rule_counts
+Issue #110's own regeneration, for attributed history, recorded something
+different here (`status "violations", violation_count 98`, `rule_counts
 {metal1.enclosing.contact.1: 10, via1.width.1: 88}` — exactly twice each
 ring's own standalone 49). That 98 was a pre-existing deck-drift gap
 ([klayout-tools#623][kt623], discussed below) between the `klt` build that
 produced `layout/reports/ro_ring11*.drc.json`'s own committed `clean`
-verdict and the `klt` build issue #110's own regeneration ran against; this
+verdict and the `klt` build issue #110's own regeneration ran against;
+neither of those two rules appears in the committed report today, and this
 regeneration's `ring_fit.json` shows `ring1`/`ring2`'s own standalone DRC is
-*also* clean now (`reports/ring_fit.json`'s own `ring_standalone` entries),
-so whatever `klt` build this run resolved on `PATH` evidently carries the
+clean (`reports/ring_fit.json`'s own `ring_standalone` entries), so whatever
+`klt` build this run resolved on `PATH` evidently carries the
 fix for that drift too — see [Tool friction](#tool-friction) for the detail.
-Nothing about `combiner_sampler`'s own placement caused this; it is a
+Nothing about `combiner_sampler`'s own placement caused that 98; it was a
 byproduct of re-running the whole flow against a newer `klt` build,
-surfaced because this issue's own test plan required a full regeneration.
+surfaced because that issue's own test plan required a full regeneration.
+The 2721 the committed report carries now is a different class entirely —
+latch-up tie distance inherited from `digital`'s own standalone DRC
+([#449]/[#717]), not deck drift.
 
 `floorplan.py`'s own pass/fail signal remains **not** "is the composed
 abstract's raw violation count zero", because that is not guaranteed to stay
@@ -1851,14 +1912,16 @@ region's own real content inside its own guard ring, introduce anything
 beyond what that region's own committed GDS already reports on its own"
 (`reports/floorplan.drc.json`'s own `new_violations_from_composition` key,
 and `reports/ring_fit.json`'s own `new_violations_from_fit`, for the same
-question asked pairwise per region). Both report 0 — which, this run,
-happens to coincide with the raw count also being 0.
+question asked pairwise per region). Both report 0 — the raw count this run
+is 2721, not 0, which is exactly why the signal is the delta and not the
+raw count.
 
-**Read the scope off the report, not off this sentence.** The abstract draws
-Comp, Contact and Metal1 only, so the deck checked **three layers** and
-**skipped sixteen rules** for want of the layers they apply to (all upper
-metal, MiM, BJT, poly and n-well). That is in the report's own `coverage`
-block.
+**Read the scope off the report, not off this sentence.** This abstract
+draws the routed digital section as well as the analogue regions, so the
+deck checked **18 layers** and **74 rules**, and **skipped 52 rules** for
+want of any applicable geometry (the MiM, BJT, ESD, fuse, pad, resistor,
+guard-ring-mark and metaltop option layers the stream does not draw). That
+is in the report's own `coverage` block.
 
 **What a clean-relative-to-baseline result here does and does not mean:**
 
@@ -1870,23 +1933,23 @@ block.
   `RING_PLACEMENT_CLEARANCE_UM` establishes (below), introduces no *new*
   rule violation over what that region's own committed GDS already has.
 - It does **not** mean the block is DRC-clean, full stop, as a general
-  property of this check: a DRC run over a
+  property of this check: this regeneration's own raw violation count is
+  2721, none of it new, and a DRC run over a
   floorplan abstract can only check what the floorplan abstract actually
-  contains: three layers (below), not the full deck. That this
-  particular regeneration's own raw violation count happens to be zero too
-  is a fact about this run, not a guarantee `floorplan.py` makes going
-  forward.
+  contains: the 18 checked layers above, not the full deck. That the
+  raw count is non-zero today is a fact about this run, not a quantity
+  `floorplan.py` gates on going forward.
 - It is **not tapeout sign-off**, for all the reasons
   [`layout/README.md`](../README.md) already states: `klt`'s decks are a
   curated subset, not the PDK's own sign-off deck.
 
 The generated streams also cannot be identified to a `klt` build by its own
 version string alone (`klt --version` read `0.1.0` for every build through
-issue #119 — [klayout-tools#306], closed; this regeneration's own
-`klt --version` reads `0.2.0`, and `reports/*.json`'s own
-`provenance.klt_version` field confirms it); `layout/reports/
-environment.json` records the `klt_origin` commit for the same install this
-flow ran on, and every report here carries `klt`'s own `provenance` block
+issue #119 — [klayout-tools#306], closed; this regeneration's own reports
+record `klt` `0.9.1` in their `provenance.klt_version` fields —
+`reports/floorplan.drc.json`'s own `drc.provenance.klt_version`);
+`layout/reports/environment.json` records the `klt_origin` commit for the
+same install this flow ran on, and every report here carries `klt`'s own `provenance` block
 including a content hash of the deck — the content hash, not the version
 string, is what this document actually relies on for reproducibility.
 
@@ -2023,8 +2086,8 @@ mitigation possible and are recorded here only until fixed upstream):
    lvs`'s own ambiguous-net-pairing heuristic turned out to be sensitive to
    the mere *presence* of `digital`'s guard ring in the same top-level
    compare: a single-instance, genuinely-dangling-by-construction cell
-   (`clkload13`, already disclosed in `layout/digital/lvs.py`'s own module
-   docstring) that LVS-matches cleanly on its own flips to a hard,
+   ([`clkload13`](../digital/README.md#clock-load-pin-history))
+   that LVS-matches cleanly on its own flips to a hard,
    unrecoverable `net.split` once the guard ring's one extra, unrelated net
    joins the same comparison — confirmed the underlying digital geometry
    itself is untouched by re-extracting the same content sub-cell back out
@@ -2164,5 +2227,8 @@ would not block that separate question.
 [#256]: https://github.com/2AMLogic/gf180-trng/issues/256
 [#254]: https://github.com/2AMLogic/gf180-trng/issues/254
 [#255]: https://github.com/2AMLogic/gf180-trng/issues/255
-[#256]: https://github.com/2AMLogic/gf180-trng/issues/256
 [#315]: https://github.com/2AMLogic/gf180-trng/issues/315
+[#449]: https://github.com/2AMLogic/gf180-trng/issues/449
+[#717]: https://github.com/2AMLogic/gf180-trng/issues/717
+[#866]: https://github.com/2AMLogic/gf180-trng/issues/866
+[DR-0035]: ../../spec/decision-records/DR-0035-digital-facing-trunk-estimates-follow-the-bottom-edge-pins.md

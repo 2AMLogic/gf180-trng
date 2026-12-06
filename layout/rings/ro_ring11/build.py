@@ -155,8 +155,6 @@ WORK_DIR = REPO_ROOT / "layout" / ".work"
 
 sys.path.insert(0, str(REPO_ROOT))
 
-from layout._klt import klt_version, resolve_pdk  # noqa: E402
-from layout.cells._build_cli import make_pdk_check, make_pdk_main  # noqa: E402
 from layout.rings import _ring_common  # noqa: E402
 
 # --------------------------------------------------------------------------- #
@@ -169,7 +167,7 @@ from layout.rings import _ring_common  # noqa: E402
 # rule those files' own headers state for their schematic sources; klt drc
 # on this module's own output is the check that catches a missed mirror.
 # --------------------------------------------------------------------------- #
-STAGE_BBOX = {"x0": -0.5, "y0": -0.3, "x1": 4.33, "y1": 2.38}
+STAGE_BBOX = {"x0": -0.5, "y0": -0.3, "x1": 5.57, "y1": 2.38}
 #: `a`/`y` are the switching pair's own drawn metal; `vddr`/`vss` are the
 #: starve devices' own rail pads. Y chosen at 1.9/0.2 -- inside both
 #: `ro_stage`'s and `ro_nand2`'s own rail-pad footprints, see NAND_LOCAL.
@@ -179,7 +177,7 @@ STAGE_LOCAL = {
     "vddr": (3.73, 1.9),
     "vss": (3.73, 0.2),
 }
-NAND_BBOX = {"x0": -3.05, "y0": -0.55, "x1": 5.56, "y1": 3.10}
+NAND_BBOX = {"x0": -3.05, "y0": -0.55, "x1": 6.80, "y1": 3.10}
 NAND_LOCAL = {
     "a": (0.59, 1.40),
     "y": (1.38, 1.99),
@@ -261,10 +259,6 @@ def _bboxes_and_locals() -> tuple[dict[str, dict], dict[str, dict]]:
     return _ring_common.bboxes_and_locals(SPEC)
 
 
-def _wiring_shapes(offsets: dict[str, float], locals_: dict[str, dict]) -> list[dict]:
-    return _ring_common.wiring_shapes(SPEC, offsets, locals_)
-
-
 def gds_path() -> Path:
     return SPEC.gds_path()
 
@@ -273,24 +267,14 @@ def build(pdk_variant: str, path: Path | None = None) -> bytes:
     return _ring_common.build(SPEC, pdk_variant, path)
 
 
-# The check/CLI tail is the shared one (`layout/cells/_build_cli.py`, #589);
-# `layout/verify.py`'s `_STALENESS_CHECKS` calls this module's `check()`
-# with no arguments.
-check = make_pdk_check(
-    gds_path=gds_path,
-    build=build,
-    resolve_pdk=resolve_pdk,
-    work_dir=WORK_DIR,
-    top_cell=TOP_CELL,
+# The check/CLI tail is the shared one: `_ring_common.ring_cli` binds
+# `layout/cells/_build_cli.py`'s factories (#589) to this ring's own `SPEC`,
+# which already carries every value the two drivers used to thread by hand
+# (#882). `layout/verify.py`'s `_STALENESS_CHECKS` calls this module's
+# `check()` with no arguments.
+check, main = _ring_common.ring_cli(
+    SPEC,
     script="layout/rings/ro_ring11/build.py",
-)
-main = make_pdk_main(
-    check=check,
-    gds_path=gds_path,
-    build=build,
-    resolve_pdk=resolve_pdk,
-    klt_version=klt_version,
-    top_cell=TOP_CELL,
     description=__doc__.splitlines()[0],
 )
 

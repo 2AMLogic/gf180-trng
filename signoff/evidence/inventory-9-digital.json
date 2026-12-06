@@ -5,9 +5,9 @@
   "gates": [
     {
       "command": "npm run test",
-      "runs_in": ".github/workflows/ci.yml",
+      "runs_in": "sim/check.sh",
       "runs_without_pdk_or_external_tools": true,
-      "note": "sim/tests, including the behavioural testbench drivers; those that need Icarus Verilog self-skip when it is absent"
+      "note": "sim/tests, including the behavioural testbench drivers; those that need Icarus Verilog self-skip when it is absent; runs in the PR-blocking job through `sim/check.sh ci`"
     },
     {
       "command": "sim/selftest.sh --require-pdk",
@@ -39,7 +39,7 @@
         },
         {
           "path": "sim/tb/conditioned-stream-battery/run_battery.py",
-          "sha256": "sha256:dccf247f788b4aa81536aa15538ec58fdcb5a96d730c5ca730454d249eb946d1"
+          "sha256": "sha256:b5283a195873395dc1209ee8e1ba228dbd26f82872476e07792a68c51a597197"
         }
       ]
     },
@@ -55,7 +55,7 @@
         },
         {
           "path": "sim/tb/conditioner-crc32/run_demo.py",
-          "sha256": "sha256:0b46d87e9378f5fd0eaa1dce7b3e8a9158eefdfd93deee5bbfb63f395b31f7d0"
+          "sha256": "sha256:4a3e328bdedf02bc2591fe3619510651ec07866f6d2f97e94bee369d5edf4064"
         },
         {
           "path": "sim/tb/conditioner-crc32/source_model.py",
@@ -79,11 +79,11 @@
       "files": [
         {
           "path": "sim/tb/digital-power-by-block/README.md",
-          "sha256": "sha256:49601c8bc39bc961f78d1f723760f352a81a14e9b10196b945365abc5ad4870c"
+          "sha256": "sha256:658f74d994d64e655502b539e97a8c74571c01ddb32d2c641a1d39a6f2a35917"
         },
         {
           "path": "sim/tb/digital-power-by-block/run_by_block.py",
-          "sha256": "sha256:23c6e8c986a07a08752d0c1df1a02c55130d4ea7dc6f4da04dd30c0239fb4042"
+          "sha256": "sha256:2e391eb254faa5ee416b81a0bbd9f11167959f4aa83f56abb33b81924a9e8400"
         }
       ]
     },
@@ -99,11 +99,11 @@
         },
         {
           "path": "sim/tb/digital-sta-power/activity.py",
-          "sha256": "sha256:fb4c797d896d12a79a92a48049e0a99bcaaada4fb46469100f1b752e8faa9520"
+          "sha256": "sha256:d29395d9f427aa9b975d75f5f5529be8e02f0673d90b7f001d47cf8c51da35a0"
         },
         {
           "path": "sim/tb/digital-sta-power/activity_power.py",
-          "sha256": "sha256:b0e3cf98f84f2d4ea9284be4c7489f80f1c04f8e473df85574fb554c261866bd"
+          "sha256": "sha256:96b301fc97dfc6c2eca7ed3f52917b82d7a5dbeff378e1950e1494cc144130f7"
         },
         {
           "path": "sim/tb/digital-sta-power/activity_tb.v",
@@ -111,15 +111,15 @@
         },
         {
           "path": "sim/tb/digital-sta-power/max_transition_probe.py",
-          "sha256": "sha256:aa55b5bcc44bc4c73e865731b3d96d07d678ef5289dfa902bd15fcd3782ee007"
+          "sha256": "sha256:e36f0c3f5ef627e0b074aa04fbce274455415fa1b19244d04031de12a74149ec"
         },
         {
           "path": "sim/tb/digital-sta-power/run_sta.py",
-          "sha256": "sha256:f01bc3932bb55d3a7aa9e59be91dc5b041d7e5d6d487106b6b11c292b65ea3c2"
+          "sha256": "sha256:dd8e6b945b4ee61fb28accf3fdd26ab5b9fcd3e3ef076a5757f9a041bf450656"
         },
         {
           "path": "sim/tb/digital-sta-power/sdc_treatment_probe.py",
-          "sha256": "sha256:bb07d31508cf9e76ffbddd63d9f298eae54c75c03cc1e64b285e0085a4c3edcc"
+          "sha256": "sha256:58e97d3288ce8bafaf1361ab5616c75a66061bbcbb63d5a21e9651215e5631e6"
         }
       ]
     },
@@ -139,7 +139,7 @@
         },
         {
           "path": "sim/tb/health-test-fault-injection/run_demo.py",
-          "sha256": "sha256:bfe627c54b6dd670e6bf95521903a53741b9fd3a1b6d36598d0755bd6cf79a56"
+          "sha256": "sha256:2ecf6155bccff87abd121a1f6f45c5da238e2fc0f20e6bc9f649625aed8116eb"
         },
         {
           "path": "sim/tb/health-test-fault-injection/tb_rtl_equivalence.v",
@@ -159,7 +159,7 @@
         },
         {
           "path": "sim/tb/interface-regfile/run_demo.py",
-          "sha256": "sha256:c982382a84b2416dfa45c0402f2c53e486b1f84e78ec4f2b2bd88d7ce651c23c"
+          "sha256": "sha256:76968c14d4315f57480aa0d5135fa8b3d2e03712d07733fdf378a9a80ef77bb3"
         },
         {
           "path": "sim/tb/interface-regfile/tb_rtl_equivalence.v",
@@ -203,7 +203,7 @@
         },
         {
           "path": "sim/tb/ring-liveness-fault-injection/run_demo.py",
-          "sha256": "sha256:481baa9f5350a16ddf0a017f111eb5a37b5b83e11a91e56dece11343bfeaf081"
+          "sha256": "sha256:4ec9366d226946affe2f4f5dfb25b9dd8bd27baed19791b31be167837d92278f"
         },
         {
           "path": "sim/tb/ring-liveness-fault-injection/tb_rtl_equivalence.v",
@@ -227,7 +227,7 @@
         },
         {
           "path": "sim/tb/smoke-trng-top/run_demo.py",
-          "sha256": "sha256:3a5a577e61f9dd0fe564d95e34a530e14383915dd43ce81e886e339907a32f1d"
+          "sha256": "sha256:fddde988d4c16b44395250e8db3fbb3bd0551426573ea609dcf719043f8c88c9"
         }
       ]
     },
@@ -254,7 +254,7 @@
       "files": [
         {
           "path": "sim/tb/trng-top-post-route/README.md",
-          "sha256": "sha256:b8fd34ddefd700da81eb37ce97b87ac76de3a084af3a6a94e9b395c32b36dc23"
+          "sha256": "sha256:695e4db7d006ed9d388c30292291d9463c6cef0a4caa18511f6e1133a95a59cd"
         },
         {
           "path": "sim/tb/trng-top-post-route/activity_workloads.py",
@@ -274,7 +274,7 @@
         },
         {
           "path": "sim/tb/trng-top-post-route/run_demo.py",
-          "sha256": "sha256:8a85b0491e91fb8e9f7b486f4875e4ab4374e6bb660d324f73262b14c4ff559a"
+          "sha256": "sha256:dab3e4fb0b79c933a5793e7c238df8e9b870b4e15b9b4a099993347edc3ec01f"
         },
         {
           "path": "sim/tb/trng-top-post-route/scenarios.py",
@@ -286,11 +286,11 @@
   "cold_start_docs": [
     {
       "path": "README.md",
-      "sha256": "sha256:6d094502fa05bdcc9aaf9951bffd4b7565c0693ee38dac188bd0a7d6e8c60750"
+      "sha256": "sha256:ec9974ca7953db1bdbab8441e21a329823411bf42b5075a1ab2bdfc88449c146"
     },
     {
       "path": "sim/README.md",
-      "sha256": "sha256:39da1c2f6675e5ff17422a2126d7e2b4cf82730a840952a415e8588fbeb60547"
+      "sha256": "sha256:968bf4094998656fdabb250518cea1d044f51f1620bea448944c36cca9e144f8"
     }
   ]
 }

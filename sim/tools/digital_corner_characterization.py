@@ -157,18 +157,18 @@ def estimate_fifo_depth() -> int:
 RECORDED = {
     "corner_count": 15,
     "setup_binding_corner": "ss_125C_3v00/rc-max",
-    "setup_binding_slack_ns": 30.84113,
+    "setup_binding_slack_ns": 31.90722,
     "hold_binding_corner": "ff_n40C_3v60/rc-min",
-    "hold_binding_slack_ns": 0.69456,
-    "fmax_floor_mhz": 52.19495,
+    "hold_binding_slack_ns": 0.69529,
+    "fmax_floor_mhz": 55.27010,
     "fmax_floor_corner": "ss_125C_3v00/rc-max",
-    "cell_area_um2": 60_743.69,
-    "area_ratio_vs_inventory": 1.82805,
-    "power_1mhz_max_w": 3.39350e-4,
+    "cell_area_um2": 60_323.15,
+    "area_ratio_vs_inventory": 1.81539,
+    "power_1mhz_max_w": 3.38115e-4,
     "power_1mhz_max_corner": "ff_125C_3v60/rc-max",
-    "leakage_max_w": 7.61659e-6,
+    "leakage_max_w": 7.57916e-6,
     "leakage_max_corner": "ff_125C_3v60",
-    "leakage_max_current_a": 2.11572e-6,
+    "leakage_max_current_a": 2.10532e-6,
     # [#255] re-synthesized and re-placed-and-routed at DR-0020's ratified
     # `FIFO_DEPTH = 2`, reusing `layout/digital/build.py`'s existing
     # `CONSTRAINTS` (`max_transition_ns`/`max_capacitance_pf`, [#240]) --
@@ -216,7 +216,7 @@ RECORDED = {
     # to the OpenROAD build rather than to the netlist -- see the document's
     # section 0b for the three-way table.
     "max_transition_violating_corners": 0,
-    "max_transition_worst_slack_ns": 3.107105,
+    "max_transition_worst_slack_ns": 3.065044,
     "max_transition_worst_corner": "ff_n40C_3v60/rc-max",
     "max_transition_worst_violating_pins": 0,
     # No violating pin is on one of the six #233 trunk nets, at any corner --
@@ -229,6 +229,16 @@ RECORDED = {
     # OpenROAD build (26Q3-1510) was used; every figure above moved by < 3 %
     # except the leakage pair (-2.9 %), and the max_transition count stays 0;
     # the worst-slack corner moved back to `ff_n40C_3v60/rc-max`.
+    #
+    # [#866] re-synthesized and re-placed-and-routed under the toolchain
+    # `.github/workflows/pdk-nightly.yml` actually installs -- Yosys 0.69
+    # (`yowasp-yosys==0.69.0.0.post1233`) instead of the 0.67+post local
+    # source build #709 used, and klayout-tools 0.9.1 instead of 0.6.0 --
+    # because the committed netlist was off that pin and the nightly's
+    # synthesis staleness guard had been red since 2026-11-04. Same OpenROAD
+    # build (26Q3-1510), same instance count (1395), different cell mix;
+    # every figure above moved by < 6 % (Fmax floor +5.9 %, the largest), the
+    # binding corners are unchanged, and the max_transition count stays 0.
 }
 
 #: Fractional tolerance for the numeric gates above. The analysis is
@@ -829,49 +839,45 @@ def estimate_comparison(records: list[Record]) -> list[dict]:
 # --------------------------------------------------------------------------- #
 
 
-def _w(x: float) -> str:
-    for unit, scale in (("W", 1.0), ("mW", 1e-3), ("uW", 1e-6), ("nW", 1e-9)):
+def _si(x: float, unit: str) -> str:
+    for prefix, scale in (("", 1.0), ("m", 1e-3), ("u", 1e-6), ("n", 1e-9)):
         if abs(x) >= scale:
-            return f"{x / scale:.4g} {unit}"
-    return f"{x:.3g} W"
+            return f"{x / scale:.4g} {prefix}{unit}"
+    return f"{x:.3g} {unit}"
+
+
+def _w(x: float) -> str:
+    return _si(x, "W")
 
 
 def _a(x: float) -> str:
-    for unit, scale in (("A", 1.0), ("mA", 1e-3), ("uA", 1e-6), ("nA", 1e-9)):
-        if abs(x) >= scale:
-            return f"{x / scale:.4g} {unit}"
-    return f"{x:.3g} A"
+    return _si(x, "A")
 
 
-def report(records: list[Record], with_estimate: bool,
-           historical: bool = False) -> None:
-    t = timing(records)
-    a = area(records)
-    p = power(records)
-
+def _print_header(records: list[Record], a: dict, *, historical: bool) -> None:
+    if historical:
+        print(HISTORICAL_BANNER)
+    print(f"digital section, {len(records)} gate-level corners "
+          f"(DR-0021), OpenROAD {records[0].fields['openroad']}")
     if historical:
         # A historical family may mix routed-DUT revisions, so no single SHA
         # can stand for it: say so up front and list every revision present.
         revisions = dut_revisions(records)
-        print(HISTORICAL_BANNER)
-        print(f"digital section, {len(records)} gate-level corners "
-              f"(DR-0021), OpenROAD {records[0].fields['openroad']}")
         print(f"DUT: layout/digital/trng_top.def, {len(revisions)} revision(s) "
               f"across these records -- {a['measured_instances']} placed "
               f"instances, {a['measured_library']}")
         for sha, corners in revisions.items():
             print(f"  @ {sha[:12]}  {len(corners):2d} corner(s): "
                   + ", ".join(corners))
-        print()
     else:
-        print(f"digital section, {len(records)} gate-level corners "
-              f"(DR-0021), OpenROAD {records[0].fields['openroad']}")
         print(f"DUT: layout/digital/trng_top.def @ "
               f"{records[0].fields['netlist_sha'][:12]} "
               f"-- {a['measured_instances']} placed instances, "
               f"{a['measured_library']}")
-        print()
+    print()
 
+
+def _print_timing(t: dict) -> None:
     print(f"== Timing (constraint {t['constraint_ns']:g} ns = "
           f"{t['constraint_mhz']:g} MHz, propagated clock, extracted parasitics) ==")
     print(f"{'corner':28s} {'setup':>9s} {'hold':>8s} {'skew':>7s} "
@@ -890,7 +896,8 @@ def report(records: list[Record], with_estimate: bool,
           f"{t['unconstrained_endpoints']:.0f}")
     print()
 
-    m = max_transition(records)
+
+def _print_max_transition(m: dict) -> None:
     print("== The library's own max_transition check (section 2a, #237/#240) ==")
     if not m["rows"]:
         print("  no live record carries the check -- it postdates this family")
@@ -917,6 +924,8 @@ def report(records: list[Record], with_estimate: bool,
             print("  the per-net decomposition this summary is the record-side half of.")
     print()
 
+
+def _print_area(a: dict) -> None:
     print("== Area (standard-cell area; NOT die area) ==")
     print(f"  measured, placed  {a['measured_cell_area_um2']:10.1f} um^2  "
           f"({a['measured_instances']} instances, {a['measured_library']}, "
@@ -947,6 +956,8 @@ def report(records: list[Record], with_estimate: bool,
           "not a result")
     print()
 
+
+def _print_power(p: dict) -> None:
     print(f"== Power ({p['activity_note']}) ==")
     print(f"{'corner':28s} {'@1MHz':>10s} {'@20MHz':>10s} {'clock':>9s} "
           f"{'leakage':>9s} {'I_leak':>9s}")
@@ -961,11 +972,8 @@ def report(records: list[Record], with_estimate: bool,
           f"{_w(p['max_leakage_w'])} = {_a(p['max_leakage_a'])}")
     print()
 
-    if not with_estimate:
-        print("(--estimate adds the library-based estimate comparison; it needs "
-              "the PDK's 7-track liberty libraries)")
-        return
 
+def _print_area_crosscheck(a: dict) -> None:
     x = area_crosscheck(
         a["measured_cell_area_um2"], a["estimate_cell_area_um2"],
         a["estimate_cells"], resolve_pdk_root(),
@@ -983,6 +991,8 @@ def report(records: list[Record], with_estimate: bool,
           f"{x['liberty_vs_openroad_rel'] * 100:.4f} % apart")
     print()
 
+
+def _print_estimate_comparison(records: list[Record], a: dict) -> None:
     print("== Measured vs design/digital_power_estimate.py, both at 1 MHz ==")
     print(f"{'corner':16s} {'measured':>10s} {'est(gated)':>11s} "
           f"{'est(ungated)':>13s} {'x gated':>8s} {'x ungated':>10s} "
@@ -1006,6 +1016,27 @@ def report(records: list[Record], with_estimate: bool,
               "recorded before; the ratios quoted in "
               "sim/characterization-digital-sta-area-power.md are the "
               "like-for-like ones.")
+
+
+def report(records: list[Record], with_estimate: bool,
+           historical: bool = False) -> None:
+    t = timing(records)
+    a = area(records)
+    p = power(records)
+
+    _print_header(records, a, historical=historical)
+    _print_timing(t)
+    _print_max_transition(max_transition(records))
+    _print_area(a)
+    _print_power(p)
+
+    if not with_estimate:
+        print("(--estimate adds the library-based estimate comparison; it needs "
+              "the PDK's 7-track liberty libraries)")
+        return
+
+    _print_area_crosscheck(a)
+    _print_estimate_comparison(records, a)
 
 
 # --------------------------------------------------------------------------- #

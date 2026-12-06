@@ -131,7 +131,7 @@ disambiguation still fails" below.
   corresponding leaf cell's already-extracted unambiguous local label
   position plus that block's own `row_offsets()` X offset) and matches
   them positionally -- it does not rely on the "wrap link" structural
-  argument alone, though the two agree. `en`, `vddr`, `vss`, `vsubs` are
+  argument alone, though the two agree. `en`, `vddr`, `vss` are
   each already uniquely named (only one physical net carries that name in
   this block) and need no positional resolution.
 - **`combiner_sampler`** (`_resolve_combiner_sampler_ports`): two nets
@@ -141,8 +141,8 @@ disambiguation still fails" below.
   `ring_bit1`/`ring_bit2`). Each is resolved the same way: that instance's
   own row offset (`combiner_sampler/build.py`'s `ROW_ORDER`/`row_offsets()`)
   plus the leaf cell's (`ro_buf`'s `a`, `sampler_dff`'s `q`) already-
-  extracted unambiguous local label position. `clk`, `rst_n`, `vss`,
-  `vsubs` are each already uniquely named; `vdd` is uniquely named `d|vdd`
+  extracted unambiguous local label position. `clk`, `rst_n`, `vss`
+  are each already uniquely named; `vdd` is uniquely named `d|vdd`
   (merged with `xsv`'s own `d` pin, tied straight to `vdd` by the schematic
   -- `combiner_sampler/build.py`'s own `INSTANCE_NETS["xsv"]`). `ro1`,
   `ro2`, `xo` (each a genuine 2-3-terminal internal net inside this block)
@@ -158,8 +158,10 @@ per-block wrapper `.subckt` (`_ring_routed_subckt`/
 those names to that one instance automatically, so two ring instances (or
 two chip copies) never collide even though both wrappers reuse `n1..n10`.
 The wrapper's own *exposed* ports are exactly the block's true I/O
-(`en ro vddr vss vsubs` for a ring; `rn1 rn2 vdd vss clk rst_n raw_bit
-raw_valid ring_bit1 ring_bit2 vsubs` for `combiner_sampler`) -- everything
+(`en ro vddr vss` for a ring; `rn1 rn2 vdd vss clk rst_n raw_bit
+raw_valid ring_bit1 ring_bit2` for `combiner_sampler`; `vsubs` is no longer
+a port since the layout carries well and substrate taps (#705) -- it survives
+only as the extracted netlists' `.GLOBAL` substrate reference) -- everything
 downstream (`ro_array_core.routed.extracted.spice`, `sampler_core.
 routed.extracted.spice`) instantiates the wrapper, never the raw `klt
 extract` output directly, and is unaffected by whatever arbitrary names the
@@ -271,6 +273,12 @@ leaf-level deck, where the wire capacitance lives inside the driving cell's
 own extraction, ahead of the source.
 
 ## Full-chip (inter-region) delta composition (issue #232, DR-0025)
+
+The code for this third path lives in `layout/pex/fullchip.py`, moved
+there unchanged by issue #848; the design prose stays here, where the
+committed evidence that cites it by section name can keep finding it.
+`build()` and `main()` below are still its only callers, and
+`python3 layout/pex/build.py` is still its only entry point.
 
 Both paths above are *intra*-region: each re-runs a single block's own
 netlist with device-level or routing-level parasitics annotated, and
@@ -477,23 +485,22 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import shutil
 import sys
-import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
+# design/floorplan_netlist.py (imported by layout/pex/fullchip.py, which
+# reaches this flow only through this module) imports `spice_text` bare,
+# the way layout/floorplan/floorplan.py arranges for it.
+sys.path.insert(0, str(REPO_ROOT / "design"))
 
-from layout._klt import FlowError, _run_klt, klt_version, resolve_pdk  # noqa: E402
+from layout._klt import FlowError, _run_klt, resolve_pdk  # noqa: E402
 import layout.blocks.combiner_sampler.build as _cs_mod  # noqa: E402
 import layout.rings.ro_ring11.build as _ring1_mod  # noqa: E402
 import layout.rings.ro_ring11_ring2.build as _ring2_mod  # noqa: E402
-from design.floorplan_netlist import INTER_REGION_NETS  # noqa: E402
-from layout.floorplan.floorplan import _reference_top_pins  # noqa: E402
-from layout.floorplan.interregion import route_net_labels  # noqa: E402
 
 PEX_DIR = REPO_ROOT / "layout" / "pex"
 WORK_DIR = REPO_ROOT / "layout" / ".work" / "pex-check"
@@ -544,609 +551,13 @@ PDK_VARIANT = "gf180mcuD"
 #: is 0.01 um, `layout/README.md`'s own dbu).
 _POS_TOL_UM = 0.02
 
-# --------------------------------------------------------------------------- #
-# Full-chip delta composition (issue #232, DR-0025). See this module's own
-# docstring, "Full-chip (inter-region) delta composition", for the design.
-# --------------------------------------------------------------------------- #
 
-FULLCHIP_GDS = "layout/floorplan/trng_floorplan.gds"
-FULLCHIP_TOP = "trng_floorplan"
-FULLCHIP_LVS_REFERENCE = REPO_ROOT / "layout" / "floorplan" / "trng_floorplan.lvs_reference.spice"
-#: Same glob `layout/floorplan/floorplan.py`'s own `run_extract_composed`
-#: uses (`COMPOSED_ABSTRACT_CELLS`) -- kept as a literal here rather than
-#: imported, the same "don't import a caller's constant, restate the deck
-#: fact" discipline `layout/tests/test_pex_noise_tap.py`'s own `TAP_PREFIX`
-#: follows, so a rename of one does not silently desync the other.
-FULLCHIP_ABSTRACT_CELLS = "gf180mcu_fd_sc_mcu9t5v0__*"
-#: DR-0025's own measured cost input: the full-chip `--parasitics` extraction
-#: had not completed after ~19.5 minutes (partly CPU-contended, single
-#: uninstrumented observation) on the host that record was written on.
-#: 3600s leaves headroom above that without being unbounded. Every other
-#: `_run_klt` call in this module keeps `_run_klt`'s own 600s default --
-#: this is the one deliberate exception, and it is never on `build()`'s own
-#: unconditional path (see `main()`'s `--fullchip-extract`).
-FULLCHIP_TIMEOUT_S = 3600
-FULLCHIP_REPORT = PEX_DIR / "reports" / "fullchip_parasitics.json"
-#: Raw `klt extract` response of the last `--fullchip-extract` run, under the
-#: gitignored scratch tree -- never committed, and never read unless
-#: `--reuse-cache` asks for it. This is the iteration cache DR-0025's own
-#: runtime note anticipated: composing, re-composing and debugging the delta
-#: arithmetic against a fixed extraction costs seconds instead of the
-#: tens-of-minutes the extraction itself does. See `extract_fullchip`.
-FULLCHIP_CACHE = REPO_ROOT / "layout" / ".work" / "pex-fullchip" / "fullchip_extraction_cache.json"
-#: Scratch directory `--fullchip-extract` extracts into. Deliberately NOT
-#: `WORK_DIR`: `--check` globs `*.spice` out of `WORK_DIR` and requires a
-#: committed counterpart for each, so a multi-megabyte
-#: `trng_floorplan.fullchip.extracted.spice` left there by an earlier
-#: `--fullchip-extract` run would make the next `--check` fail demanding a
-#: file this module never composes (`layout/pex/` holds composed drop-ins,
-#: not raw full-chip extractions). Found the hard way while building #232.
-FULLCHIP_WORK_DIR = FULLCHIP_CACHE.parent
-
-#: DR-0025's own load-bearing filter: a full-chip inter-region trunk is
-#: SIMULATED only when both its endpoints are already transistor-level in
-#: this module's existing intra-region extractions -- today exactly the two
-#: nets `design/floorplan_netlist.INTER_REGION_NETS` tags `role:
-#: "entropy_tap"` (`ro1`: ring1.ro -> combiner_sampler.rn1; `ro2`: ring2.ro
-#: -> combiner_sampler.rn2). Derived from that declared data, not
-#: hardcoded, so a future net gaining a transistor-level receiver (DR-0025's
-#: own "Revisit if") is picked up here without an edit.
-_SIMULATED_ROLES = ("entropy_tap",)
-#: Roles whose driver is transistor-level (a real `sampler_dff` inside
-#: `combiner_sampler`) but whose receiver is `digital`, abstracted --
-#: DR-0025 prices these as a disclosed, driver-side-only OUTPUT LOAD (a
-#: capacitor at the driver's own pin), never as a simulated two-ended net
-#: (no receiver gate capacitance is modelled -- see the module docstring).
-_DRIVER_SIDE_LOAD_ROLES = ("raw_tap", "liveness_tap")
-
-#: Absolute tolerance the delta arithmetic must close within (float rounding
-#: only -- `klt extract`'s own JSON already rounds `resistance_ohm` to 4
-#: decimals and `capacitance_ff` to 6, so this is generous against that
-#: alone). A full-chip merged net's own R/C can only be >= the sum of its
-#: already-extracted intra-region parts (more wire only adds parasitics);
-#: anything below `-`(tolerance) means a labelling/positional-identification
-#: bug, not physical reality, and `_reconcile_delta` raises rather than
-#: composing from it.
-_CLOSE_TOLERANCE_OHM = 1e-3
-_CLOSE_TOLERANCE_FF = 1e-4
-
-
-def _entropy_tap_nets() -> list[dict]:
-    """The full-chip inter-region nets DR-0025's filter actually simulates
-    (today: `ro1`, `ro2`) -- see `_SIMULATED_ROLES`."""
-    return [net for net in INTER_REGION_NETS if net["role"] in _SIMULATED_ROLES]
-
-
-def _driver_side_load_nets() -> list[dict]:
-    """The full-chip inter-region nets DR-0025 prices as an added,
-    driver-side-only output load (today: `raw_bit`, `raw_valid`,
-    `ring_bit1`, `ring_bit2`) -- see `_DRIVER_SIDE_LOAD_ROLES`."""
-    return [net for net in INTER_REGION_NETS if net["role"] in _DRIVER_SIDE_LOAD_ROLES]
-
-
-def _net_id_at_pin_index(payload: dict, pin_index: int) -> int:
-    """The `net_id` (`net.cluster_id`) of the `nets[]` entry promoted to
-    `.SUBCKT` position `pin_index` in this extraction -- the stable key that
-    joins a resolved port position back to its own `parasitics.nets[]`
-    entry (which is indexed by `net_id`, not `pin_index`)."""
-    for net in payload["nets"]:
-        if net.get("pin_index") == pin_index:
-            return net["net_id"]
-    raise FlowError(f"no net at pin_index {pin_index} in this extraction's own nets[]")
-
-
-def _parasitics_entry_by_net_id(payload: dict, net_id: int) -> dict:
-    parasitics = payload.get("parasitics")
-    if not parasitics:
-        raise FlowError(
-            "this extraction has no `parasitics` block -- was `--parasitics` given?"
-        )
-    matches = [net for net in parasitics["nets"] if net["net_id"] == net_id]
-    if len(matches) != 1:
-        raise FlowError(
-            f"expected exactly one parasitics.nets[] entry for net_id {net_id}, "
-            f"found {len(matches)}"
-        )
-    return matches[0]
-
-
-#: KLayout joins every drawn label on one net into a single net name -- `'|'`
-#: between labels of a flat extraction (`layout/floorplan/interregion.
-#: extracted_net_name`'s own documented convention) and `','` in the
-#: LEF/DEF-merged case. A full-chip inter-region net therefore never arrives
-#: under its own bare name: `ro1` comes back as `a|ro1|y` (the ring's own `ro
-#: _stage` `y` pin label, `interregion.py`'s own trunk label, and `ro_buf`'s
-#: own `a` pin label, all merged onto one electrical net), and `ring_bit1` as
-#: `q|ring_bit1|ring_bit[0]`. Measured, not assumed -- see
-#: `_parasitics_entry_by_label`.
-_NET_LABEL_SEPARATORS = re.compile(r"[|,]")
-
-
-def _net_labels(name: str) -> set[str]:
-    """Every drawn label KLayout joined into one extracted net name."""
-    return {part for part in _NET_LABEL_SEPARATORS.split(name) if part}
-
-
-def _parasitics_entry_by_label(payload: dict, label: str, aliases=()) -> dict:
-    """Like `_parasitics_entry_by_net_id`, but for a full-chip net identified
-    by one of its own drawn labels.
-
-    `aliases` are the other names the same net may legitimately arrive
-    under. `--def-net-names` (which `_fullchip_extract_args` passes) names a
-    net containing `digital`'s DEF-annotated routing by its DEF net name and
-    drops the drawn text labels, so `ring_bit1` comes back as just
-    `ring_bit[0]` (`interregion.route_net_labels`, measured under klt 0.8.0
-    on the committed stream). A net matches if it carries `label` OR any
-    alias; the exactly-one check below still applies to the union, so an
-    alias can never paper over an open (a split net would match twice).
-
-    Positional resolution is not needed here, and exact-name matching does
-    not work: flat extraction of the composed stream merges every label on a
-    net into one joined name (`_NET_LABEL_SEPARATORS`), so the net
-    `design/floorplan_netlist.py` calls `ro1` arrives as `a|ro1|y`. What IS
-    unique is the label itself -- `interregion.py` draws exactly one `ro1`
-    text, on the trunk, and no other net carries that label. That uniqueness
-    is CHECKED here rather than assumed: zero or more than one match raises
-    `FlowError` instead of composing, the same discipline
-    `_match_positional`/`_unique_pin_index` follow for the routing-level
-    path.
-    """
-    parasitics = payload.get("parasitics")
-    if not parasitics:
-        raise FlowError(
-            "this extraction has no `parasitics` block -- was `--parasitics` given?"
-        )
-    wanted = {label, *aliases}
-    matches = [net for net in parasitics["nets"] if wanted & _net_labels(net["net"])]
-    if len(matches) != 1:
-        raise FlowError(
-            f"expected exactly one parasitics.nets[] entry carrying the drawn label "
-            f"{label!r} (or its DEF net name, {sorted(wanted - {label})}) in the full-chip extraction, found {len(matches)} "
-            f"({[net['net'] for net in matches]}) -- see {FRICTION_ISSUE} and this "
-            "module's own docstring, 'Full-chip (inter-region) delta composition'"
-        )
-    return matches[0]
-
-
-def _label_aliases(net: dict) -> set[str]:
-    """The DEF net names of `net`'s `digital` endpoints -- every other label
-    the full-chip extraction may report it under (see
-    `_parasitics_entry_by_label`). Empty for a net with no `digital` end."""
-    return route_net_labels(net) - {net["name"]}
-
-
-def _coupling_total_ff(entry: dict) -> float:
-    """This net's total net-to-net (vertical-overlap) coupling capacitance,
-    which is reported ALONGSIDE the delta and deliberately NOT folded into
-    it.
-
-    `klt extract --parasitics` keeps a net's own ground capacitance
-    (`capacitance_ff`) separate from the net-to-net capacitors it shares with
-    the nets it crosses (`coupled[]`), and only the first is a quantity the
-    subtraction in `_reconcile_delta` can close over -- a coupling capacitor
-    belongs to a *pair* of nets, so it has no intra-region counterpart to
-    subtract. Recording it is how this module keeps
-    `sim/characterization-post-layout-extracted.md` section 0.1's "floor, not
-    ceiling" framing honest: the coupled term is real added load that this
-    composition does not carry, so the composed netlist under-reports rather
-    than over-reports.
-    """
-    return round(sum(c["capacitance_ff"] for c in (entry.get("coupled") or [])), 6)
-
-
-def _reconcile_delta(name: str, fullchip: dict, parts: list[dict]) -> dict:
-    """DR-0025's own arithmetic: `fullchip`'s merged R/C, less every already-
-    extracted intra-region `parts` entry's own R/C for that same physical
-    net. Raises `FlowError` (composes nothing) rather than returning a
-    negative delta beyond float-rounding tolerance -- see
-    `_CLOSE_TOLERANCE_OHM`/`_CLOSE_TOLERANCE_FF`.
-    """
-    delta_r = fullchip["resistance_ohm"] - sum(p["resistance_ohm"] for p in parts)
-    delta_c = fullchip["capacitance_ff"] - sum(p["capacitance_ff"] for p in parts)
-    if delta_r < -_CLOSE_TOLERANCE_OHM or delta_c < -_CLOSE_TOLERANCE_FF:
-        raise FlowError(
-            f"{name}: the full-chip extraction's merged net (R={fullchip['resistance_ohm']} "
-            f"ohm, C={fullchip['capacitance_ff']} fF) is SMALLER than the sum of its own "
-            f"already-extracted intra-region parts (R={sum(p['resistance_ohm'] for p in parts)} "
-            f"ohm, C={sum(p['capacitance_ff'] for p in parts)} fF) -- the arithmetic does not "
-            "close. Parasitics are only ever added by more wire, never removed, so this can "
-            "only mean a labelling/positional-identification bug upstream of this function, "
-            "not physical reality. Composing from this would double-count or undercount; see "
-            "this module's own docstring, 'Full-chip (inter-region) delta composition'."
-        )
-    # A tiny negative residual inside tolerance is float rounding, not signal
-    # -- clamp rather than writing a (physically meaningless) negative R/C
-    # card into the composed netlist.
-    return {
-        "resistance_ohm": round(max(delta_r, 0.0), 6),
-        "capacitance_ff": round(max(delta_c, 0.0), 6),
-    }
-
-
-def _fullchip_extract_args(outdir: Path) -> list[str]:
-    """`layout/floorplan/floorplan.py`'s own `run_extract_composed` argument
-    list, plus `--parasitics` -- DR-0025 step 1, verbatim. Built in one place
-    so the run, the cache key and the provenance line in the committed report
-    can never describe three different invocations."""
-    pins = _reference_top_pins(FULLCHIP_LVS_REFERENCE, FULLCHIP_TOP)
-    out_path = outdir / "trng_floorplan.fullchip.extracted.spice"
-    return [
-        "extract",
-        FULLCHIP_GDS,
-        "--deck",
-        DECK,
-        "--top",
-        FULLCHIP_TOP,
-        "--parasitics",
-        "--pdk",
-        PDK_VARIANT,
-        "--abstract-cells",
-        FULLCHIP_ABSTRACT_CELLS,
-        "--pins",
-        ",".join(pins),
-        "--def-net-names",
-        "-o",
-        str(out_path.relative_to(REPO_ROOT)),
-    ]
-
-
-def _fullchip_cache_key(args: list[str]) -> list[str]:
-    """`args` with the `-o <path>` pair dropped.
-
-    Everything else in the invocation changes what the extractor computes;
-    where the netlist is written does not. Keying the cache on the full list
-    would miss on a pure scratch-directory move, which is a false negative
-    that costs tens of minutes."""
-    out: list[str] = []
-    skip = False
-    for arg in args:
-        if skip:
-            skip = False
-            continue
-        if arg in ("-o", "--output"):
-            skip = True
-            continue
-        out.append(arg)
-    return out
-
-
-def extract_fullchip(
-    outdir: Path, timeout_s: int = FULLCHIP_TIMEOUT_S, *, reuse_cache: bool = False
-) -> tuple[dict, dict]:
-    """`klt extract --parasitics` over the composed, routed floorplan
-    (DR-0025) -- the SAME run shape `layout/floorplan/floorplan.py`'s own
-    `run_extract_composed` is held to (the extraction the composed LVS is
-    already checked against), plus `--parasitics`. Returns
-    `(payload, meta)`.
-
-    Expensive (see `FULLCHIP_TIMEOUT_S`'s own docstring) and NOT part of
-    `build()`'s unconditional path -- only ever invoked by `main()`'s
-    `--fullchip-extract`.
-
-    Every run writes its raw response to `FULLCHIP_CACHE` (under the
-    gitignored `layout/.work/`), and `reuse_cache=True` reads that back
-    instead of re-running -- the "equivalent cache" DR-0025's own runtime
-    note says whoever built this would need, so the composition step can be
-    iterated without re-paying a tens-of-minutes extraction. The cache is
-    keyed on the full argument list, so a changed flag, pin set or input path
-    misses it rather than silently composing from the wrong run. A cached
-    run's own measured `runtime_s` travels with it, and the report it
-    produces says `from_cache: true` -- a cache hit never re-dates or
-    re-attributes someone else's measurement as a fresh one.
-    """
-    args = _fullchip_extract_args(outdir)
-    if reuse_cache and FULLCHIP_CACHE.is_file():
-        cached = json.loads(FULLCHIP_CACHE.read_text())
-        if _fullchip_cache_key(cached.get("args") or []) != _fullchip_cache_key(args):
-            raise FlowError(
-                f"{FULLCHIP_CACHE.relative_to(REPO_ROOT)} was written by a DIFFERENT "
-                "extraction invocation than the one this module now builds -- refusing "
-                "to compose from it. Re-run without --reuse-cache to refresh it."
-            )
-        meta = dict(cached["meta"])
-        meta["from_cache"] = True
-        return cached["payload"], meta
-
-    start = time.monotonic()
-    payload = _run_klt(args, timeout_s=timeout_s)
-    runtime_s = time.monotonic() - start
-    meta = {
-        "command": "klt " + " ".join(args),
-        "runtime_s": round(runtime_s, 1),
-        "klt_version": klt_version(),
-        "pdk_variant": PDK_VARIANT,
-        "host_load_average_1min": _load_average_1min(),
-        "cpu_count": os.cpu_count(),
-        "from_cache": False,
-    }
-    FULLCHIP_CACHE.parent.mkdir(parents=True, exist_ok=True)
-    FULLCHIP_CACHE.write_text(json.dumps({"args": args, "meta": meta, "payload": payload}))
-    return payload, meta
-
-
-def _load_average_1min() -> float | None:
-    """The host's 1-minute load average at the moment an extraction finished,
-    recorded next to its wall-clock runtime.
-
-    DR-0025's own runtime probe had to be discounted precisely because it was
-    partly CPU-contended and nobody wrote down by how much. A wall-clock
-    figure with no load figure beside it is not reproducible evidence about
-    the tool -- it is evidence about the host that day."""
-    try:
-        return round(os.getloadavg()[0], 2)
-    except (OSError, AttributeError):  # pragma: no cover - platform-dependent
-        return None
-
-
-def compute_fullchip_report(
-    fullchip_payload: dict,
-    ring_payloads: dict[str, dict],
-    ring_ports: dict[str, dict[int, str]],
-    cs_payload: dict,
-    cs_ports: dict[int, str],
-) -> dict:
-    """DR-0025's own delta arithmetic for every inter-region net this module
-    prices, keyed by net name. See the module docstring, "Full-chip
-    (inter-region) delta composition"."""
-    region_payload = {"ring1": ring_payloads["ro_ring11"], "ring2": ring_payloads["ro_ring11_ring2"]}
-    region_ports = {"ring1": ring_ports["ro_ring11"], "ring2": ring_ports["ro_ring11_ring2"]}
-
-    def _pin_index(port_map: dict[int, str], pin: str) -> int:
-        for idx, name in port_map.items():
-            if name == pin:
-                return idx
-        raise FlowError(f"no resolved port named {pin!r} in {port_map!r}")
-
-    def _entry_for(payload: dict, port_map: dict[int, str], pin: str) -> dict:
-        net_id = _net_id_at_pin_index(payload, _pin_index(port_map, pin))
-        return _parasitics_entry_by_net_id(payload, net_id)
-
-    entropy: dict[str, dict] = {}
-    for net in _entropy_tap_nets():
-        name = net["name"]
-        ring_region = next(r for r, _p in net["endpoints"] if r in region_payload)
-        ring_pin = next(p for r, p in net["endpoints"] if r == ring_region)
-        cs_pin = next(p for r, p in net["endpoints"] if r == "combiner_sampler")
-
-        ring_entry = _entry_for(region_payload[ring_region], region_ports[ring_region], ring_pin)
-        cs_entry = _entry_for(cs_payload, cs_ports, cs_pin)
-        fc_entry = _parasitics_entry_by_label(
-            fullchip_payload, name, _label_aliases(net)
-        )
-
-        delta = _reconcile_delta(name, fc_entry, [ring_entry, cs_entry])
-        entropy[name] = {
-            "ring_region": ring_region,
-            "ring_pin": ring_pin,
-            "cs_pin": cs_pin,
-            "fullchip_net_name": fc_entry["net"],
-            "fullchip_coupling_capacitance_ff": _coupling_total_ff(fc_entry),
-            "fullchip": {
-                "resistance_ohm": fc_entry["resistance_ohm"],
-                "capacitance_ff": fc_entry["capacitance_ff"],
-            },
-            "ring_intra_region": {
-                "resistance_ohm": ring_entry["resistance_ohm"],
-                "capacitance_ff": ring_entry["capacitance_ff"],
-            },
-            "combiner_sampler_intra_region": {
-                "resistance_ohm": cs_entry["resistance_ohm"],
-                "capacitance_ff": cs_entry["capacitance_ff"],
-            },
-            "delta": delta,
-        }
-
-    loads: dict[str, dict] = {}
-    for net in _driver_side_load_nets():
-        name = net["name"]
-        cs_pin = next(p for r, p in net["endpoints"] if r == "combiner_sampler")
-        cs_entry = _entry_for(cs_payload, cs_ports, cs_pin)
-        fc_entry = _parasitics_entry_by_label(
-            fullchip_payload, name, _label_aliases(net)
-        )
-        delta = _reconcile_delta(name, fc_entry, [cs_entry])
-        loads[name] = {
-            "cs_pin": cs_pin,
-            "fullchip_net_name": fc_entry["net"],
-            "fullchip_coupling_capacitance_ff": _coupling_total_ff(fc_entry),
-            "fullchip": {
-                "resistance_ohm": fc_entry["resistance_ohm"],
-                "capacitance_ff": fc_entry["capacitance_ff"],
-            },
-            "combiner_sampler_intra_region": {
-                "resistance_ohm": cs_entry["resistance_ohm"],
-                "capacitance_ff": cs_entry["capacitance_ff"],
-            },
-            # Driver-side-only (DR-0025): no receiver device exists to size
-            # a series R against (an R ending in an open node passes no
-            # current and changes nothing electrically), so only the added
-            # capacitance is carried forward into the composed netlist.
-            "delta": delta,
-        }
-
-    return {"entropy_tap": entropy, "driver_side_load": loads}
-
-
-def write_fullchip_report(report: dict, extraction_meta: dict, path: Path = FULLCHIP_REPORT) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "_comment": (
-            "GENERATED by layout/pex/build.py --fullchip-extract -- do not edit by "
-            "hand. DR-0025's own inter-region delta arithmetic -- see "
-            "layout/pex/build.py's module docstring, 'Full-chip (inter-region) "
-            "delta composition'."
-        ),
-        "extraction": extraction_meta,
-        **report,
-    }
-    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
-
-
-def run_fullchip_extraction_and_report(outdir: Path, *, reuse_cache: bool = False) -> dict:
-    """The expensive step (DR-0025's own measured tens-of-minutes cost) --
-    ONLY invoked by `main()`'s `--fullchip-extract`, never by `build()`'s own
-    unconditional path. Re-runs the cheap intra-region assembled extractions
-    too (ring1/ring2/combiner_sampler), since the delta needs both sides
-    fresh to reconcile against, then writes the committed derived report
-    `layout/pex/reports/fullchip_parasitics.json` that `build()`'s own
-    default path reads back cheaply (no new `klt` call) on every
-    run/`--check`, reconciling it against a FRESH intra-region extraction
-    each time -- see the module docstring.
-
-    `reuse_cache=True` composes from the last run's cached raw response
-    (`FULLCHIP_CACHE`) instead of re-extracting -- for iterating on the
-    composition, not for producing the committed report.
-    """
-    outdir.mkdir(parents=True, exist_ok=True)
-    leaf_payloads: dict[str, dict] = {}
-    for name, gds, top in LEAF_CELLS:
-        leaf_payloads[name] = extract_leaf(name, gds, top, outdir)
-
-    ring_payloads: dict[str, dict] = {}
-    ring_ports: dict[str, dict[int, str]] = {}
-    for name, gds, top, mod, nand_leaf, stage_leaf in ASSEMBLED_RINGS:
-        payload = extract_assembled(name, gds, top, outdir)
-        ring_payloads[name] = payload
-        ring_ports[name] = _resolve_ring_ports(payload, leaf_payloads[nand_leaf], leaf_payloads[stage_leaf], mod)
-
-    cs_payload = extract_assembled("combiner_sampler", COMBINER_SAMPLER_GDS, COMBINER_SAMPLER_TOP, outdir)
-    cs_ports = _resolve_combiner_sampler_ports(
-        cs_payload, leaf_payloads["ro_buf"], leaf_payloads["sampler_dff"], _cs_mod
-    )
-
-    fullchip_payload, meta = extract_fullchip(outdir, reuse_cache=reuse_cache)
-    report = compute_fullchip_report(fullchip_payload, ring_payloads, ring_ports, cs_payload, cs_ports)
-    write_fullchip_report(report, meta)
-    return report
-
-
-def _reconcile_cached_report(
-    cached: dict,
-    ring_payloads: dict[str, dict],
-    ring_ports: dict[str, dict[int, str]],
-    cs_payload: dict,
-    cs_ports: dict[int, str],
-) -> None:
-    """Hold the COMMITTED `fullchip_parasitics.json` report to a FRESH
-    intra-region extraction, every `build()`/`--check` run -- the cheap half
-    of the reconciliation this module's docstring describes (the expensive
-    half, re-running the full-chip extraction itself, is
-    `run_fullchip_extraction_and_report`'s job, invoked separately). Raises
-    `FlowError` if the cached report's own recorded intra-region R/C no
-    longer matches a fresh extraction -- meaning the committed report is
-    stale relative to the current drawn geometry and `--fullchip-extract`
-    needs re-running, not that this module should silently keep composing
-    from a number that no longer describes what is on disk.
-    """
-    region_payload = {"ring1": ring_payloads["ro_ring11"], "ring2": ring_payloads["ro_ring11_ring2"]}
-    region_ports = {"ring1": ring_ports["ro_ring11"], "ring2": ring_ports["ro_ring11_ring2"]}
-
-    def _pin_index(port_map: dict[int, str], pin: str) -> int:
-        for idx, name in port_map.items():
-            if name == pin:
-                return idx
-        raise FlowError(f"no resolved port named {pin!r} in {port_map!r}")
-
-    def _fresh_entry(payload: dict, port_map: dict[int, str], pin: str) -> dict:
-        net_id = _net_id_at_pin_index(payload, _pin_index(port_map, pin))
-        return _parasitics_entry_by_net_id(payload, net_id)
-
-    def _check(name: str, cached_entry: dict, fresh: dict) -> None:
-        if (
-            abs(fresh["resistance_ohm"] - cached_entry["resistance_ohm"]) > _CLOSE_TOLERANCE_OHM
-            or abs(fresh["capacitance_ff"] - cached_entry["capacitance_ff"]) > _CLOSE_TOLERANCE_FF
-        ):
-            raise FlowError(
-                f"{name}: {FULLCHIP_REPORT.relative_to(REPO_ROOT)}'s cached intra-region "
-                f"R/C (R={cached_entry['resistance_ohm']} ohm, C={cached_entry['capacitance_ff']} "
-                f"fF) no longer matches a fresh extraction (R={fresh['resistance_ohm']} ohm, "
-                f"C={fresh['capacitance_ff']} fF) -- the committed report is stale relative to "
-                "the current drawn geometry. Re-run `python3 layout/pex/build.py "
-                "--fullchip-extract` to refresh it."
-            )
-
-    for name, entry in cached["entropy_tap"].items():
-        ring_region = entry["ring_region"]
-        fresh_ring = _fresh_entry(region_payload[ring_region], region_ports[ring_region], entry["ring_pin"])
-        _check(f"{name} (ring)", entry["ring_intra_region"], fresh_ring)
-        fresh_cs = _fresh_entry(cs_payload, cs_ports, entry["cs_pin"])
-        _check(f"{name} (combiner_sampler)", entry["combiner_sampler_intra_region"], fresh_cs)
-
-    for name, entry in cached["driver_side_load"].items():
-        fresh_cs = _fresh_entry(cs_payload, cs_ports, entry["cs_pin"])
-        _check(f"{name} (combiner_sampler)", entry["combiner_sampler_intra_region"], fresh_cs)
-
-
-FULLCHIP_HEADER = """* GENERATED by layout/pex/build.py -- do not edit by hand.
-* Post-layout, FULL-CHIP-DELTA-annotated drop-in replacement for {source},
-* extending sampler_core.routed.extracted.spice with the two-net inter-
-* region delta DR-0025 authorises: klt extract --parasitics --pdk {pdk}
-* over the composed, routed layout/floorplan/trng_floorplan.gds, less what
-* ro_ring11(_ring2).routed.extracted.spice and
-* combiner_sampler.routed.extracted.spice already carry for that same
-* physical net (see layout/pex/reports/fullchip_parasitics.json and this
-* file's own module docstring, "Full-chip (inter-region) delta
-* composition", for what this captures and what it does not -- DR-0025's
-* own stated coverage hole).
-* Regenerate with: python3 layout/pex/build.py --fullchip-extract && python3 layout/pex/build.py
-"""
-
-
-def _pi_delta_lines(prefix: str, from_node: str, to_node: str, delta: dict) -> list[str]:
-    """A symmetric pi-model two-terminal lumped RC segment (`C/2` at each
-    end, `R` in series between them) for one net's own delta -- the
-    standard lumped approximation of a distributed line when only the net's
-    own total R and total C (not a per-position breakdown) are available.
-    See the module docstring, "Full-chip (inter-region) delta composition".
-    """
-    c_half_f = delta["capacitance_ff"] * 1e-15 / 2
-    return [
-        f"c{prefix}a {from_node} vsubs {c_half_f:.6e}",
-        f"r{prefix} {from_node} {to_node} {delta['resistance_ohm']:.6f}",
-        f"c{prefix}b {to_node} vsubs {c_half_f:.6e}",
-    ]
-
-
-def _sampler_core_fullchip_subckt(report: dict) -> str:
-    """`sampler_core.routed.extracted.spice`'s own topology
-    (`_sampler_core_routed_subckt`), with DR-0025's `ro1`/`ro2` delta
-    inserted between each ring wrapper's `ro` port and
-    `combiner_sampler_routed_extracted`'s `rn1`/`rn2` port, plus the
-    disclosed driver-side-only output load on `raw_bit`/`raw_valid`/
-    `ring_bit1`/`ring_bit2` (a grounded capacitor at each pin -- no series R,
-    since no receiver device exists on the other end of that trunk to
-    justify one -- see the module docstring)."""
-    entropy = report["entropy_tap"]
-    loads = report["driver_side_load"]
-    ro1 = next(n for n in _entropy_tap_nets() if n["name"] == "ro1")
-    ro2 = next(n for n in _entropy_tap_nets() if n["name"] == "ro2")
-
-    lines = [
-        ".subckt sampler_core_fullchip_extracted en1 en2 vddr1 vddr2 vdd vss "
-        "clk rst_n raw_bit raw_valid ring_bit1 ring_bit2 vsubs"
-    ]
-    lines.append("xr1 en1 dro1 vddr1 vss vsubs ro_ring11_routed_extracted")
-    lines.append("xr2 en2 dro2 vddr2 vss vsubs ro_ring11_ring2_routed_extracted")
-    lines += _pi_delta_lines("delta1", "dro1", "rn1", entropy[ro1["name"]]["delta"])
-    lines += _pi_delta_lines("delta2", "dro2", "rn2", entropy[ro2["name"]]["delta"])
-    lines.append(
-        "xcs rn1 rn2 vdd vss clk rst_n raw_bit raw_valid ring_bit1 ring_bit2 vsubs "
-        "combiner_sampler_routed_extracted"
-    )
-    for name, port in (
-        ("raw_bit", "raw_bit"),
-        ("raw_valid", "raw_valid"),
-        ("ring_bit1", "ring_bit1"),
-        ("ring_bit2", "ring_bit2"),
-    ):
-        c_f = loads[name]["delta"]["capacitance_ff"] * 1e-15
-        lines.append(f"cload_{name} {port} vsubs {c_f:.6e}")
-    lines.append(".ends")
-    return "\n".join(lines) + "\n"
-
-
-def extract_leaf(name: str, gds: str, top: str, outdir: Path) -> dict:
-    out_path = outdir / f"{name}.extracted.spice"
+def _extract_parasitics(gds: str, top: str, out_path: Path) -> dict:
+    """One `klt extract --parasitics` over `gds`, netlist written to
+    `out_path` (repo-relative, like every path handed to `klt`). Returns the
+    full JSON payload; the caller names the output, which is what keeps a
+    leaf `.extracted.spice` from globbing together with an assembled
+    `.routed.extracted.spice`."""
     args = [
         "extract",
         gds,
@@ -1161,6 +572,10 @@ def extract_leaf(name: str, gds: str, top: str, outdir: Path) -> dict:
         str(out_path.relative_to(REPO_ROOT)),
     ]
     return _run_klt(args)
+
+
+def extract_leaf(name: str, gds: str, top: str, outdir: Path) -> dict:
+    return _extract_parasitics(gds, top, outdir / f"{name}.extracted.spice")
 
 
 def extract_assembled(name: str, gds: str, top: str, outdir: Path) -> dict:
@@ -1170,68 +585,54 @@ def extract_assembled(name: str, gds: str, top: str, outdir: Path) -> dict:
     prefix-collision caveat). Returns `klt extract`'s full JSON payload
     (not just the netlist path) so callers can resolve ports from
     `nets[]`."""
-    out_path = outdir / f"{name}.routed.extracted.spice"
-    args = [
-        "extract",
-        gds,
-        "--deck",
-        DECK,
-        "--top",
-        top,
-        "--parasitics",
-        "--pdk",
-        PDK_VARIANT,
-        "-o",
-        str(out_path.relative_to(REPO_ROOT)),
-    ]
-    return _run_klt(args)
+    return _extract_parasitics(gds, top, outdir / f"{name}.routed.extracted.spice")
 
 
 def _ring_subckt(name: str, nand_cell: str, stage_cell: str) -> str:
     """`ro_ring11`/`ro_ring11_ring2`'s own topology (design/ro_array_core.spice),
     transcribed with each leaf's own extracted pin order:
 
-        ro_nand2:  a en vddr vss vsubs y
-        ro_stage:  a    vddr vss vsubs y
+        ro_nand2:  a en vddr vss y
+        ro_stage:  a    vddr vss y
     """
-    lines = [f".subckt {name} en ro vddr vss vsubs"]
-    lines.append(f"xg ro en vddr vss vsubs n1 {nand_cell}")
+    lines = [f".subckt {name} en ro vddr vss"]
+    lines.append(f"xg ro en vddr vss n1 {nand_cell}")
     for i in range(1, 10):
-        lines.append(f"x{i} n{i} vddr vss vsubs n{i + 1} {stage_cell}")
-    lines.append(f"x10 n10 vddr vss vsubs ro {stage_cell}")
+        lines.append(f"x{i} n{i} vddr vss n{i + 1} {stage_cell}")
+    lines.append(f"x10 n10 vddr vss ro {stage_cell}")
     lines.append(".ends")
     return "\n".join(lines) + "\n"
 
 
 def _ro_array_core_subckt() -> str:
     """`design/ro_array_core.spice`'s own topology, with each leaf's own
-    extracted pin order (`ro_buf`: a vdd vss vsubs y; `xor2`: a b vdd vss
-    vsubs y; rings declared above: en ro vddr vss vsubs).
+    extracted pin order (`ro_buf`: a vdd vss y; `xor2`: a b vdd vss
+    y; rings declared above: en ro vddr vss).
     """
-    lines = [".subckt ro_array_core_extracted en1 en2 vddr1 vddr2 vdd vss xo ro1 ro2 vsubs"]
-    lines.append("xr1 en1 rn1 vddr1 vss vsubs ro_ring11_extracted")
-    lines.append("xr2 en2 rn2 vddr2 vss vsubs ro_ring11_ring2_extracted")
-    lines.append("xb1 rn1 vdd vss vsubs ro1 ro_buf")
-    lines.append("xb2 rn2 vdd vss vsubs ro2 ro_buf")
-    lines.append("xa1 ro1 ro2 vdd vss vsubs xo xor2")
+    lines = [".subckt ro_array_core_extracted en1 en2 vddr1 vddr2 vdd vss xo ro1 ro2"]
+    lines.append("xr1 en1 rn1 vddr1 vss ro_ring11_extracted")
+    lines.append("xr2 en2 rn2 vddr2 vss ro_ring11_ring2_extracted")
+    lines.append("xb1 rn1 vdd vss ro1 ro_buf")
+    lines.append("xb2 rn2 vdd vss ro2 ro_buf")
+    lines.append("xa1 ro1 ro2 vdd vss xo xor2")
     lines.append(".ends")
     return "\n".join(lines) + "\n"
 
 
 def _sampler_core_subckt() -> str:
     """`design/sampler_core.spice`'s own topology, with `sampler_dff`'s own
-    extracted pin order (clk d q rst_n vdd vss vsubs) and
+    extracted pin order (clk d q rst_n vdd vss) and
     `ro_array_core_extracted`'s pin order declared above.
     """
     lines = [
         ".subckt sampler_core_extracted en1 en2 vddr1 vddr2 vdd vss "
-        "clk rst_n raw_bit raw_valid ring_bit1 ring_bit2 vsubs"
+        "clk rst_n raw_bit raw_valid ring_bit1 ring_bit2"
     ]
-    lines.append("xdut en1 en2 vddr1 vddr2 vdd vss xo ro1 ro2 vsubs ro_array_core_extracted")
-    lines.append("xsb clk xo raw_bit rst_n vdd vss vsubs sampler_dff")
-    lines.append("xsv clk vdd raw_valid rst_n vdd vss vsubs sampler_dff")
-    lines.append("xsr1 clk ro1 ring_bit1 rst_n vdd vss vsubs sampler_dff")
-    lines.append("xsr2 clk ro2 ring_bit2 rst_n vdd vss vsubs sampler_dff")
+    lines.append("xdut en1 en2 vddr1 vddr2 vdd vss xo ro1 ro2 ro_array_core_extracted")
+    lines.append("xsb clk xo raw_bit rst_n vdd vss sampler_dff")
+    lines.append("xsv clk vdd raw_valid rst_n vdd vss sampler_dff")
+    lines.append("xsr1 clk ro1 ring_bit1 rst_n vdd vss sampler_dff")
+    lines.append("xsr2 clk ro2 ring_bit2 rst_n vdd vss sampler_dff")
     lines.append(".ends")
     return "\n".join(lines) + "\n"
 
@@ -1343,7 +744,7 @@ def _match_positional(
 
 def _resolve_ring_ports(payload: dict, nand_payload: dict, stage_payload: dict, mod) -> dict[int, str]:
     """Positively identify `ro_ring11`/`ro_ring11_ring2`'s five true
-    external ports (`en`, `ro`, `vddr`, `vss`, `vsubs`) among the assembled
+    external ports (`en`, `ro`, `vddr`, `vss`) among the assembled
     ring's `nets[]`, returning `{pin_index: port_name}`. See the module
     docstring, "Routing-level composition"."""
     groups = _nets_by_name(payload)
@@ -1361,7 +762,6 @@ def _resolve_ring_ports(payload: dict, nand_payload: dict, stage_payload: dict, 
         _unique_pin_index(groups, "en"): "en",
         _unique_pin_index(groups, "vddr"): "vddr",
         _unique_pin_index(groups, "vss"): "vss",
-        _unique_pin_index(groups, "vsubs"): "vsubs",
     }
 
 
@@ -1399,7 +799,6 @@ def _resolve_combiner_sampler_ports(
         _unique_pin_index(groups, "clk"): "clk",
         _unique_pin_index(groups, "rst_n"): "rst_n",
         _unique_pin_index(groups, "vss"): "vss",
-        _unique_pin_index(groups, "vsubs"): "vsubs",
         _unique_pin_index(groups, "d|vdd"): "vdd",
         # Internal-only, not exposed as wrapper ports -- see docstring above.
         _unique_pin_index(groups, "a|d|y"): "ro1",
@@ -1439,7 +838,7 @@ _TAP_PREFIX = "rx"
 #: The four `.SUBCKT` ports of an assembled ring that are NOT ring nets.
 #: Everything else in the header is one of the eleven inter-stage nets a
 #: per-stage noise source has to sit on.
-_RING_NON_SIGNAL_PORTS = ("en", "vddr", "vss", "vsubs")
+_RING_NON_SIGNAL_PORTS = ("en", "vddr", "vss")
 
 #: An 11-stage ring has exactly eleven tappable nets (the NAND output, nine
 #: stage outputs, and the ring output `ro` that closes the loop back into
@@ -1450,7 +849,8 @@ _RING_TAP_COUNT = 11
 
 def _subckt_header(text: str, name: str) -> tuple[list[str], list[int]]:
     """`(port tokens, source line indexes)` for one raw `.SUBCKT` header,
-    continuation lines folded."""
+    continuation lines folded. Column-one `*` comments between continuation
+    lines are skipped and not indexed; a blank line or card ends the header."""
     lines = text.splitlines()
     for i, line in enumerate(lines):
         match = re.match(rf"^\.SUBCKT\s+{re.escape(name)}\s*(.*)$", line, re.IGNORECASE)
@@ -1459,9 +859,12 @@ def _subckt_header(text: str, name: str) -> tuple[list[str], list[int]]:
         tokens = match.group(1).split()
         idx = [i]
         j = i + 1
-        while j < len(lines) and lines[j].startswith("+"):
-            tokens += lines[j][1:].split()
-            idx.append(j)
+        while j < len(lines) and lines[j].startswith(("+", "*")):
+            # A full-line comment between header lines is skipped, not
+            # indexed: the caller must leave it in place.
+            if lines[j].startswith("+"):
+                tokens += lines[j][1:].split()
+                idx.append(j)
             j += 1
         return tokens, idx
     raise FlowError(f"no `.SUBCKT {name}` header in the extracted netlist")
@@ -1592,15 +995,9 @@ def _ring_routed_ntap_subckt(
     is restated in the generated file's own banner.
     """
     args = _positional_args(pin_count, port_map, "n")
-    tail: list[str] = []
-    tap_args: list[str] = []
-    for p in positions:
-        label = args[p]
-        if label != "ro":
-            tail.append(label)
-        tail.append(f"{label}__rx")
-        tap_args.append(f"{label}__rx")
-    lines = [f".subckt {name} en ro vddr vss vsubs " + " ".join(tail)]
+    port_order = _ntap_port_order(pin_count, port_map, positions)
+    tap_args = [f"{args[p]}__rx" for p in positions]
+    lines = [f".subckt {name} en ro vddr vss {port_order}"]
     lines.append(f"xcore {' '.join(args + tap_args)} {raw_subckt}_ntap")
     lines.append(".ends")
     return "\n".join(lines) + "\n"
@@ -1650,7 +1047,7 @@ NTAP_BUNDLE_HEADER = """* GENERATED by layout/pex/build.py -- do not edit by han
 * `combiner_sampler_routed_extracted` would also have changed the TOPOLOGY
 * (it carries two `ro_buf` instances and the two ring-liveness samplers that
 * this deck's pre-layout ancestor does not instantiate).
-* Each ring wrapper's tapped ports follow its base `en ro vddr vss vsubs`
+* Each ring wrapper's tapped ports follow its base `en ro vddr vss`
 * interface in this order -- the contract with that testbench's own
 * positional instantiation line:
 *   ro_ring11_routed_ntap:       {order1}
@@ -1679,7 +1076,7 @@ def _positional_args(pin_count: int, port_map: dict[int, str], prefix: str) -> l
 
 def _ring_routed_subckt(name: str, raw_subckt: str, pin_count: int, port_map: dict[int, str]) -> str:
     args = _positional_args(pin_count, port_map, "n")
-    lines = [f".subckt {name} en ro vddr vss vsubs"]
+    lines = [f".subckt {name} en ro vddr vss"]
     lines.append(f"xcore {' '.join(args)} {raw_subckt}")
     lines.append(".ends")
     return "\n".join(lines) + "\n"
@@ -1689,7 +1086,7 @@ def _combiner_sampler_routed_subckt(pin_count: int, port_map: dict[int, str]) ->
     args = _positional_args(pin_count, port_map, "c")
     lines = [
         ".subckt combiner_sampler_routed_extracted rn1 rn2 vdd vss clk rst_n "
-        "raw_bit raw_valid ring_bit1 ring_bit2 vsubs"
+        "raw_bit raw_valid ring_bit1 ring_bit2"
     ]
     lines.append(f"xcore {' '.join(args)} combiner_sampler")
     lines.append(".ends")
@@ -1700,12 +1097,12 @@ def _ro_array_core_routed_subckt() -> str:
     """`design/ro_array_core.spice`'s own topology: two routing-level ring
     wrappers, plus the buffer/XOR stage at leaf level -- see the module
     docstring, "Two composed drop-ins, different scope", for why."""
-    lines = [".subckt ro_array_core_routed_extracted en1 en2 vddr1 vddr2 vdd vss xo ro1 ro2 vsubs"]
-    lines.append("xr1 en1 rn1 vddr1 vss vsubs ro_ring11_routed_extracted")
-    lines.append("xr2 en2 rn2 vddr2 vss vsubs ro_ring11_ring2_routed_extracted")
-    lines.append("xb1 rn1 vdd vss vsubs ro1 ro_buf")
-    lines.append("xb2 rn2 vdd vss vsubs ro2 ro_buf")
-    lines.append("xa1 ro1 ro2 vdd vss vsubs xo xor2")
+    lines = [".subckt ro_array_core_routed_extracted en1 en2 vddr1 vddr2 vdd vss xo ro1 ro2"]
+    lines.append("xr1 en1 rn1 vddr1 vss ro_ring11_routed_extracted")
+    lines.append("xr2 en2 rn2 vddr2 vss ro_ring11_ring2_routed_extracted")
+    lines.append("xb1 rn1 vdd vss ro1 ro_buf")
+    lines.append("xb2 rn2 vdd vss ro2 ro_buf")
+    lines.append("xa1 ro1 ro2 vdd vss xo xor2")
     lines.append(".ends")
     return "\n".join(lines) + "\n"
 
@@ -1718,23 +1115,73 @@ def _sampler_core_routed_subckt() -> str:
     composed drop-ins, different scope")."""
     lines = [
         ".subckt sampler_core_routed_extracted en1 en2 vddr1 vddr2 vdd vss "
-        "clk rst_n raw_bit raw_valid ring_bit1 ring_bit2 vsubs"
+        "clk rst_n raw_bit raw_valid ring_bit1 ring_bit2"
     ]
-    lines.append("xr1 en1 rn1 vddr1 vss vsubs ro_ring11_routed_extracted")
-    lines.append("xr2 en2 rn2 vddr2 vss vsubs ro_ring11_ring2_routed_extracted")
+    lines.append("xr1 en1 rn1 vddr1 vss ro_ring11_routed_extracted")
+    lines.append("xr2 en2 rn2 vddr2 vss ro_ring11_ring2_routed_extracted")
     lines.append(
-        "xcs rn1 rn2 vdd vss clk rst_n raw_bit raw_valid ring_bit1 ring_bit2 vsubs "
+        "xcs rn1 rn2 vdd vss clk rst_n raw_bit raw_valid ring_bit1 ring_bit2 "
         "combiner_sampler_routed_extracted"
     )
     lines.append(".ends")
     return "\n".join(lines) + "\n"
 
 
-def build(outdir: Path) -> None:
-    outdir.mkdir(parents=True, exist_ok=True)
+# --------------------------------------------------------------------------- #
+# Intra-region extraction pipeline -- shared by `build()` and
+# `layout/pex/fullchip.py`'s `run_fullchip_extraction_and_report`.
+# --------------------------------------------------------------------------- #
+
+
+def _extract_leaves(outdir: Path) -> dict[str, dict]:
+    """Path 1's own extractions: every `LEAF_CELLS` stream, `{name: payload}`
+    in `LEAF_CELLS` order."""
     leaf_payloads: dict[str, dict] = {}
     for name, gds, top in LEAF_CELLS:
         leaf_payloads[name] = extract_leaf(name, gds, top, outdir)
+    return leaf_payloads
+
+
+def _extract_assembled_blocks(
+    outdir: Path, leaf_payloads: dict[str, dict]
+) -> tuple[dict[str, dict], dict[str, dict[int, str]], dict, dict[int, str]]:
+    """Path 2's own extractions and port resolution: both `ASSEMBLED_RINGS`
+    (in `ASSEMBLED_RINGS` order), then `combiner_sampler`, each resolved
+    against the leaf extractions it instantiates. Returns
+    `(ring_payloads, ring_ports, cs_payload, cs_ports)`."""
+    ring_payloads: dict[str, dict] = {}
+    ring_ports: dict[str, dict[int, str]] = {}
+    for name, gds, top, mod, nand_leaf, stage_leaf in ASSEMBLED_RINGS:
+        payload = extract_assembled(name, gds, top, outdir)
+        ring_payloads[name] = payload
+        ring_ports[name] = _resolve_ring_ports(payload, leaf_payloads[nand_leaf], leaf_payloads[stage_leaf], mod)
+
+    cs_payload = extract_assembled(
+        "combiner_sampler", COMBINER_SAMPLER_GDS, COMBINER_SAMPLER_TOP, outdir
+    )
+    cs_ports = _resolve_combiner_sampler_ports(
+        cs_payload, leaf_payloads["ro_buf"], leaf_payloads["sampler_dff"], _cs_mod
+    )
+    return ring_payloads, ring_ports, cs_payload, cs_ports
+
+
+def _extract_intra_region(
+    outdir: Path,
+) -> tuple[dict[str, dict], dict[str, dict[int, str]], dict, dict[int, str]]:
+    """Every intra-region extraction and port resolution, in the order
+    `build()` runs them (leaves, then rings, then `combiner_sampler`).
+
+    `_extract_leaves` + `_extract_assembled_blocks`, for a caller with nothing
+    to compose between the two stages -- `layout/pex/fullchip.py`'s
+    `run_fullchip_extraction_and_report`, so the report `--fullchip-extract`
+    commits and the staleness check every later `build()`/`--check` holds it
+    to come from the same extraction and port-resolution code (DR-0025)."""
+    return _extract_assembled_blocks(outdir, _extract_leaves(outdir))
+
+
+def build(outdir: Path) -> None:
+    outdir.mkdir(parents=True, exist_ok=True)
+    leaf_payloads = _extract_leaves(outdir)
 
     ro_array_core = (
         HEADER.format(source="design/ro_array_core.spice", pdk=PDK_VARIANT)
@@ -1763,22 +1210,36 @@ def build(outdir: Path) -> None:
     (outdir / "sampler_core.extracted.spice").write_text(sampler_core)
 
     # -- Routing-level composition (issue #217) -- see module docstring. --
-    ring_payloads = {}
-    ring_ports = {}
-    for name, gds, top, mod, nand_leaf, stage_leaf in ASSEMBLED_RINGS:
-        payload = extract_assembled(name, gds, top, outdir)
-        ring_payloads[name] = payload
-        ring_ports[name] = _resolve_ring_ports(payload, leaf_payloads[nand_leaf], leaf_payloads[stage_leaf], mod)
-
-    cs_payload = extract_assembled(
-        "combiner_sampler", COMBINER_SAMPLER_GDS, COMBINER_SAMPLER_TOP, outdir
-    )
-    cs_ports = _resolve_combiner_sampler_ports(
-        cs_payload, leaf_payloads["ro_buf"], leaf_payloads["sampler_dff"], _cs_mod
-    )
+    ring_payloads, ring_ports, cs_payload, cs_ports = _extract_assembled_blocks(outdir, leaf_payloads)
 
     ring1_payload = ring_payloads["ro_ring11"]
     ring2_payload = ring_payloads["ro_ring11_ring2"]
+
+    # Composed once, reused below: ro_array_core.routed and both sampler_core
+    # files instantiate the same two ring wrappers, and the two sampler_core
+    # files the same combiner/sampler wrapper behind the same three includes.
+    ring_wrappers = (
+        _ring_routed_subckt(
+            "ro_ring11_routed_extracted", "ro_ring11", ring1_payload["pin_count"], ring_ports["ro_ring11"]
+        )
+        + "\n"
+        + _ring_routed_subckt(
+            "ro_ring11_ring2_routed_extracted",
+            "ro_ring11_ring2",
+            ring2_payload["pin_count"],
+            ring_ports["ro_ring11_ring2"],
+        )
+    )
+    sampler_core_preamble = (
+        '.include "ro_ring11.routed.extracted.spice"\n'
+        + '.include "ro_ring11_ring2.routed.extracted.spice"\n'
+        + '.include "combiner_sampler.routed.extracted.spice"\n'
+        + "\n"
+        + ring_wrappers
+        + "\n"
+        + _combiner_sampler_routed_subckt(cs_payload["pin_count"], cs_ports)
+        + "\n"
+    )
 
     ro_array_core_routed = (
         ROUTED_HEADER.format(source="design/ro_array_core.spice", pdk=PDK_VARIANT)
@@ -1787,16 +1248,7 @@ def build(outdir: Path) -> None:
         + '.include "ro_buf.extracted.spice"\n'
         + '.include "xor2.extracted.spice"\n'
         + "\n"
-        + _ring_routed_subckt(
-            "ro_ring11_routed_extracted", "ro_ring11", ring1_payload["pin_count"], ring_ports["ro_ring11"]
-        )
-        + "\n"
-        + _ring_routed_subckt(
-            "ro_ring11_ring2_routed_extracted",
-            "ro_ring11_ring2",
-            ring2_payload["pin_count"],
-            ring_ports["ro_ring11_ring2"],
-        )
+        + ring_wrappers
         + "\n"
         + _ro_array_core_routed_subckt()
     )
@@ -1804,23 +1256,7 @@ def build(outdir: Path) -> None:
 
     sampler_core_routed = (
         ROUTED_HEADER.format(source="design/sampler_core.spice", pdk=PDK_VARIANT)
-        + '.include "ro_ring11.routed.extracted.spice"\n'
-        + '.include "ro_ring11_ring2.routed.extracted.spice"\n'
-        + '.include "combiner_sampler.routed.extracted.spice"\n'
-        + "\n"
-        + _ring_routed_subckt(
-            "ro_ring11_routed_extracted", "ro_ring11", ring1_payload["pin_count"], ring_ports["ro_ring11"]
-        )
-        + "\n"
-        + _ring_routed_subckt(
-            "ro_ring11_ring2_routed_extracted",
-            "ro_ring11_ring2",
-            ring2_payload["pin_count"],
-            ring_ports["ro_ring11_ring2"],
-        )
-        + "\n"
-        + _combiner_sampler_routed_subckt(cs_payload["pin_count"], cs_ports)
-        + "\n"
+        + sampler_core_preamble
         + _sampler_core_routed_subckt()
     )
     (outdir / "sampler_core.routed.extracted.spice").write_text(sampler_core_routed)
@@ -1883,36 +1319,36 @@ def build(outdir: Path) -> None:
     # report went missing, because `--check` only compares files a rebuild
     # actually produced. A missing report is a hard error with an
     # instruction, not a skipped step.
+    #
+    # Imported HERE rather than at module scope, deliberately:
+    # layout/pex/fullchip.py imports this module for the shared
+    # constants and the extraction/port-resolution helpers it reaches
+    # back for, so a module-level import in the other direction would be
+    # a cycle. Deferring it to the two call sites (here and `main()`'s
+    # --fullchip-extract branch) is what keeps the split cycle-free --
+    # see layout/pex/fullchip.py's own module docstring.
+    from layout.pex.fullchip import (
+        FULLCHIP_HEADER,
+        FULLCHIP_REPORT,
+        _reconcile_cached_report,
+        _sampler_core_fullchip_subckt,
+    )
+
     if not FULLCHIP_REPORT.is_file():
         raise FlowError(
             f"{FULLCHIP_REPORT.relative_to(REPO_ROOT)} is missing -- the full-chip "
             "delta composition (DR-0025) cannot be rebuilt without it. Run "
             "`python3 layout/pex/build.py --fullchip-extract` to regenerate it "
-            "(expensive: see FULLCHIP_TIMEOUT_S's own docstring and this module's "
-            "docstring, 'The expensive step is never on build()'s unconditional path')."
+            "(expensive: see layout/pex/fullchip.py's own FULLCHIP_TIMEOUT_S, and "
+            "this module's docstring, 'The expensive step is never on build()'s "
+            "unconditional path')."
         )
     fullchip_report = json.loads(FULLCHIP_REPORT.read_text())
     _reconcile_cached_report(fullchip_report, ring_payloads, ring_ports, cs_payload, cs_ports)
 
     sampler_core_fullchip = (
         FULLCHIP_HEADER.format(source="design/sampler_core.spice", pdk=PDK_VARIANT)
-        + '.include "ro_ring11.routed.extracted.spice"\n'
-        + '.include "ro_ring11_ring2.routed.extracted.spice"\n'
-        + '.include "combiner_sampler.routed.extracted.spice"\n'
-        + "\n"
-        + _ring_routed_subckt(
-            "ro_ring11_routed_extracted", "ro_ring11", ring1_payload["pin_count"], ring_ports["ro_ring11"]
-        )
-        + "\n"
-        + _ring_routed_subckt(
-            "ro_ring11_ring2_routed_extracted",
-            "ro_ring11_ring2",
-            ring2_payload["pin_count"],
-            ring_ports["ro_ring11_ring2"],
-        )
-        + "\n"
-        + _combiner_sampler_routed_subckt(cs_payload["pin_count"], cs_ports)
-        + "\n"
+        + sampler_core_preamble
         + _sampler_core_fullchip_subckt(fullchip_report)
     )
     (outdir / "sampler_core.fullchip.extracted.spice").write_text(sampler_core_fullchip)
@@ -1955,6 +1391,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.fullchip_extract:
+        # Deferred for the same reason as in `build()` above.
+        from layout.pex.fullchip import (
+            FULLCHIP_REPORT,
+            FULLCHIP_WORK_DIR,
+            run_fullchip_extraction_and_report,
+        )
+
         try:
             report = run_fullchip_extraction_and_report(
                 FULLCHIP_WORK_DIR, reuse_cache=args.reuse_cache

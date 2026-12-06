@@ -1,27 +1,27 @@
 {
   "schema": "gf180-trng/item7-publication/1",
-  "record": "sim/records/2026-10-29-trng-top-post-route-01.md",
-  "raw_dir": "sim/records/raw/2026-10-29-trng-top-post-route-01",
+  "record": "sim/records/2026-11-17-trng-top-post-route-01.md",
+  "raw_dir": "sim/records/raw/2026-11-17-trng-top-post-route-01",
   "raw_sha256": {
-    "environment.json": "sha256:a6cb766a498f800745f09905e44ef1b445ba580322337152b8a5cb5dcd86905c",
-    "gate_comparison.json": "sha256:3ac36b09274ce3546ada252886699c43d1b8a5f6234dd29268edb50131ef7217",
-    "gate_klt_response.json": "sha256:a29223a149a6b4840f7298eda74a3c8aef41fd78ae4dfc567c8ddc96c3243c86",
-    "gate_request.json": "sha256:d540d8a969ff545134243457fdd0166b1cdf7744584609e1086e730778b4d0b9",
-    "gate_transcript_digest.json": "sha256:c98e5e4b4b5a8f030a56a81ae3743a442aedd0cd125addb83250bc32100486a7",
-    "rtl_comparison.json": "sha256:9eb9d50acb39dc781adc7201165ee53f885273454c500efcf2f188049b3c8a58",
-    "rtl_klt_response.json": "sha256:cc7c166d58489963dc85d807705987f68aca977c3a02c3ccda31eeb57d90b086",
-    "rtl_request.json": "sha256:e07d537dcb07d602e17d19893dc97c6047ff34dce0a5c3f986cf2d015770570e",
-    "rtl_transcript_digest.json": "sha256:20b8f6548d2a25c3ad5c01ed2624deeec808d5f3f3f1cfe43ce4d3ebd6c13d6b",
-    "sources.json": "sha256:84df1f776d7eb5f956ac4fff240cf33954a86028d3a402da58c849f757408388",
+    "environment.json": "sha256:8a765d3d46b372926f99f31df0704ce86e29fad69d2254b6659f90bc205095a2",
+    "gate_comparison.json": "sha256:5fda21bb5a9acf7eafcbfcbd951086b9c1d3c42611d6f8d1e785bfd483819e11",
+    "gate_klt_response.json": "sha256:d84e79e586bdb2d17fa930420357250d0de6f9a5f3d206c3eef4018b7a38d390",
+    "gate_request.json": "sha256:d82737b168669459715632aedc6b08ead39129e0b00b0a3b03a8cdb71043d33c",
+    "gate_transcript_digest.json": "sha256:181d80f2988b4adccb288d4d0902f14fe0c4c2f72311af53219709595727f592",
+    "rtl_comparison.json": "sha256:47701e1d1d38ebb91c4ca4eb3fdd2245cda29fb1b3b6dedc27b3c8f056e3483a",
+    "rtl_klt_response.json": "sha256:80ed42261a38dff089708fbe9df14dceb1ac2e1ae2009878a1cb48f4de05c162",
+    "rtl_request.json": "sha256:dde57cd0007b2ebe30eb464504b497dbdc9c7fc5de60fb44ce92af9731546927",
+    "rtl_transcript_digest.json": "sha256:db89e08365c9f0632a52c157c3bea7d159d3dde82ebb411c082613efdf313f62",
+    "sources.json": "sha256:6cdf830d1806e0d18483328294fa8911d03c11a45ef75e504bd65e62fa0a5dac",
     "verdict.json": "sha256:c970eed5c5747006f439894bc22edc4738d347f5dc87c92d01d1fbeb48b5e1c9"
   },
   "netlist": {
     "path": "layout/digital/trng_top.pnr.v",
-    "sha256": "sha256:78f626f23b7f72c8585be6236e1d56046ab2954f3041b01533e4f0024d230ec4"
+    "sha256": "sha256:b14039c4100a1db5e85b1f9f98c255c2dd44febf0298512944d4d8cd49219ed4"
   },
   "sdf": {
     "path": "layout/digital/trng_top.sdf",
-    "sha256": "sha256:1817570b6ae837d724d1d6cfb3348fda415dcf9b266843d1fce99e6d3b353683"
+    "sha256": "sha256:9c86bfde5f02b96638b91b6afa887c5af8d2a1152ac90e3f93c1d31ac9d5c209"
   },
   "limits": "Single corner (SDF corner typ from the ss_125C_3v00 liberty), not a PVT claim. Cell IOPATH delay only: no interconnect delay. Icarus 13.0 enforces no setup/hold/width checks and drops SDF TIMINGCHECK, so no timing violation is reported or ruled out. IOPATH arcs of ifnone-qualified edge-sensitive specify paths (xor/xnor/mux/addf/addh select/toggle) run at library default delay. Functional equivalence with the applied delays is not timing signoff; see sim/tb/trng-top-post-route/README.md. Local source files the run consumed (RTL, included headers, behavioural model, testbench and stimulus, with their local imports) are pinned by sha256; the cell library, PDK, simulator and klt versions are not source-pinned.",
   "sources": {
@@ -46,11 +46,11 @@
     "sim/tb/trng-top-post-route/input_inventory.py": "sha256:3662957a844ae71c3e893b6de9adf0869773861dcd73a5ae630ff2856ef16b0a",
     "sim/tb/trng-top-post-route/model_probe.py": "sha256:65e5872d971ed544a26335aafbf4f06fa635433870cbbef46d9e8c1621f300a8",
     "sim/tb/trng-top-post-route/post_route_tb.py": "sha256:14e2cf014145a59f0cdfde884c72c38fcdffb8235361486bc1b9a62def7a8ebe",
-    "sim/tb/trng-top-post-route/run_demo.py": "sha256:8a85b0491e91fb8e9f7b486f4875e4ab4374e6bb660d324f73262b14c4ff559a",
+    "sim/tb/trng-top-post-route/run_demo.py": "sha256:dab3e4fb0b79c933a5793e7c238df8e9b870b4e15b9b4a099993347edc3ec01f",
     "sim/tb/trng-top-post-route/scenarios.py": "sha256:6df8801bcdc9e34af5b8710ee646568f5fbb84e11415edc72a2dff1d864602bd"
   },
   "envelope": {
     "file": "signoff/evidence/post-route/gate_klt_response.json",
-    "sha256": "sha256:a29223a149a6b4840f7298eda74a3c8aef41fd78ae4dfc567c8ddc96c3243c86"
+    "sha256": "sha256:d84e79e586bdb2d17fa930420357250d0de6f9a5f3d206c3eef4018b7a38d390"
   }
 }

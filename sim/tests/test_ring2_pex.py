@@ -24,7 +24,7 @@ bd = _load("ring_build_dut", "sim/tb/ro-ring11-pex/build_dut.py")
 check = _load("signoff_check", "signoff/check.py")
 
 DESIGN = bd.DESIGN.read_text()
-HEADER2 = ["ro"] + [f"n{i}" for i in range(1, 11)] + ["en", "vddr", "vss", "vsubs"]
+HEADER2 = ["ro"] + [f"n{i}" for i in range(1, 11)] + ["en", "vddr", "vss"]
 
 
 class Ring2Sizing(unittest.TestCase):
@@ -91,7 +91,7 @@ def netlist(header, top="ro_ring11_ring2", order=None):
 
 class Ring2Ports(unittest.TestCase):
     RING = [f"a|y{'' if i == 0 else '$' + str(i)}" for i in range(11)]
-    NAMED = ["en", "vddr", "vss", "vsubs"]
+    NAMED = ["en", "vddr", "vss"]
 
     def test_ring2_ports_resolve_by_geometry_not_ring1_order(self):
         order = [3, 0, 10, 5, 1, 9, 2, 8, 4, 7, 6]
@@ -124,8 +124,9 @@ class Ring2Fixture(unittest.TestCase):
         self.assertEqual([m["name"] for m in r2["measurements"]],
                          ["period_s", "supply_current_avg_a", "ro_swing_v"])
 
-    def test_committed_state_is_an_unrun_fixture_that_passes_the_gate(self):
-        self.assertFalse((ROOT / check.RING2_ENVELOPE).exists())
+    def test_committed_state_is_a_published_fixture_that_passes_the_gate(self):
+        self.assertTrue((ROOT / check.RING2_ENVELOPE).is_file())
+        self.assertTrue((ROOT / check.RING2_PUBLICATION).is_file())
         self.assertEqual(check.verify_ring2_pex_publication({"evidence": {}}), [])
 
     def test_manifest_must_not_cite_ring2(self):

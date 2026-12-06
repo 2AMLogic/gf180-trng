@@ -18,6 +18,10 @@ Record naming: ``<YYYY-MM-DD>-<testbench-slug>-<nn>.md`` under
 CLAUDE.md and ``sim/README.md``: "sim/ results are append-only evidence."
 This module never overwrites an existing record -- on a naming collision it
 mints the next unused sequence number rather than clobbering.
+
+This module builds and writes records; reading one back and checking its
+integrity lives in the sibling ``report_verify``, whose public names are
+re-exported here so callers keep importing them from ``harness.report``.
 """
 
 from __future__ import annotations
@@ -26,17 +30,37 @@ import datetime as _dt
 import hashlib
 import json
 import platform
-import re
+import shutil
 import statistics
 import subprocess
-from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Callable
+from pathlib import Path
+from typing import Callable, Sequence
 
 from . import pdk_models, runner, startup
 from .corners import PvtPoint
 from .pdk import Pdk
 from .pdk_models import ModelManifest
 from .runner import RunResult
+from .report_verify import (  # noqa: F401 -- re-exported for harness.report.<name> callers
+    RAW_FILE_LINE,
+    STORED_FILE_LINE,
+    RawSectionError,
+    parse_raw_section,
+    parse_stored_section,
+    verify_stored_record,
+    verify_raw_files,
+    verify_record,
+    validate_raw_artifacts,
+    verify_record_file,
+    parse_manifest_section,
+    verify_manifest_reference,
+    parse_inputs_section,
+    verify_inputs_reference,
+    parse_pdk_content_section,
+    verify_pdk_content_reference,
+    parse_startup_section,
+    verify_startup_reference,
+)
 from .testbench import MANIFEST_SNAPSHOT_NAME as _MANIFEST_SNAPSHOT_NAME
 from .testbench import Testbench, write_input_snapshots
 
@@ -163,6 +187,27 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def tool_version(cmd: list[str], *, timeout: float = 60) -> str | None:
+    """First line of ``<cmd>'s`` ``--version``-style banner, or ``None``.
+
+    ``None`` when the binary is not on ``PATH``, the run fails (``OSError``/
+    ``SubprocessError``, including ``timeout``), or the output is empty.
+    Output is taken from ``stdout`` or, if empty, ``stderr``. Tool-version
+    probes gate evidence runs, so every failure mode degrades to a clean
+    ``None`` instead of a traceback (issue #920, consolidating four copies).
+    """
+    if shutil.which(cmd[0]) is None:
+        return None
+    try:
+        done = subprocess.run(
+            cmd, capture_output=True, text=True, check=False, timeout=timeout
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    lines = (done.stdout or done.stderr).strip().splitlines()
+    return lines[0].strip() if lines else None
+
+
 #: Name of the per-record copy of the loaded ``tb.json`` kept in the raw dir.
 MANIFEST_SNAPSHOT_NAME = _MANIFEST_SNAPSHOT_NAME
 
@@ -233,11 +278,6 @@ def allocate_record_stems(
         if suffix.isdigit():
             max_n = max(max_n, int(suffix))
     return [f"{prefix}{max_n + i:02d}" for i in range(1, count + 1)]
-
-
-def allocate_record_stem(records_dir: Path, date: str, slug: str) -> str:
-    """Mint the next unused ``<date>-<slug>-<nn>`` stem."""
-    return allocate_record_stems(records_dir, date, slug, 1)[0]
 
 
 def reserve_record_stems(
@@ -324,6 +364,54 @@ def finalize_record(
     raw_dir = records_dir / RAW_DIRNAME / stem
     text = render(stem, raw_dir)
     return publish_record_text(records_dir / f"{stem}.md", text)
+
+
+def behavioral_record(
+    records_dir: Path,
+    slug: str,
+    result: dict,
+    *,
+    render_text: Callable[[str, list[tuple[str, str]]], str],
+    payloads: Sequence[tuple[str, bytes | str]] = (),
+    exclude: Callable[[str], bool] | None = None,
+) -> Path:
+    """Mint a behavioral record from ``result`` through ``finalize_record``.
+
+    The scaffolding the behavioral runners' ``write_record`` entry points
+    shared verbatim until #889 factored it here: stamp today's UTC date,
+    write the runner's payloads and a filtered ``summary.json`` into the
+    raw directory ``finalize_record`` reserves, hash the files into a
+    ``raw_files`` manifest, and publish the text ``render_text`` returns.
+
+    ``payloads`` are the runner's raw artifacts as ``(name, data)`` in
+    manifest order; ``bytes`` are written with ``write_bytes`` and ``str``
+    with ``write_text``, exactly as the runners wrote them. The manifest
+    order is ``(*payload names, "summary.json")`` -- the order the
+    committed records under ``sim/records/`` already list. ``exclude``
+    drops summary keys (the runners pass ``k.startswith("_")``); ``None``
+    keeps every key. ``render_text(stem, raw_files)`` composes the
+    runner's own frontmatter and body, which stay per-testbench.
+
+    Reservation, concurrency and exclusive publication are ``finalize_record``
+    's; this helper only owns what happens inside the render callback.
+    """
+    date = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d")
+
+    def render(stem: str, raw_dir: Path) -> str:
+        for name, data in payloads:
+            if isinstance(data, bytes):
+                (raw_dir / name).write_bytes(data)
+            else:
+                (raw_dir / name).write_text(data)
+        summary = {k: v for k, v in result.items() if exclude is None or not exclude(k)}
+        (raw_dir / "summary.json").write_text(json.dumps(summary, indent=2, default=str) + "\n")
+        raw_files = [
+            (name, sha256_file(raw_dir / name))
+            for name in (*(n for n, _ in payloads), "summary.json")
+        ]
+        return render_text(stem, raw_files)
+
+    return finalize_record(records_dir, date, slug, render)
 
 
 BEHAVIORAL_PDK = (
@@ -1018,520 +1106,3 @@ def write_record(record: dict, tb: Testbench, records_dir: Path, caveats: list[s
         )
     text = render_record(record, tb, caveats)
     return publish_record_text(path, text)
-
-
-RAW_FILE_LINE = re.compile(r"^\s*-\s+(?P<name>\S+)\s+sha256:(?P<digest>[0-9a-f]{64})\s*$")
-
-
-class RawSectionError(ValueError):
-    """A record's frontmatter ``raw`` provenance is malformed or ambiguous."""
-
-
-def parse_raw_section(text: str) -> tuple[str, list[tuple[str, str]]]:
-    """Read ``raw.path`` and ``raw.files`` back out of a rendered record.
-
-    Deliberately a small line scanner over the shape ``render_frontmatter``
-    emits, not a YAML parse: the harness is stdlib-only (see README.md), and
-    this is the inverse of exactly one renderer.
-
-    Strict about that shape: only the initial ``---`` ... ``---`` frontmatter
-    block is read (a ``raw:`` example in the Markdown body is ignored), and
-    anything malformed raises ``RawSectionError`` rather than yielding a
-    parsed prefix: an unterminated frontmatter block, a duplicate ``raw:`` /
-    ``path:`` / ``files:`` declaration, an unknown line inside ``raw:``, or a
-    file entry that is not ``- <name>  sha256:<64 hex>``. A record with no
-    ``raw:`` section at all returns ``("", [])``.
-    """
-    lines = text.splitlines()
-    if not lines or lines[0] != "---":
-        return "", []
-    try:
-        end = lines.index("---", 1)
-    except ValueError:
-        raise RawSectionError(
-            "frontmatter is not terminated by a closing '---' line"
-        ) from None
-    front = lines[1:end]
-
-    raw_path = ""
-    files: list[tuple[str, str]] = []
-    seen_raw = seen_path = seen_files = False
-    i = 0
-    while i < len(front):
-        line = front[i]
-        i += 1
-        if line.rstrip() != "raw:":
-            if line.startswith("raw:"):
-                raise RawSectionError(f"unsupported raw declaration: {line!r}")
-            continue
-        if seen_raw:
-            raise RawSectionError("duplicate 'raw:' declaration in frontmatter")
-        seen_raw = True
-        while i < len(front) and front[i][:1] in (" ", "\t"):
-            line = front[i]
-            i += 1
-            if not line.strip():
-                continue
-            if line.startswith("  path:") and not line.startswith("   "):
-                if seen_path:
-                    raise RawSectionError("duplicate 'raw.path' declaration")
-                seen_path = True
-                raw_path = line.split(":", 1)[1].strip()
-            elif line.rstrip() == "  files:":
-                if seen_files:
-                    raise RawSectionError("duplicate 'raw.files' declaration")
-                seen_files = True
-                while i < len(front) and front[i][:1] in (" ", "\t"):
-                    entry = front[i]
-                    i += 1
-                    match = RAW_FILE_LINE.match(entry)
-                    if not match:
-                        raise RawSectionError(
-                            f"malformed raw.files entry (want '- <name>  "
-                            f"sha256:<64 hex>'): {entry.strip()!r}"
-                        )
-                    files.append((match.group("name"), match.group("digest")))
-            else:
-                raise RawSectionError(f"unexpected line inside raw: {line.strip()!r}")
-    return raw_path, files
-
-
-STORED_FILE_LINE = re.compile(
-    r"^\s*-\s+(?P<name>\S+)\s+size:(?P<size>\d+)\s+sha256:(?P<digest>[0-9a-f]{64})\s*$"
-)
-
-
-def parse_stored_section(text: str) -> tuple[str, list[tuple[str, int, str]]] | None:
-    """Read ``stored_evidence`` (manifest path and table) out of a record.
-
-    ``None`` means the record has no such block (a legacy ``raw:`` record).
-    Same strictness as ``parse_raw_section``: only the initial frontmatter is
-    read and anything malformed raises ``RawSectionError``.
-    """
-    lines = text.splitlines()
-    if not lines or lines[0] != "---":
-        return None
-    try:
-        end = lines.index("---", 1)
-    except ValueError:
-        raise RawSectionError("frontmatter is not terminated by a closing '---' line") from None
-    front = lines[1:end]
-    manifest = ""
-    files: list[tuple[str, int, str]] = []
-    found = False
-    i = 0
-    while i < len(front):
-        line = front[i]
-        i += 1
-        if line.rstrip() != "stored_evidence:":
-            if line.startswith("stored_evidence:"):
-                raise RawSectionError(f"unsupported stored_evidence declaration: {line!r}")
-            continue
-        if found:
-            raise RawSectionError("duplicate 'stored_evidence:' declaration in frontmatter")
-        found = True
-        seen_manifest = seen_files = False
-        while i < len(front) and front[i][:1] in (" ", "\t"):
-            line = front[i]
-            i += 1
-            if not line.strip():
-                continue
-            if line.startswith("  manifest:") and not line.startswith("   "):
-                if seen_manifest:
-                    raise RawSectionError("duplicate 'stored_evidence.manifest' declaration")
-                seen_manifest = True
-                manifest = line.split(":", 1)[1].strip()
-            elif line.rstrip() == "  files:":
-                if seen_files:
-                    raise RawSectionError("duplicate 'stored_evidence.files' declaration")
-                seen_files = True
-                while i < len(front) and front[i][:1] in (" ", "\t"):
-                    entry = front[i]
-                    i += 1
-                    match = STORED_FILE_LINE.match(entry)
-                    if not match:
-                        raise RawSectionError(
-                            "malformed stored_evidence.files entry (want '- <name>  "
-                            f"size:<bytes>  sha256:<64 hex>'): {entry.strip()!r}"
-                        )
-                    files.append(
-                        (match.group("name"), int(match.group("size")), match.group("digest"))
-                    )
-            else:
-                raise RawSectionError(
-                    f"unexpected line inside stored_evidence: {line.strip()!r}"
-                )
-    return (manifest, files) if found else None
-
-
-def verify_stored_record(path: Path, repo_root: Path, stored: tuple[str, list[tuple[str, int, str]]],
-                         text: str) -> list[str]:
-    """Check a stored-evidence record against its committed manifest.
-
-    The table must equal the manifest's entries (name, size, sha256); the
-    manifest must be ``manifests/artifacts/<stem>.manifest.json`` and well
-    formed; the record must carry no ``raw:`` block and have no
-    ``sim/records/raw/<stem>/`` directory beside it. The stored bytes are not
-    re-hashed here; ``klt artifact verify <manifest>`` does that on a fleet
-    worker, against the store.
-    """
-    from . import evidence_store  # local: keeps report importable on its own
-
-    manifest_rel, table = stored
-    stem = path.stem
-    expected_rel = f"{evidence_store.MANIFEST_SUBDIR}/{stem}{evidence_store.MANIFEST_SUFFIX}"
-    problems: list[str] = []
-    if manifest_rel != expected_rel:
-        problems.append(f"stored_evidence.manifest {manifest_rel!r} != {expected_rel!r}")
-    if not table:
-        problems.append("stored_evidence.files lists no files")
-    names = [n for n, _s, _d in table]
-    if len(set(names)) != len(names):
-        problems.append("stored_evidence.files names a file twice")
-    try:
-        raw_path, _raw_files = parse_raw_section(text)
-    except RawSectionError:
-        raw_path = "x"
-    if raw_path:
-        problems.append("stored record also has a raw: block")
-    raw_dir = path.resolve().parent / RAW_DIRNAME / stem
-    if raw_dir.exists():
-        problems.append(f"stored record has a raw directory beside it: {raw_dir}")
-    data, schema = evidence_store.load_manifest(repo_root / expected_rel)
-    problems += [f"manifest: {p}" for p in schema]
-    if data is not None:
-        manifest_table = evidence_store.manifest_table(data)
-        if manifest_table != sorted(table):
-            mine, theirs = set(table), set(manifest_table)
-            for row in sorted(mine - theirs):
-                problems.append(f"table row {row!r} is not in the manifest")
-            for row in sorted(theirs - mine):
-                problems.append(f"manifest entry {row!r} is not in the table")
-    listed = [(n, d) for n, _s, d in table]
-    problems += verify_manifest_reference(text, listed)
-    problems += verify_inputs_reference(text, listed)
-    problems += verify_pdk_content_reference(text, listed, None)
-    problems += verify_startup_reference(text, listed)
-    return problems
-
-
-def verify_raw_files(
-    raw_dir: Path, raw_files: list[tuple[str, str]], *, check_unlisted: bool = True
-) -> list[str]:
-    """Re-hash ``raw_files`` against ``raw_dir``; return one line per problem.
-
-    Empty list means the record's checksums still describe the bytes on
-    disk. Three ways that can fail, all seen in the collision this guards
-    (#60): a listed file is gone, a listed file's digest has changed
-    (overwritten by another run), or the directory holds raw output the
-    record never listed (another run's decks/logs landed in it).
-    """
-    problems: list[str] = []
-    if not raw_dir.is_dir():
-        return [f"{raw_dir}: raw directory is missing"]
-    for fname, digest in raw_files:
-        path = raw_dir / fname
-        if not path.is_file():
-            problems.append(f"{fname}: listed in raw.files but not present in {raw_dir}")
-            continue
-        actual = sha256_file(path)
-        if actual != digest:
-            problems.append(
-                f"{fname}: sha256 on disk {actual} != {digest} recorded in raw.files"
-            )
-    if check_unlisted:
-        listed = {name for name, _ in raw_files}
-        for path in sorted(raw_dir.iterdir()):
-            if path.is_file() and path.name not in listed:
-                problems.append(
-                    f"{path.name}: present in {raw_dir} but absent from raw.files"
-                )
-    return problems
-
-
-def verify_record(record: dict, *, check_unlisted: bool = True) -> list[str]:
-    """``verify_raw_files`` for an in-memory record from ``build_record``."""
-    return verify_raw_files(
-        Path(record["raw_dir"]), list(record["raw_files"]), check_unlisted=check_unlisted
-    )
-
-
-def _is_within(child: Path, parent: Path) -> bool:
-    try:
-        child.relative_to(parent)
-    except ValueError:
-        return False
-    return True
-
-
-def validate_raw_artifacts(
-    repo_root: Path, raw_root: Path, raw_path: str, raw_files: list[tuple[str, str]]
-) -> tuple[Path | None, list[tuple[str, Path]], list[str]]:
-    """Check a record's declared artifacts live inside its raw directory.
-
-    ``raw_path`` must be repository-relative (no absolute form, no ``..``)
-    and resolve strictly inside ``raw_root`` (the evidence raw root, itself
-    inside ``repo_root``). Each ``raw_files`` name must be a simple file name
-    and, after resolving symlinks, stay inside the raw directory. Returns
-    ``(raw_dir, [(name, path)], problems)``; when ``problems`` is non-empty
-    nothing may be read or hashed. Pure path logic: never opens a file.
-    """
-    pure = PurePosixPath(raw_path)
-    if not raw_path or "\\" in raw_path or pure.is_absolute() or PureWindowsPath(raw_path).drive:
-        return None, [], [f"raw.path {raw_path!r} must be a repository-relative path"]
-    if ".." in pure.parts:
-        return None, [], [f"raw.path {raw_path!r} must not contain '..'"]
-    root = repo_root.resolve()
-    base = raw_root.resolve()
-    raw_dir = repo_root / raw_path
-    resolved = raw_dir.resolve()
-    if not _is_within(resolved, root):
-        return None, [], [f"raw.path {raw_path!r} resolves outside the repository"]
-    if resolved == base or not _is_within(resolved, base):
-        return None, [], [
-            f"raw.path {raw_path!r} resolves outside the evidence raw root "
-            f"{base.relative_to(root) if _is_within(base, root) else base}"
-        ]
-    problems: list[str] = []
-    artifacts: list[tuple[str, Path]] = []
-    for name, _digest in raw_files:
-        if name in (".", "..") or "/" in name or "\\" in name or PureWindowsPath(name).drive:
-            problems.append(f"raw.files name {name!r} must be a simple file name")
-            continue
-        candidate = raw_dir / name
-        if not _is_within(candidate.resolve(), resolved):
-            problems.append(f"raw.files name {name!r} resolves outside the raw directory")
-            continue
-        artifacts.append((name, candidate))
-    return raw_dir, artifacts, problems
-
-
-def verify_record_file(path: Path, repo_root: Path, *, check_unlisted: bool = True) -> list[str]:
-    """``verify_raw_files`` for a record already written to disk."""
-    try:
-        text = path.read_text()
-        stored = parse_stored_section(text)
-        raw_path, raw_files = parse_raw_section(text)
-    except RawSectionError as exc:
-        return [f"{path.name}: malformed raw provenance: {exc}"]
-    if stored is not None:
-        return [f"{path.name}: {p}" for p in verify_stored_record(path, repo_root, stored, text)]
-    if not raw_path:
-        return [f"{path.name}: no raw.path in frontmatter"]
-    if not raw_files:
-        return [f"{path.name}: raw.files lists no files"]
-    raw_dir, _artifacts, bad = validate_raw_artifacts(
-        repo_root, path.resolve().parent / RAW_DIRNAME, raw_path, raw_files
-    )
-    if bad or raw_dir is None:
-        return [f"{path.name}: invalid raw provenance: {p}" for p in bad]
-    problems = verify_raw_files(raw_dir, raw_files, check_unlisted=check_unlisted)
-    problems += verify_manifest_reference(text, raw_files)
-    problems += verify_inputs_reference(text, raw_files)
-    problems += verify_pdk_content_reference(text, raw_files, raw_dir)
-    problems += verify_startup_reference(text, raw_files)
-    return problems
-
-
-def parse_manifest_section(text: str) -> dict[str, str]:
-    """Read the optional top-level ``manifest:`` block (empty if absent)."""
-    lines = text.splitlines()
-    if not lines or lines[0] != "---" or "---" not in lines[1:]:
-        return {}
-    front = lines[1:lines.index("---", 1)]
-    out: dict[str, str] = {}
-    in_block = False
-    for line in front:
-        if line.rstrip() == "manifest:":
-            in_block = True
-            continue
-        if in_block:
-            if line[:1] not in (" ", "\t"):
-                break
-            key, _, value = line.strip().partition(":")
-            out[key] = value.strip()
-    return out
-
-
-def verify_manifest_reference(text: str, raw_files: list[tuple[str, str]]) -> list[str]:
-    """The ``manifest.sha256`` a record declares must match its raw.files entry.
-
-    (The snapshot's bytes themselves are covered by the raw.files re-hash.)
-    Legacy records without a ``manifest:`` block yield no problems.
-    """
-    ref = parse_manifest_section(text)
-    if not ref:
-        return []
-    listed = dict(raw_files)
-    name, digest = ref.get("snapshot", ""), ref.get("sha256", "")
-    if not name or name not in listed:
-        return [f"manifest.snapshot {name!r} is not listed in raw.files"]
-    if listed[name] != digest.removeprefix("sha256:"):
-        return [f"manifest.sha256 {digest} != {listed[name]} recorded for {name} in raw.files"]
-    return []
-
-
-def parse_inputs_section(text: str) -> dict[str, str]:
-    """Read the optional top-level ``inputs:`` block (empty if absent)."""
-    lines = text.splitlines()
-    if not lines or lines[0] != "---" or "---" not in lines[1:]:
-        return {}
-    front = lines[1:lines.index("---", 1)]
-    out: dict[str, str] = {}
-    in_block = False
-    for line in front:
-        if line.rstrip() == "inputs:":
-            in_block = True
-            continue
-        if in_block:
-            if line[:1] not in (" ", "\t"):
-                break
-            key, _, value = line.strip().partition(":")
-            out[key] = value.strip()
-    return out
-
-
-def verify_inputs_reference(text: str, raw_files: list[tuple[str, str]]) -> list[str]:
-    """Each SPICE-input digest a record declares must match its raw.files entry.
-
-    Legacy records without an ``inputs:`` block yield no problems.
-    """
-    ref = parse_inputs_section(text)
-    if not ref:
-        return []
-    listed = dict(raw_files)
-    problems: list[str] = []
-    for role in ("testbench", "netlist"):
-        name = ref.get(f"{role}_snapshot", "")
-        digest = ref.get(f"{role}_sha256", "")
-        if not name or name not in listed:
-            problems.append(f"inputs.{role}_snapshot {name!r} is not listed in raw.files")
-        elif listed[name] != digest.removeprefix("sha256:"):
-            problems.append(
-                f"inputs.{role}_sha256 {digest} != {listed[name]} recorded for {name} in raw.files"
-            )
-    for dep in [d.strip() for d in ref.get("netlist_dependencies", "").split(",") if d.strip()]:
-        if dep not in listed:
-            problems.append(f"inputs.netlist_dependencies {dep!r} is not listed in raw.files")
-    return problems
-
-
-def parse_pdk_content_section(text: str) -> dict[str, str]:
-    """Read the optional top-level ``pdk_content:`` block (empty if absent)."""
-    lines = text.splitlines()
-    if not lines or lines[0] != "---" or "---" not in lines[1:]:
-        return {}
-    front = lines[1:lines.index("---", 1)]
-    out: dict[str, str] = {}
-    in_block = False
-    for line in front:
-        if line.rstrip() == "pdk_content:":
-            in_block = True
-            continue
-        if in_block:
-            if line[:1] not in (" ", "\t"):
-                break
-            key, _, value = line.strip().partition(":")
-            out[key] = value.strip()
-    return out
-
-
-def verify_pdk_content_reference(
-    text: str, raw_files: list[tuple[str, str]], raw_dir: Path | None = None
-) -> list[str]:
-    """The ``pdk_content`` block must agree with its manifest in raw.files.
-
-    The manifest's bytes are covered by the raw.files re-hash; this checks
-    the block names a listed file with the listed digest and -- when the raw
-    directory is available -- that the identity, file count and completeness
-    it declares are the ones recomputed from that manifest. Legacy records
-    without a ``pdk_content:`` block yield no problems.
-    """
-    ref = parse_pdk_content_section(text)
-    if not ref:
-        return []
-    listed = dict(raw_files)
-    name, digest = ref.get("manifest_file", ""), ref.get("sha256", "")
-    if not name or name not in listed:
-        return [f"pdk_content.manifest_file {name!r} is not listed in raw.files"]
-    if listed[name] != digest.removeprefix("sha256:"):
-        return [f"pdk_content.sha256 {digest} != {listed[name]} recorded for {name} in raw.files"]
-    if raw_dir is None:
-        return []
-    path = raw_dir / name
-    if not path.is_file() or sha256_file(path) != listed[name]:
-        return []  # already reported by the raw.files re-hash
-    try:
-        doc = json.loads(path.read_text())
-    except (ValueError, UnicodeDecodeError) as exc:
-        return [f"pdk_content.manifest_file {name} is not valid JSON: {exc}"]
-    if not isinstance(doc, dict):
-        return [f"pdk_content.manifest_file {name} is not a JSON object"]
-    problems: list[str] = []
-    identity = pdk_models.identity_from_document(doc)
-    if ref.get("identity") != identity or doc.get("identity") != identity:
-        problems.append(
-            f"pdk_content.identity {ref.get('identity')} does not match {identity} "
-            f"recomputed from {name}"
-        )
-    files = doc.get("files") if isinstance(doc.get("files"), list) else []
-    if ref.get("file_count") != str(len(files)):
-        problems.append(
-            f"pdk_content.file_count {ref.get('file_count')} != {len(files)} listed in {name}"
-        )
-    doc_problems = doc.get("problems") if isinstance(doc.get("problems"), list) else []
-    complete = "true" if not doc_problems else "false"
-    if ref.get("complete") != complete or doc.get("complete") is not (complete == "true"):
-        problems.append(f"pdk_content.complete {ref.get('complete')} disagrees with {name}")
-    return problems
-
-
-_STARTUP_KEY_PREFIX = "ngspice_startup_"
-
-
-def parse_startup_section(text: str) -> dict[str, str]:
-    """Read the ``ngspice_startup_*`` lines of the frontmatter ``tool:`` block.
-
-    Keys are returned without the prefix (``spinit_sha256``,
-    ``spinit_snapshot``, ...). Empty for records without the lines.
-    """
-    lines = text.splitlines()
-    if not lines or lines[0] != "---" or "---" not in lines[1:]:
-        return {}
-    front = lines[1:lines.index("---", 1)]
-    out: dict[str, str] = {}
-    in_block = False
-    for line in front:
-        if line.rstrip() == "tool:":
-            in_block = True
-            continue
-        if in_block:
-            if line[:1] not in (" ", "\t"):
-                break
-            key, _, value = line.strip().partition(":")
-            if key.startswith(_STARTUP_KEY_PREFIX):
-                out[key[len(_STARTUP_KEY_PREFIX):]] = value.strip().strip('"')
-    return out
-
-
-def verify_startup_reference(text: str, raw_files: list[tuple[str, str]]) -> list[str]:
-    """A declared start-up snapshot must be listed with the declared digest.
-
-    (The snapshot's bytes are covered by the raw.files re-hash.) Records
-    without ``ngspice_startup_spinit_snapshot`` -- legacy records and the
-    #575 format that hashed the live checkout file -- yield no problems.
-    """
-    ref = parse_startup_section(text)
-    name = ref.get("spinit_snapshot", "")
-    if not name:
-        return []
-    listed = dict(raw_files)
-    digest = ref.get("spinit_sha256", "")
-    if name not in listed:
-        return [f"tool.ngspice_startup_spinit_snapshot {name!r} is not listed in raw.files"]
-    if listed[name] != digest.removeprefix("sha256:"):
-        return [
-            f"tool.ngspice_startup_spinit_sha256 {digest} != {listed[name]} "
-            f"recorded for {name} in raw.files"
-        ]
-    return []

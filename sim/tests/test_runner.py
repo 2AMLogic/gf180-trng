@@ -225,9 +225,9 @@ class ParseTests(unittest.TestCase):
                 "m_bad = not_a_number",
             ]
         )
-        self.assertEqual(
-            runner.parse_measurements(text), {"vout": 1.2003456789, "iq": -4.5e-05}
-        )
+        finite, non_finite = runner._scan_measurements(text)
+        self.assertEqual(finite, {"vout": 1.2003456789, "iq": -4.5e-05})
+        self.assertEqual(non_finite, {})
 
     def test_non_finite_values_are_never_parsed_as_measurements(self):
         # `1e999` matches the numeric syntax but float() overflows it to
@@ -242,9 +242,10 @@ class ParseTests(unittest.TestCase):
                 "m_ok = 2.5e-3",
             ]
         )
-        self.assertEqual(runner.parse_measurements(text), {"ok": 2.5e-3})
+        finite, non_finite = runner._scan_measurements(text)
+        self.assertEqual(finite, {"ok": 2.5e-3})
         self.assertEqual(
-            runner.parse_non_finite_measurements(text),
+            non_finite,
             {
                 "big": "1e999",
                 "small": "-1e999",
@@ -253,6 +254,76 @@ class ParseTests(unittest.TestCase):
                 "nan": "nan",
             },
         )
+
+
+class ClassifyRunTests(unittest.TestCase):
+    """Direct unit tests for the pure log-classification helper ``_classify_run``."""
+
+    def setUp(self):
+        self.tb = testbench.Testbench(
+            directory=Path("/tmp/tb"),
+            slug="x",
+            netlist=Path("/tmp/tb/x.spice"),
+            measure={"vout": "v(out)", "iq": "-i(v1)"},
+        )
+        self.point = corners.build_grid(corners.resolve_corners(["tt"]), (27,), [3.3])[0]
+        self.deck = Path("/tmp/work/tt_27c_3.30v.spice")
+        self.log = Path("/tmp/work/tt_27c_3.30v.log")
+
+    def test_clean_output_returns_ok_result(self):
+        result = runner._classify_run(
+            self.tb, self.point, 7, self.deck, self.log,
+            "m_vout = 1.65\nm_iq = -1.2e-5\n", 0, 0.42, 4321,
+        )
+        self.assertEqual(result.status, "ok")
+        self.assertEqual(result.measurements, {"vout": 1.65, "iq": -1.2e-5})
+        self.assertEqual(result.missing, [])
+        self.assertEqual(result.non_finite, [])
+        self.assertEqual(result.seed, 7)
+        self.assertEqual(result.seconds, 0.42)
+        self.assertEqual(result.deck_name, "tt_27c_3.30v.spice")
+        self.assertEqual(result.log_name, "tt_27c_3.30v.log")
+        self.assertEqual(result.message, "")
+        self.assertEqual(result.pid, 4321)
+
+    def test_no_measurements_parsed_when_all_missing(self):
+        result = runner._classify_run(
+            self.tb, self.point, None, self.deck, self.log,
+            "Circuit: * x\n", 0, 0.1, 100,
+        )
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.missing, ["vout", "iq"])
+        self.assertEqual(result.message, "no measurements parsed")
+
+    def test_partial_missing_names_only_absent_measurements(self):
+        result = runner._classify_run(
+            self.tb, self.point, None, self.deck, self.log,
+            "m_vout = 3.3\n", 0, 0.1, 100,
+        )
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.measurements, {"vout": 3.3})
+        self.assertEqual(result.missing, ["iq"])
+        self.assertEqual(result.message, "missing measurements: iq")
+
+    def test_all_failure_reasons_join_in_order(self):
+        output = "\n".join([
+            "Error: transient step too small",
+            "m_vout = nan",
+        ])
+        result = runner._classify_run(
+            self.tb, self.point, None, self.deck, self.log,
+            output, 2, 1.5, 999,
+        )
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.non_finite, ["vout"])
+        self.assertEqual(result.missing, ["iq"])
+        self.assertEqual(
+            result.message,
+            "ngspice exit 2; Error: transient step too small; "
+            "non-finite measurements: vout (vout = nan); "
+            "missing measurements: iq",
+        )
+        self.assertEqual(result.pid, 999)
 
 
 class RunPointContractTests(unittest.TestCase):
@@ -452,39 +523,61 @@ class TimeoutTests(unittest.TestCase):
         """A hung corner must not delay or extend a sibling's own bound
         (the -j/ThreadPoolExecutor edge case from issue #83's test plan).
         Both share the one fake ``ngspice`` on PATH; it tells the two apart
-        by which corner's deck it was asked to run (embedded in the deck
-        filename by ``compose_deck``)."""
+        by the run directory it was asked to run in (``.../ss`` hangs,
+        ``.../tt`` returns at once) -- never by a substring of the whole
+        deck path, which includes the random temporary-directory name.
+
+        Independence is asserted structurally rather than as a race against
+        a wall-clock number (issue #1092): the quick corner must be finished
+        while the hung corner is still running, i.e. before the hung
+        corner's own bound has expired. That bound is only the window during
+        which this must hold -- hundreds of times longer than the quick run
+        needs even on an oversubscribed host, so start-up latency on a
+        loaded runner cannot close it. The quick corner's own bound is
+        longer still, so its watchdog is never what ends it, and the
+        ``fast.result()`` timeout is a hang detector that a merely busy
+        runner never reaches."""
         _install_fake_ngspice(
             self.bin_dir,
             "#!/usr/bin/env python3\n"
-            "import sys, time\n"
+            "import os, sys, time\n"
             "deck = sys.argv[-1]\n"
-            "if 'ss_' in deck:\n"
+            "if os.path.basename(os.path.dirname(deck)) == 'ss':\n"
             "    time.sleep(120)\n"
             "else:\n"
             "    print('m_vout = 1.0')\n",
         )
         import concurrent.futures
 
+        hung_bound_s, quick_bound_s, hang_detector_s = 10, 30, 60
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            started = time.monotonic()
             slow = pool.submit(
                 runner.run_one, self.tb, self.pdk, self.ss_point,
-                self.workdir / "ss", timeout_s=2,
+                self.workdir / "ss", timeout_s=hung_bound_s,
             )
             fast = pool.submit(
                 runner.run_one, self.tb, self.pdk, self.tt_point,
-                self.workdir / "tt", timeout_s=30,
+                self.workdir / "tt", timeout_s=quick_bound_s,
             )
-            fast_result = fast.result(timeout=10)
-            fast_elapsed = time.monotonic() - started
-            slow_result = slow.result(timeout=10)
+            try:
+                fast_result = fast.result(timeout=hang_detector_s)
+            except concurrent.futures.TimeoutError:
+                self.fail(
+                    f"the quick corner had not finished {hang_detector_s}s after "
+                    "launch beside a hung corner"
+                )
+            # Read before the pool's exit joins the slow worker.
+            slow_already_done = slow.done()
+        slow_result = slow.result()
 
+        self.assertFalse(
+            slow_already_done,
+            "the quick corner waited for the hung corner's own "
+            f"{hung_bound_s}s bound to expire (fast: {fast_result.status}, "
+            f"slow: {slow_result.status}) -- the two runs are serialized",
+        )
         self.assertEqual(fast_result.status, "ok")
         self.assertEqual(slow_result.status, "timeout")
-        # The fast corner must not have been held up waiting on the slow
-        # one's own (much longer) bound.
-        self.assertLess(fast_elapsed, 5.0)
 
     def _run_fake(self, body: str):
         _install_fake_ngspice(self.bin_dir, "#!/usr/bin/env python3\n" + body)
@@ -595,10 +688,6 @@ class TimeoutTests(unittest.TestCase):
 
     def tmp_path_for(self, name: str) -> Path:
         return Path(self.tmp.name) / name
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class TimeoutBoundValidationTests(unittest.TestCase):
@@ -939,3 +1028,7 @@ class StartupPolicyTests(unittest.TestCase):
                 out = run(cmd, env, cwd)
                 self.assertNotIn("SENTINEL", out)
                 self.assertIn("Circuit:", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

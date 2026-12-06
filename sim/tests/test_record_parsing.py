@@ -14,20 +14,33 @@ parts a reader might not expect:
 
 - ``parse_values`` converts the numeric prefix of a bullet value and ignores
   any unit suffix -- ``2.5ns`` parses to ``2.5``, with no SI scaling.
-- ``field`` returns the raw capture string and raises only when the pattern
-  does not match; numeric validation is the caller's job.
+- ``parse_frontmatter_field`` returns the raw frontmatter value string and
+  raises only when the key is missing or duplicated; shape validation is the
+  caller's job.
 - ``parse_corner`` and ``parse_status`` read only the leading frontmatter
   block, require exactly one of each field, parse temperature and supply as
   complete finite scalars, and raise the caller's ``error_cls`` naming the
   record and field for every failure (issue #443).
 - ``format_corner`` rounds temperature to zero decimal places and supply to
   two, so it is not a lossless inverse of ``parse_corner``.
+- ``CornerRecord`` (issue #964) loads a committed record's stem, Result
+  values, corner triplet and lifecycle status into one shared object,
+  raising the caller's ``error_cls`` for a malformed record and keeping the
+  complete record text available to subclasses that read further
+  frontmatter blocks.
+- ``check_recorded_verdicts`` (issue #880) is the one ``--check`` gate
+  behind the four recorded-verdict tools: an unset recorded verdict, or
+  no pair to check, exits ``2`` before anything is compared; a missing or
+  moved verdict reports every failing pair and exits ``1``; only a full
+  match prints the ``OK:`` line and exits ``0``.
 
 Everything here is stdlib-only: no ngspice and no PDK.
 """
 
 from __future__ import annotations
 
+import contextlib
+import io
 import sys
 import tempfile
 import unittest
@@ -39,12 +52,14 @@ REPO_ROOT = SIM_DIR.parent
 sys.path.insert(0, str(SIM_DIR / "tools"))
 
 from _record_parsing import (  # noqa: E402
-    field,
+    CornerRecord,
+    check_recorded_verdicts,
     format_corner,
     frontmatter,
     iter_result_seed_summaries,
     iter_seed_summaries,
     parse_corner,
+    parse_frontmatter_field,
     parse_result_values,
     parse_values,
     result_section,
@@ -270,57 +285,64 @@ class SeedSummaryTests(unittest.TestCase):
         self.assertIn("`dtrip_v`", str(cm.exception))
 
 
-class FieldTests(unittest.TestCase):
-    TEXT = "header\nvalue: abc\n"
+class ParseFrontmatterFieldTests(unittest.TestCase):
+    TEXT = "---\nrecord: fixture\nseeds: [1, 2]\n---\n\nseeds: [99]\n"
 
-    def test_returns_capture_with_multiline_anchors(self) -> None:
-        # ^/$ match at line boundaries: "value:" is not at the start of TEXT.
-        result = field(self.TEXT, r"^value:\s*(\w+)$")
+    def test_returns_the_frontmatter_value(self) -> None:
+        result = parse_frontmatter_field(self.TEXT, "seeds")
         self.assertIsInstance(result, str)
-        self.assertEqual(result, "abc")
+        self.assertEqual(result, "[1, 2]")
 
-    def test_capture_is_returned_unvalidated(self) -> None:
-        # Numeric validation belongs to callers, not to field().
-        result = field(self.TEXT, r"^value:\s*(\S+)$")
-        self.assertIsInstance(result, str)
-        self.assertEqual(result, "abc")
-
-    def test_numeric_capture_is_still_a_string(self) -> None:
-        self.assertEqual(field("n: 12\n", r"^n:\s*(\d+)$"), "12")
-
-    def test_missing_match_raises_runtime_error_by_default(self) -> None:
-        pattern = r"^value:\s*(\d+)$"
+    def test_body_line_cannot_supply_the_value(self) -> None:
+        # The whole point of going through frontmatter(): a `seeds:` line in
+        # the record's prose is not the record's metadata.
+        text = "---\nrecord: fixture\n---\n\nseeds: [99]\n"
         with self.assertRaises(RuntimeError) as ctx:
-            field(self.TEXT, pattern)
-        message = str(ctx.exception)
-        self.assertIn(repr(pattern), message)
-        self.assertFalse(message.startswith(": "))
+            parse_frontmatter_field(text, "seeds")
+        self.assertIn("`seeds:`", str(ctx.exception))
 
-    def test_missing_match_message_includes_label(self) -> None:
-        pattern = r"^value:\s*(\d+)$"
+    def test_value_is_returned_unvalidated(self) -> None:
+        # Shape validation belongs to callers, not to this reader.
+        self.assertEqual(
+            parse_frontmatter_field("---\nseeds: n/a\n---\n", "seeds"), "n/a"
+        )
+
+    def test_surrounding_whitespace_is_stripped(self) -> None:
+        self.assertEqual(
+            parse_frontmatter_field("---\nseeds: [1]  \n---\n", "seeds"), "[1]"
+        )
+
+    def test_indented_key_is_not_read(self) -> None:
+        # Only a column-0 key is the record's own field, exactly as
+        # parse_status reads `status:`.
+        with self.assertRaises(RuntimeError):
+            parse_frontmatter_field("---\ncorner:\n  seeds: [1]\n---\n", "seeds")
+
+    def test_duplicate_field_is_rejected(self) -> None:
         with self.assertRaises(RuntimeError) as ctx:
-            field(self.TEXT, pattern, label="some-record")
+            parse_frontmatter_field("---\nseeds: [1]\nseeds: [2]\n---\n", "seeds")
+        self.assertIn("2 `seeds:` fields", str(ctx.exception))
+
+    def test_missing_field_message_includes_label(self) -> None:
+        with self.assertRaises(RuntimeError) as ctx:
+            parse_frontmatter_field(
+                "---\nrecord: fixture\n---\n", "seeds", label="some-record"
+            )
         message = str(ctx.exception)
         self.assertTrue(message.startswith("some-record: "), message)
-        self.assertIn(repr(pattern), message)
+        self.assertIn("`seeds:`", message)
 
-    def test_missing_match_raises_caller_error_cls(self) -> None:
-        pattern = r"^value:\s*(\d+)$"
+    def test_missing_frontmatter_raises_caller_error_cls(self) -> None:
         with self.assertRaises(CustomRecordErrorSubclass) as ctx:
-            field(
-                self.TEXT,
-                pattern,
+            parse_frontmatter_field(
+                "seeds: [1]\n",
+                "seeds",
                 label="some-record",
                 error_cls=CustomRecordErrorSubclass,
             )
         self.assertIs(type(ctx.exception), CustomRecordErrorSubclass)
         self.assertNotIsInstance(ctx.exception, RuntimeError)
-        message = str(ctx.exception)
-        self.assertTrue(message.startswith("some-record: "), message)
-        self.assertIn(repr(pattern), message)
-
-    def test_first_match_wins(self) -> None:
-        self.assertEqual(field("k: one\nk: two\n", r"^k:\s*(\w+)$"), "one")
+        self.assertTrue(str(ctx.exception).startswith("some-record: "))
 
 
 class ParseCornerTests(unittest.TestCase):
@@ -456,6 +478,71 @@ class FormatCornerTests(unittest.TestCase):
 
     def test_formats_parsed_record_excerpt(self) -> None:
         self.assertEqual(format_corner(*parse_corner(_wrap(RECORD_EXCERPT))), "tt/-40/2.97")
+
+
+class CornerRecordTests(unittest.TestCase):
+    """``CornerRecord`` (issue #964) is the shared record object behind the
+    three plain-bullet tools; these tests pin its loading contract directly,
+    the way the module's parsers are pinned above."""
+
+    #: One well-formed plain-bullet record: frontmatter corner triplet and
+    #: lifecycle status, plus one Result bullet.
+    _RECORD = (
+        "---\nrecord: fixture\nstatus: valid\n"
+        "corner:\n  process: ss\n  voltage: 3.63 V (nominal 3.3 V, +10%)\n"
+        "  temperature: 125\n"
+        "---\n\n"
+        "## Result\n\n- `q_hat`: 1.25e-9\n"
+    )
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def _write(self, stem: str, text: str) -> Path:
+        path = self.dir / f"{stem}.md"
+        path.write_text(text)
+        return path
+
+    def test_reads_stem_values_corner_and_status(self) -> None:
+        rec = CornerRecord(self._write("2026-01-01-fixture-01", self._RECORD))
+        self.assertEqual(rec.stem, "2026-01-01-fixture-01")
+        self.assertEqual(rec.values, {"q_hat": 1.25e-9})
+        self.assertEqual((rec.process, rec.temp_c, rec.vdd), ("ss", 125.0, 3.63))
+        self.assertEqual(rec.status, "valid")
+        self.assertEqual(rec.corner, "ss/125/3.63")
+
+    def test_superseded_status_is_read_not_raised(self) -> None:
+        # CornerRecord itself does not filter the lifecycle; current_records
+        # does that on top of it.
+        rec = CornerRecord(
+            self._write(
+                "2026-01-02-fixture-01",
+                self._RECORD.replace("status: valid", "status: superseded"),
+            )
+        )
+        self.assertEqual(rec.status, "superseded")
+
+    def test_subclass_reads_raw_text_and_errors_use_error_cls(self) -> None:
+        # A subclass that reads a further frontmatter field works off the
+        # record text the base already read, exactly as power_rollup.py's
+        # netlist_sha does; a malformed record raises error_cls, not
+        # RuntimeError.
+        class WithNote(CornerRecord):
+            def __init__(self, path: Path) -> None:
+                super().__init__(path, error_cls=CustomRecordError)
+                self.note = parse_frontmatter_field(
+                    self._text, "record", label=self.stem, error_cls=CustomRecordError
+                )
+
+        rec = WithNote(self._write("2026-01-03-fixture-01", self._RECORD))
+        self.assertEqual(rec.note, "fixture")
+        bad = self._write(
+            "2026-01-04-fixture-01", self._RECORD.replace("  temperature: 125\n", "")
+        )
+        with self.assertRaises(CustomRecordError):
+            WithNote(bad)
 
 
 class RecordExcerptProvenanceTests(unittest.TestCase):
@@ -641,6 +728,120 @@ class ResultSectionTests(unittest.TestCase):
                     iter_result_seed_summaries(text, label=path.stem),
                     list(iter_seed_summaries(text, label=path.stem)),
                 )
+
+
+class CheckRecordedVerdictsTests(unittest.TestCase):
+    """``check_recorded_verdicts`` (issue #880): the one ``--check`` gate
+    behind the four recorded-verdict tools, strict about an unset constant."""
+
+    DOC = "sim/characterization-fixture.md"
+    CLK = ("clk-locked", "clk-locked", "the clk-locked question")
+    BUFFER = ("reduced", "reduced", "the buffer question")
+
+    def gate(self, pairs):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = check_recorded_verdicts(pairs, self.DOC)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_single_matching_pair_returns_zero(self) -> None:
+        code, out, err = self.gate((self.CLK,))
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out,
+            f"\nOK: the committed records still classify as 'clk-locked', "
+            f"the conclusion {self.DOC} records.\n",
+        )
+        self.assertEqual(err, "")
+
+    def test_every_pair_matching_returns_zero(self) -> None:
+        code, out, err = self.gate((self.CLK, self.BUFFER))
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out,
+            f"\nOK: the committed records still classify as 'clk-locked' / 'reduced', "
+            f"the conclusions {self.DOC} records.\n",
+        )
+        self.assertEqual(err, "")
+
+    def test_single_mismatch_returns_one_and_names_only_the_failing_pair(self) -> None:
+        code, out, err = self.gate(
+            (("quiet", "clk-locked", "the clk-locked question"), self.BUFFER)
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertEqual(err.count("FAIL:"), 1)
+        self.assertIn(
+            f"\nFAIL: the committed records now classify the clk-locked question as "
+            f"'quiet', but the conclusion recorded in {self.DOC} is 'clk-locked'. ",
+            err,
+        )
+        self.assertNotIn("the buffer question", err)
+
+    def test_simultaneous_mismatches_are_all_reported_in_order(self) -> None:
+        code, out, err = self.gate(
+            (
+                ("quiet", "clk-locked", "the clk-locked question"),
+                ("not-removed", "reduced", "the buffer question"),
+            )
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertEqual(err.count("FAIL:"), 2)
+        self.assertLess(err.index("the clk-locked question"), err.index("the buffer question"))
+
+    def test_missing_evidence_returns_one(self) -> None:
+        code, out, err = self.gate(((None, "reduced", "the buffer question"),))
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn(
+            "\nFAIL: the buffer question has a recorded conclusion ('reduced') but the "
+            "records that support it are no longer on file",
+            err,
+        )
+
+    def test_missing_evidence_and_a_mismatch_are_both_reported(self) -> None:
+        code, _, err = self.gate(
+            (
+                ("quiet", "clk-locked", "the clk-locked question"),
+                (None, "reduced", "the buffer question"),
+            )
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(err.count("FAIL:"), 2)
+
+    def test_unset_recorded_verdict_returns_two(self) -> None:
+        code, out, err = self.gate((("clk-locked", None, "the clk-locked question"),))
+        self.assertEqual(code, 2)
+        self.assertEqual(
+            err,
+            "\nERROR: the recorded verdict for the clk-locked question is unset, so --check "
+            "has nothing to gate against.\n",
+        )
+        self.assertEqual(out, "")
+
+    def test_unset_outranks_a_conflicting_earlier_pair(self) -> None:
+        code, _, err = self.gate(
+            (
+                ("quiet", "clk-locked", "the clk-locked question"),
+                ("reduced", None, "the buffer question"),
+            )
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("ERROR: the recorded verdict for the buffer question is unset", err)
+        self.assertNotIn("FAIL:", err)
+
+    def test_unset_outranks_missing_evidence(self) -> None:
+        code, _, err = self.gate(((None, None, "the clk-locked question"),))
+        self.assertEqual(code, 2)
+        self.assertIn("the clk-locked question is unset", err)
+        self.assertNotIn("FAIL:", err)
+
+    def test_no_pairs_is_an_error_not_a_vacuous_pass(self) -> None:
+        code, out, err = self.gate(())
+        self.assertEqual(code, 2)
+        self.assertIn("ERROR:", err)
+        self.assertEqual(out, "")
 
 
 if __name__ == "__main__":

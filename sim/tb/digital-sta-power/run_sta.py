@@ -646,15 +646,6 @@ class Point:
 # --------------------------------------------------------------------------- #
 
 
-def openroad_version() -> str | None:
-    if shutil.which("openroad") is None:
-        return None
-    done = subprocess.run(
-        ["openroad", "-version"], capture_output=True, text=True, check=False
-    )
-    return done.stdout.strip().splitlines()[0].strip() if done.stdout.strip() else None
-
-
 def resolve_pdk():
     try:
         return pdk_mod.find_pdk()
@@ -690,7 +681,7 @@ def rcx_rules_path(pdk, rc: str) -> Path:
 
 def check_environment(pdk) -> list[str]:
     missing: list[str] = []
-    if openroad_version() is None:
+    if report.tool_version(["openroad", "-version"]) is None:
         missing.append(
             "openroad is not on PATH (see layout/digital/README.md's 'OpenROAD' "
             "section for the pinned ORFS image, or install a native build)"
@@ -1591,11 +1582,11 @@ def write_record(point: Point, values: dict, pdk, git: dict, openroad: str,
 #: the Markdown records are committed (T1 item 5, digital column).
 KLT_STA_EVIDENCE_DIR = REPO_ROOT / "signoff" / "evidence" / "digital-sta"
 
-#: The producer: `klayout-tools` 0.8.0 is the first release whose `klt sta`
-#: takes per-port `input_transitions` (klayout-tools#3227) and a `spef` map
-#: keyed by interconnect corner (#3228); `constraints.propagated_clock` is
-#: #2739. Override with `TRNG_STA_KLT` (e.g. a `uvx` venv's binary).
-KLT_STA_MIN_VERSION = "0.8.0"
+# The producer: `klayout-tools` 0.8.0 is the first release whose `klt sta` takes
+# per-port `input_transitions` (klayout-tools#3227) and a `spef` map keyed by
+# interconnect corner (#3228); `constraints.propagated_clock` is #2739. Nothing
+# here enforces that floor -- the `klt` on PATH is run as found, overridable
+# with `TRNG_STA_KLT` (e.g. a `uvx` venv's binary).
 
 #: A klt-vs-record disagreement larger than this, on any of the 15 points'
 #: worst setup or worst hold slack, means the two are not the same analysis.
@@ -1654,21 +1645,28 @@ def klt_sta_request(pdk, spef_files: dict[str, str]) -> dict:
 
 
 def record_slacks(records_dir: Path) -> dict[tuple[str, str], tuple[float, float]]:
-    """(liberty, interconnect) -> (worst setup, worst hold) in ns, from the
-    newest committed `digital-sta-power` record of each of the fifteen points."""
-    found: dict[tuple[str, str], tuple[str, float, float]] = {}
-    for path in sorted(records_dir.glob("*-digital-sta-power-[0-9][0-9].md")):
-        text = path.read_text()
-        lib = re.search(r"^\s+liberty: \S+__(\S+)$", text, re.M)
-        rc = re.search(r"^\s+interconnect: (\w+) ", text, re.M)
-        setup = re.search(r"^- `worst_setup_slack_ns`: (\S+)$", text, re.M)
-        hold = re.search(r"^- `worst_hold_slack_ns`: (\S+)$", text, re.M)
-        if not (lib and rc and setup and hold):
-            continue
-        key = (lib.group(1), rc.group(1))
-        if key not in found or path.name > found[key][0]:
-            found[key] = (path.name, float(setup.group(1)), float(hold.group(1)))
-    return {k: (v[1], v[2]) for k, v in found.items()}
+    """(liberty, interconnect) -> (worst setup, worst hold) in ns, for the
+    fifteen points of the *current-layout* `digital-sta-power` family.
+
+    The selection is not done here. `sim/tools/digital_corner_characterization`
+    is the one reader of this family: its `load` goes through
+    `current_records` (so `status: superseded` is honoured), requires every
+    record to carry a `netlist.sha` equal to the committed routed DEF, and
+    raises naming the offending stems rather than substituting an earlier DUT
+    revision's slacks into the comparison below. Imported inside this
+    `klt sta`-only path so `run_sta`'s record-*minting* path, which must run
+    before any of those records exist, gains no dependency on `sim/tools`.
+    """
+    sys.path.insert(0, str(SIM_DIR / "tools"))
+    import digital_corner_characterization as dcc  # noqa: PLC0415
+
+    try:
+        return {
+            (r.liberty, r.rc): (r.v("worst_setup_slack_ns"), r.v("worst_hold_slack_ns"))
+            for r in dcc.load(records_dir)
+        }
+    except dcc.RecordError as exc:
+        raise StaError(str(exc)) from exc
 
 
 def compare_envelope(response: dict, records: dict) -> list[dict]:
@@ -1808,7 +1806,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ERROR  {reason}", file=sys.stderr)
         return 3
 
-    openroad = openroad_version() or "unknown"
+    openroad = report.tool_version(["openroad", "-version"]) or "unknown"
     WORK_DIR.mkdir(parents=True, exist_ok=True)
     git = report.git_provenance(REPO_ROOT)
     records_dir = SIM_DIR / "records"

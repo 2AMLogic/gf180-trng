@@ -26,7 +26,7 @@ of the ratified target specification. `python3 sim/tools/corpus_counts.py
 from this list or a listed file does not exist.
 
 - [`characterization-analog-summary.md`](characterization-analog-summary.md) -- Every analog-partition row of the ratified target specification, one result per row with its claim limit. Status: aggregation for #313; an ordinary summary that runs no new simulation.
-- [`characterization-array-fs-sf-capture.md`](characterization-array-fs-sf-capture.md) -- Asymmetric fs/sf corners on the integrated ring-array, XOR and sampler path at the 1 Mbps clock: ring duty, XOR pulses, reset, `raw_valid` and capture, distinct from the isolated-sampler setup/hold coverage. Status: campaign defined and unit-tested; batch submits refused or rejected (retried in -04, refused again), two-unit local pilot only (2 of 18 PVT points, one phase); no coverage-complete verdict (#472).
+- [`characterization-array-fs-sf-capture.md`](characterization-array-fs-sf-capture.md) -- Asymmetric fs/sf corners on the integrated ring-array, XOR and sampler path at the 1 Mbps clock: ring duty, XOR pulses, reset, `raw_valid` and capture, distinct from the isolated-sampler setup/hold coverage. Status: campaign complete on the batch fleet (2026-11-15, records -05/-06): 18 asymmetric points + tt control measured, pooled verdicts 7 OK / 9 FLAGGED / 2 INSUFFICIENT_COVERAGE / 0 FUNCTIONAL_MISS; a klayout-tools corner-id collision (-05, upstream #5870) forced the deck's time axes to be re-encoded in ns (#472).
 - [`characterization-array-ring-coupling.md`](characterization-array-ring-coupling.md) -- Why one ring shows ~40x more jitter inside the array deck: ring-to-ring coupling through the XOR combiner input stage. Status: complete (#51).
 - [`characterization-array-supply-ripple.md`](characterization-array-supply-ripple.md) -- Susceptibility of the buffered RO array to deterministic supply ripple. Status: campaign defined and unit-tested; simulations not yet run, so no sensitivity numbers (#414).
 - [`characterization-digital-supply-ir-drop.md`](characterization-digital-supply-ir-drop.md) -- DC voltage loss from the chip pins through the digital docking path and power grid, `vddd` and `vss`. Status: complete (#464); verdict: not material at the ratified 1 MHz rate, material at the 20 MHz implementation clock (informational).
@@ -867,9 +867,19 @@ The comparison is between the merge-base of the base and HEAD, and HEAD. The
 base must be loadable: an unknown revision, a shallow clone lacking it, or no
 shared history exits 2 rather than checking an empty diff. Fetch the base first
 (`git fetch origin main`) if `origin/main` is missing locally. CI checks out
-full history and uses the pull request's base SHA for `pull_request` events and
-the pre-push SHA for `push` events; the all-zero "before" SHA of a first push
-therefore fails loudly instead of passing.
+full history and uses the pull request's base SHA for `pull_request` events,
+the pre-push SHA for `push` events and the merge queue's base SHA
+(`github.event.merge_group.base_sha`) for `merge_group` events; the all-zero
+"before" SHA of a first push therefore fails loudly instead of passing.
+
+That endpoint comparison is also this guarantee's known blind spot, quantified
+in the [merge-conflict loss audit](../docs/merge-conflict-loss-audit-2026-11-15.md):
+a record added on a branch and then discarded by a conflict-resolution merge on
+the same branch never appears in the endpoint diff — the audit documents three
+such merges (`a395d6e1`, `742bb2af`, `d870871b`) and classifies every candidate
+path they discarded, 177 of which are absent from `main` as a result. The
+append-only rule covers evidence already on `main`; it does not cover evidence
+that never arrives.
 
 `manifests/artifacts/*.manifest.json` are held to the same rule: a new manifest
 passes, any change to or removal of a committed one fails.

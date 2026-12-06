@@ -1,47 +1,42 @@
-import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from sim.tools import _git_files
+sys.path.append(str(Path(__file__).resolve().parents[2]))
+
+from sim.tests._temp_git_repo import TempGitRepoCase  # noqa: E402
+from sim.tools import _git_files  # noqa: E402
 
 
-def _git(root: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(root), *args], check=True,
-                   capture_output=True)
-
-
-class TrackedFiles(unittest.TestCase):
+class TrackedFiles(TempGitRepoCase):
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.root = Path(self._tmp.name)
-        _git(self.root, "init", "-q")
-        (self.root / "a.sh").write_text("")
-        (self.root / "d").mkdir()
-        (self.root / "d" / "b.py").write_text("")
-        _git(self.root, "add", "-A")
+        super().setUp()
+        self.init_repo()
+        self.write_file("a.sh", "")
+        self.write_file("d/b.py", "")
+        self.git("add", "-A")
 
     def test_lists_all_tracked(self) -> None:
-        self.assertEqual(sorted(_git_files.tracked_files(self.root)),
+        self.assertEqual(sorted(_git_files.tracked_files(self.repo)),
                          ["a.sh", "d/b.py"])
 
     def test_pathspec_restricts(self) -> None:
-        self.assertEqual(_git_files.tracked_files(self.root, "*.sh"),
+        self.assertEqual(_git_files.tracked_files(self.repo, "*.sh"),
                          ["a.sh"])
 
     def test_not_a_repository_raises_git_error(self) -> None:
         with tempfile.TemporaryDirectory() as bare:
             with self.assertRaises(_git_files.GitError) as ctx:
-                _git_files.tracked_files(Path(bare))
+                _git_files.tracked_files(Path(bare).resolve())
         self.assertIn("failed (exit", str(ctx.exception))
 
     def test_missing_git_raises_git_error(self) -> None:
         with mock.patch.object(_git_files.subprocess, "run",
                                side_effect=FileNotFoundError("git")):
             with self.assertRaises(_git_files.GitError) as ctx:
-                _git_files.tracked_files(self.root)
+                _git_files.tracked_files(self.repo)
         self.assertIn("cannot run git", str(ctx.exception))
 
 

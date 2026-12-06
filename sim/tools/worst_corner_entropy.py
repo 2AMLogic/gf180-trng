@@ -102,8 +102,16 @@ from array_sizing import (  # noqa: E402
     load,
     shipped_ring_count,
 )
-from starved_cell_jitter_energy import load_points as load_starved_points  # noqa: E402
-from _record_parsing import current_records, iter_result_seed_summaries  # noqa: E402
+from starved_cell_jitter_energy import (  # noqa: E402
+    load_points as load_starved_points,
+    load_reduced_supply_points,
+)
+from _record_parsing import (  # noqa: E402
+    current_records,
+    iter_result_seed_summaries,
+    latest_current_record,
+    parse_corner,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RECORDS = REPO_ROOT / "sim" / "records"
@@ -318,6 +326,93 @@ def report_corner(a_value: float, a_label: str, rate_bps: float,
 
 
 # --------------------------------------------------------------------------
+# 2b. ring-supply sweep: power returned vs modelled Q (read-only report)
+# --------------------------------------------------------------------------
+
+def report_supply_sweep(rate_bps: float) -> None:
+    """Per process/temperature corner, the three covered supplies side by side.
+
+    Read-only: every figure is derived from the committed ``pvt-q`` records
+    through ``ArrayPoint``; nothing is simulated. ``Q_array`` is the modelled
+    entropy metric, NOT a measured min-entropy, and ``a`` is held fixed
+    across supply because no record measures it at a reduced supply.
+    """
+    _, a_asym = starved_cell_constants()
+    by_corner = {p.rec.corner: p for p in shipped_points(PVT_Q_GLOB, a_asym)}
+    need = MARGIN_M * Q_H0
+    print(f"\n== ring-supply sweep at {rate_bps:g} bps, a = {a_asym:.3f} held fixed "
+          f"across supply ==")
+    print("  simulation-derived design estimate; not an SP 800-90B entropy assessment")
+    header = (f"{'proc/temp':<10} {'Vdd':>5} {'P_rings(uW)':>12} {'P_array(uW)':>12} "
+              f"{'ret_rings':>10} {'ret_array':>10} {'T0_r1(ns)':>10} "
+              f"{'Q_array':>10} {'margin':>7} {'R_max(bps)':>11}")
+    print(header)
+    print("-" * len(header))
+    for proc in GRID_PROCESSES:
+        for temp in GRID_TEMPS_C:
+            ref = by_corner.get(f"{proc}/{temp:g}/{max(GRID_SUPPLIES_V):.2f}")
+            for vdd in sorted(GRID_SUPPLIES_V, reverse=True):
+                p = by_corner.get(f"{proc}/{temp:g}/{vdd:.2f}")
+                if p is None or ref is None:
+                    print(f"{proc}/{temp:g}".ljust(10) + f" {vdd:5.2f}  (no record)")
+                    continue
+                q = p.q_array(rate_bps)
+                print(f"{proc + '/' + format(temp, 'g'):<10} {vdd:5.2f} "
+                      f"{p.p_rings * 1e6:12.1f} {p.p_total * 1e6:12.1f} "
+                      f"{(ref.p_rings - p.p_rings) * 1e6:10.1f} "
+                      f"{(ref.p_total - p.p_total) * 1e6:10.1f} "
+                      f"{p.periods[0] * 1e9:10.3f} {q:10.3e} {q / need:6.2f}x "
+                      f"{p.max_rate_bps():11.4g}")
+    print("  ret_* = power returned relative to the same process/temperature at "
+          "3.63 V (uW).")
+
+
+#: Process/temperature pairs whose measured ``a`` replaces the fixed constant in
+#: the measured-``a`` supply sweep (issue #831): the two corners that bound the
+#: entropy-margin question at reduced supply.
+MEASURED_A_CORNERS = (("ss", 125.0), ("ff", -40.0))
+
+
+def measured_a_by_corner() -> dict[str, float]:
+    """Asymptotic ``a`` per ``proc/temp/supply`` label at ``MEASURED_A_CORNERS``: the
+    long-window 3.63 V records plus the reduced-supply family. Read-only."""
+    wanted = {f"{p}/{t:g}" for p, t in MEASURED_A_CORNERS}
+    points, _ = load_starved_points()
+    out = {}
+    for pt in [*points, *load_reduced_supply_points()]:
+        if pt.rec.corner.rsplit("/", 1)[0] in wanted:
+            out[pt.rec.corner] = pt.a(pt.kappa2_asym)   # chronological: newest wins
+    return out
+
+
+def report_measured_a_sweep(rate_bps: float) -> None:
+    """The ring-supply sweep at ``MEASURED_A_CORNERS`` with the measured per-corner ``a``
+    substituted for the fixed constant, beside the fixed-``a`` margin. Read-only."""
+    _, a_fixed = starved_cell_constants()
+    meas = measured_a_by_corner()
+    fixed = {p.rec.corner: p for p in shipped_points(PVT_Q_GLOB, a_fixed)}
+    need = MARGIN_M * Q_H0
+    print(f"\n== measured-a ring-supply sweep at {rate_bps:g} bps (issue #831) ==")
+    print("  simulation-derived design estimate; not an SP 800-90B entropy assessment (DR-0004)")
+    print(f"  fixed a = {a_fixed:.3f}; measured a = asymptotic a of the same corner/supply record")
+    header = (f"{'corner':<12} {'a_fixed':>8} {'a_meas':>8} {'margin_fixed':>13} "
+              f"{'margin_meas':>12} {'meas/fixed':>10}")
+    print(header)
+    print("-" * len(header))
+    for proc, temp in MEASURED_A_CORNERS:
+        for vdd in sorted(GRID_SUPPLIES_V, reverse=True):
+            label = f"{proc}/{temp:g}/{vdd:.2f}"
+            p, a_m = fixed.get(label), meas.get(label)
+            if p is None or a_m is None:
+                print(f"{label:<12}  (no record)")
+                continue
+            q_f = p.q_array(rate_bps)
+            q_m = ArrayPoint(p.rec, a=a_m).q_array(rate_bps)
+            print(f"{label:<12} {a_fixed:8.3f} {a_m:8.3f} {q_f / need:12.2f}x "
+                  f"{q_m / need:11.2f}x {a_m / a_fixed:10.3f}")
+
+
+# --------------------------------------------------------------------------
 # 3. Monte Carlo mismatch
 # --------------------------------------------------------------------------
 
@@ -419,13 +514,16 @@ def _sampler_offset(
     corner) PVT point, more than one *valid* ``sim/tb/sampler-dff-mc-offset/``
     record can exist at once -- "the last one sorted by filename" (this
     function's pre-#146 selection rule) is no longer reliably the nominal
-    one, so this filters explicitly by corner (and by ``status: valid``,
-    skipping superseded records) instead.
+    one, so this filters explicitly by corner as well.
 
-    The lifecycle is read by ``parse_status`` from the frontmatter only
-    (issue #427), so a ``status:`` line quoted in a record's body cannot
-    decide it, and a missing or unknown value raises ``RuntimeError`` naming
-    the record. ``include_superseded=True`` is the explicit historical read.
+    Both the corner filter and the ``status: valid`` lifecycle filter are
+    ``latest_current_record``'s, the shared selector (issue #554) every other
+    ``sim/tools/`` call site uses: corner and lifecycle are read from the
+    leading frontmatter block only (issues #443, #427), so neither a
+    ``status:`` nor a ``voltage:`` line quoted in a record's body can decide
+    them, and a record whose corner or lifecycle cannot be parsed raises
+    ``RuntimeError`` naming that record rather than being skipped.
+    ``include_superseded=True`` is the explicit historical read.
     """
     # `-[0-9]` and not `-`: the sequence number must follow the slug directly
     # (same convention as array_sizing.py's ARRAY_RECORD_GLOBS), so records
@@ -434,24 +532,11 @@ def _sampler_offset(
     # extends this one's as a substring -- are never picked up here as if
     # they were mismatch-enabled MC data.
     glob = "*-sampler-dff-mc-offset-[0-9]*.md"
-    if not current_records(RECORDS, glob, include_superseded=True):
-        raise RuntimeError(f"no sim/records/{glob} record committed yet")
-    candidates = []
-    for rec_path in current_records(RECORDS, glob, include_superseded=include_superseded):
-        text = rec_path.read_text()
-        process_m = re.search(r"process:\s*(\w+)", text)
-        temp_m = re.search(r"temperature:\s*(-?[\d.]+)", text)
-        vdd_m = re.search(r"voltage:\s*([\d.]+)", text)
-        if not (process_m and temp_m and vdd_m):
-            continue
-        rec_corner = f"{process_m.group(1)}/{float(temp_m.group(1)):.0f}/{float(vdd_m.group(1)):.2f}"
-        if rec_corner == corner:
-            candidates.append((rec_path, text, float(vdd_m.group(1))))
-    if not candidates:
-        raise RuntimeError(
-            f"no valid sim/records/*-sampler-dff-mc-offset-[0-9]*.md record at corner {corner!r}"
-        )
-    rec_path, text, vdd = candidates[-1]
+    rec_path = latest_current_record(
+        RECORDS, glob, corner=corner, include_superseded=include_superseded
+    )
+    text = rec_path.read_text()
+    vdd = parse_corner(text, label=rec_path.stem)[2]
     dtrip = [
         s
         for key, s in iter_result_seed_summaries(
@@ -689,7 +774,7 @@ def report_bias_margins(rate_bps: float) -> None:
 
 # --------------------------------------------------------------------------
 
-def main(argv: list[str] | None = None) -> int:
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="worst_corner_entropy.py",
         description="Issue #13: the entropy-binding PVT corner over the covered grid, "
@@ -707,13 +792,100 @@ def main(argv: list[str] | None = None) -> int:
         help="print every grid row of every Q table, not just the extremes",
     )
     parser.add_argument(
+        "--supply-sweep", action="store_true",
+        help="also print the per-corner ring-supply sweep (power returned vs "
+             "modelled Q_array at 3.63/3.30/2.97 V, a held fixed); read-only",
+    )
+    parser.add_argument(
+        "--measured-a", action="store_true",
+        help="with --supply-sweep, also print the sweep at ss/125 and ff/-40 with the "
+             "measured per-corner a (issue #831) substituted for the fixed constant; read-only",
+    )
+    parser.add_argument(
         "--check", action="store_true",
         help="exit non-zero unless the records still support the stated "
              f"entropy-binding corner ({MEASURED_MIN_Q_CORNER}), the covered grid is "
              "complete, and the two array record families still agree where they overlap",
     )
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
 
+
+def _report_binding_corner_summary(
+    worsts: list[tuple[str, ArrayPoint]], rate_bps: float, total: int,
+) -> bool:
+    """Print the binding corners and return whether all match the stated corner."""
+    print(f"\nDR-0012-sampler-fixed-external-clock predicted minimum-Q corner: "
+          f"{PREDICTED_MIN_Q_CORNER} (from 3 measured PVT points)")
+    print(f"this repository's stated entropy-binding corner (DR-0015, from the "
+          f"{total}-point grid): {MEASURED_MIN_Q_CORNER}")
+    corners_match = True
+    for label, worst in worsts:
+        if worst.rec.corner == MEASURED_MIN_Q_CORNER:
+            match = "matches"
+        else:
+            match = "DOES NOT MATCH"
+            corners_match = False
+        print(f"  measured minimum-Q corner ({label}): {worst.rec.corner}  "
+              f"-- {match} the stated corner")
+    print("\n  a multiplies every corner's Q identically, so the three agree by "
+          "construction; they are all printed because the MARGIN, not the ranking, "
+          "is what the constant moves.")
+    if MEASURED_MIN_Q_CORNER != PREDICTED_MIN_Q_CORNER:
+        by_corner = {p.rec.corner: p for p in shipped_points(PVT_Q_GLOB, A_PLAIN_CELL)}
+        pred = by_corner.get(PREDICTED_MIN_Q_CORNER)
+        meas = by_corner.get(MEASURED_MIN_Q_CORNER)
+        if pred is not None and meas is not None:
+            print(f"\n  The measured minimum is NOT the predicted one. At "
+                  f"{PREDICTED_MIN_Q_CORNER}, Q = {pred.q_array(rate_bps):.4e}; at "
+                  f"{MEASURED_MIN_Q_CORNER}, Q = {meas.q_array(rate_bps):.4e} "
+                  f"({100 * (1 - meas.g / pred.g):.1f}% lower). The prediction was "
+                  f"made over a 3-point set that did not contain the hot corner: "
+                  f"Q ~ T_K/(P*T0^2), and going from -40 C to +125 C at ss/3.63 V "
+                  f"lengthens T0 from {pred.periods[0] * 1e9:.2f} ns to "
+                  f"{meas.periods[0] * 1e9:.2f} ns, whose 1/T0^2 term outweighs both "
+                  f"the higher kT and the lower ring power. DR-0015 records this; "
+                  f"DR-0012-sampler-fixed-external-clock's own 'Revisit if' clause "
+                  f"names this exact outcome as its trigger.")
+    return corners_match
+
+
+def _run_check(
+    corners_match: bool, measured: int, total: int, missing: list[str], agreement: float,
+) -> int:
+    problems = []
+    if not corners_match:
+        problems.append(
+            f"the measured minimum-Q corner is not the stated "
+            f"{MEASURED_MIN_Q_CORNER}. That is a reportable result, not a "
+            f"constant to edit: DR-0012-sampler-fixed-external-clock's own "
+            f"'Revisit if' clause names this exact case, and it routes through "
+            f"spec/ with a decision record."
+        )
+    if missing:
+        problems.append(
+            f"the covered PVT grid is incomplete ({measured}/{total}); a MINIMUM "
+            f"over a partial grid is not the claim this script states. Missing: "
+            + ", ".join(missing)
+        )
+    if agreement > FAMILY_AGREEMENT_TOL:
+        problems.append(
+            f"the two array record families differ by {agreement:.2%} at a shared "
+            f"PVT point (tolerance {FAMILY_AGREEMENT_TOL:.0%}); the corner table "
+            f"above reads one family and is cross-checked against the other, so "
+            f"they cannot be allowed to drift apart silently."
+        )
+    if problems:
+        for problem in problems:
+            print(f"\nFAIL: {problem}", file=sys.stderr)
+        return 1
+    print(f"\nOK: {MEASURED_MIN_Q_CORNER} minimizes Q over all {total} covered "
+          f"grid points at every constant checked, and the two array record "
+          f"families agree to {agreement:.2e} where they overlap.")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
     a_lag1, a_asym = starved_cell_constants()
     print("issue #13: entropy-binding corner over the covered PVT grid, and "
           "Monte Carlo mismatch bias")
@@ -744,72 +916,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\nERROR: {exc}", file=sys.stderr)
         return 2
 
-    print(f"\nDR-0012-sampler-fixed-external-clock predicted minimum-Q corner: "
-          f"{PREDICTED_MIN_Q_CORNER} (from 3 measured PVT points)")
-    print(f"this repository's stated entropy-binding corner (DR-0015, from the "
-          f"{total}-point grid): {MEASURED_MIN_Q_CORNER}")
-    ok = True
-    for label, worst in worsts:
-        match = "matches" if worst.rec.corner == MEASURED_MIN_Q_CORNER else "DOES NOT MATCH"
-        if worst.rec.corner != MEASURED_MIN_Q_CORNER:
-            ok = False
-        print(f"  measured minimum-Q corner ({label}): {worst.rec.corner}  "
-              f"-- {match} the stated corner")
-    print("\n  a multiplies every corner's Q identically, so the three agree by "
-          "construction; they are all printed because the MARGIN, not the ranking, "
-          "is what the constant moves.")
-    if MEASURED_MIN_Q_CORNER != PREDICTED_MIN_Q_CORNER:
-        pred = next((p for p in shipped_points(PVT_Q_GLOB, A_PLAIN_CELL)
-                     if p.rec.corner == PREDICTED_MIN_Q_CORNER), None)
-        meas = next((p for p in shipped_points(PVT_Q_GLOB, A_PLAIN_CELL)
-                     if p.rec.corner == MEASURED_MIN_Q_CORNER), None)
-        if pred is not None and meas is not None:
-            print(f"\n  The measured minimum is NOT the predicted one. At "
-                  f"{PREDICTED_MIN_Q_CORNER}, Q = {pred.q_array(args.rate):.4e}; at "
-                  f"{MEASURED_MIN_Q_CORNER}, Q = {meas.q_array(args.rate):.4e} "
-                  f"({100 * (1 - meas.g / pred.g):.1f}% lower). The prediction was "
-                  f"made over a 3-point set that did not contain the hot corner: "
-                  f"Q ~ T_K/(P*T0^2), and going from -40 C to +125 C at ss/3.63 V "
-                  f"lengthens T0 from {pred.periods[0] * 1e9:.2f} ns to "
-                  f"{meas.periods[0] * 1e9:.2f} ns, whose 1/T0^2 term outweighs both "
-                  f"the higher kT and the lower ring power. DR-0015 records this; "
-                  f"DR-0012-sampler-fixed-external-clock's own 'Revisit if' clause "
-                  f"names this exact outcome as its trigger.")
+    corners_match = _report_binding_corner_summary(worsts, args.rate, total)
+
+    if args.supply_sweep:
+        report_supply_sweep(args.rate)
+        if args.measured_a:
+            report_measured_a_sweep(args.rate)
 
     report_mc_ro_freq()
     report_mc_sampler_offset(args.rate)
     report_bias_margins(args.rate)
 
     if args.check:
-        problems = []
-        if not ok:
-            problems.append(
-                f"the measured minimum-Q corner is not the stated "
-                f"{MEASURED_MIN_Q_CORNER}. That is a reportable result, not a "
-                f"constant to edit: DR-0012-sampler-fixed-external-clock's own "
-                f"'Revisit if' clause names this exact case, and it routes through "
-                f"spec/ with a decision record."
-            )
-        if missing:
-            problems.append(
-                f"the covered PVT grid is incomplete ({measured}/{total}); a MINIMUM "
-                f"over a partial grid is not the claim this script states. Missing: "
-                + ", ".join(missing)
-            )
-        if agreement > FAMILY_AGREEMENT_TOL:
-            problems.append(
-                f"the two array record families differ by {agreement:.2%} at a shared "
-                f"PVT point (tolerance {FAMILY_AGREEMENT_TOL:.0%}); the corner table "
-                f"above reads one family and is cross-checked against the other, so "
-                f"they cannot be allowed to drift apart silently."
-            )
-        if problems:
-            for problem in problems:
-                print(f"\nFAIL: {problem}", file=sys.stderr)
-            return 1
-        print(f"\nOK: {MEASURED_MIN_Q_CORNER} minimizes Q over all {total} covered "
-              f"grid points at every constant checked, and the two array record "
-              f"families agree to {agreement:.2e} where they overlap.")
+        return _run_check(corners_match, measured, total, missing, agreement)
     return 0
 
 

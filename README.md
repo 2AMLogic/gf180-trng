@@ -11,10 +11,10 @@ which says what each report answers and whether it is complete.
 
 **Status: early. Nothing here has been fabricated, and nothing here has been
 measured on silicon.** What exists today is an evidence-record convention,
-[thirty-four decision records](spec/decision-records/), an entropy-source
+[thirty-six decision records](spec/decision-records/), an entropy-source
 architecture survey, a PVT corner simulation harness and a gate-level
 static-timing and power flow, together producing twenty-one characterization
-summaries (`sim/characterization-*.md`) resting on 1225 append-only evidence
+summaries (`sim/characterization-*.md`) resting on 1309 append-only evidence
 records under [`sim/records/`](sim/records/). `design/` holds the analog
 entropy source and sampler as xschem schematics plus four digital blocks, each
 a behavioural model with RTL checked against it. `layout/` holds a DRC/LVS
@@ -89,8 +89,8 @@ tag summarises that record; it never overrides it.
 | Delivered (post-conditioning) rate | **`R_cond = R_raw / K` > 250 bps** at the raw-rate row's binding corner (`ss` / −10 % / +125 °C), K = 8 (re-derived at 2 kbps and retained: [K disposition](design/conditioner/README.md#k-at-the-2-kbps-raw-rate)); [DR-0003]'s original > 500 kbps at the stretch raw rate is **unattainable under the measured jitter-energy law** — it presupposes the > 4 Mbps raw stretch, itself unattainable (Raw rate row) ([DR-0003] §6, [DR-0008] §3, [DR-0011-rate]) | — | **derived from target** — not measured; inherits the raw-rate row's status — [evidence](docs/spec-row-status.md#delivered-post-conditioning-rate) |
 | Health tests | continuous RCT + APT on the **raw** stream, α = 2⁻⁴⁰, APT window W = 1024, cutoffs as formulas in min-entropy H (at H₀ = 0.5 → `C_RCT` = 81, `C_APT` = 824); failure latches a flag and gates the conditioned path until explicit clear + start-up test. The parameterization has a hard floor: **no valid APT cutoff exists at H ≤ 0.03** ([DR-0002]) | — | specified ([DR-0002]) — [evidence](docs/spec-row-status.md#health-tests) |
 | Time-to-first-valid | **≥ ~0.640 s** at 2 kbps — an arithmetic floor: 1024 consecutive raw samples for the start-up health test (0.512 s) plus 256 samples of conditioner latency (0.128 s), which do **not** overlap because the conditioner is held flushed while gated. Applies at power-on and after every alarm clear; binds at `ss` / −10 % / +125 °C (slowest sampling) ([DR-0002] §Failure behavior, [DR-0008] §7; rate from [DR-0011-rate]). | — | **derived from target** — 640.5 ms at 2 kbps: #14's measured oscillator start-up (≤ 12.41 ns) plus 1281 sample periods (`time_to_first_valid.py --check`), arithmetic at the target rate, not a 2 kbps run. #14's measured 1.281 ms was at 1 Mbps and is historical — [evidence](docs/spec-row-status.md#time-to-first-valid) |
-| Power | < 500 µW active, binding at `ff` / +10 % supply (fastest RO — max measured `f_osc` 2.30 GHz at −40 °C); < 1 µA idle, binding at `ff` / +10 % / +125 °C (max leakage) | — | **missed** — active 749.4 µW, missed by 1.5×; idle 2.21 µA, missed by ~2.2× ([DR-0023], [DR-0017]) — [evidence](docs/spec-row-status.md#power) |
-| Area | < 0.05 mm² | — | **missed** — the regenerated floorplan misses by 3.5×: 175 789.9 µm² including isolation channels, 351.6 % of the row ([DR-0019]) — [evidence](docs/spec-row-status.md#area) |
+| Power | < 500 µW active, binding at `ff` / +10 % supply (fastest RO — max measured `f_osc` 2.30 GHz at −40 °C); < 1 µA idle, binding at `ff` / +10 % / +125 °C (max leakage) | — | **missed** — active 748.2 µW, missed by 1.5×; idle 2.138 µA, missed by ~2.1× ([DR-0023], [DR-0017]) — [evidence](docs/spec-row-status.md#power) |
+| Area | < 0.05 mm² | — | **missed** — the regenerated floorplan misses by 3.5×: 172 828.6 µm² including isolation channels, 345.7 % of the row ([DR-0019]) — [evidence](docs/spec-row-status.md#area) |
 | Operating envelope | −40 … +125 °C, 3.3 V ± 10 % (2.97–3.63 V). Every entropy, rate and health-test claim above holds **over this envelope and only over it**; the envelope is the security boundary, since an attacker chooses the operating point. Outside it, behavior is health-test-detected, not specified | — | specified — [evidence](docs/spec-row-status.md#operating-envelope) |
 | Interface | streaming, mode-selectable raw / conditioned (`OUT_MODE`), + register read (`DATA` conditioned, `RAW_DATA` raw); raw access always available and never gated ([DR-0001]). Instantiated as four word-addressed registers — `CTRL`, `STATUS`, `DATA`, `RAW_DATA` — plus a 32-bit valid/ready streaming port, with a health-test gate that flushes the conditioned path and **never** the raw one ([DR-0013]) | — | specified ([DR-0001], [DR-0013]) — [evidence](docs/spec-row-status.md#interface) |
 | Ring period under mismatch (`period_r1`) | **≤ 9.151 ns** at `tt` / 27 °C / 3.30 V and **≤ 11.28 ns** at `ss` / +125 °C / 3.63 V, over the mismatch Monte Carlo draw. Each is the mismatch-free ring-1 period lengthened by the factor at which DR-0007 §2's `Q_array ≥ 1.5 × 4.0×10⁻³` still holds at 2 kbps, a = 7.32 (`√(Q_array / 6×10⁻³)`, whole array scaled together). Upper bound only ([DR-0033]) | — | specified ([DR-0033]) — [evidence](docs/spec-row-status.md#mismatch-monte-carlo-limits) |
@@ -158,11 +158,21 @@ Maturity ladder: simulation-complete → layout DRC/LVS-clean → shuttle
 seat → measured silicon over temperature. **The block is on the first rung.**
 Layout work has started on both halves — the entropy source and sampler are
 placed, DRC-clean and LVS-matching, and the digital section has a
-standalone placed-and-routed, DRC-clean GDS (#170), and, since #187, a
+standalone placed-and-routed GDS (#170) and, since #187, a
 clean LVS (`status: match`, zero mismatches after #306). Since
 #209/#210 the two are composed into one whole-block layout too
-(`layout/floorplan/trng_floorplan.gds`, DRC-clean and LVS-matching for all
-four regions) — see
+(`layout/floorplan/trng_floorplan.gds`, LVS-matching for all
+four regions). **Neither the digital GDS nor the composed stream is
+DRC-clean.** `layout/digital/reports/drc.json` reads `status: violations`,
+`violation_count: 2737`, and `layout/floorplan/reports/floorplan.drc.json`'s
+`.drc` reads `status: violations`, `violation_count: 2721`. Every violation
+in both is the `comp.tap_distance.{nwell,psub}.mv.1` latch-up tie-distance
+class that [#449](https://github.com/2AMLogic/gf180-trng/issues/449) and
+[#717](https://github.com/2AMLogic/gf180-trng/issues/717) track — no other
+rule class fires — and they are recorded as known violations tracked by
+#717, not exempted. Composition introduced none of them
+(`new_violations_from_composition.count` is `0`); the composed stream
+inherits the digital region's baseline. See
 [`layout/floorplan/README.md`](layout/floorplan/README.md#tool-friction)
 for exactly what that composed check does and does not establish before
 reading it as more than the first rung.
@@ -174,7 +184,9 @@ Where this block stands against the klayout-tools design-evidence ladder is
 **graded, not asserted**: [`signoff/records/t1-tier-report.json`](signoff/records/t1-tier-report.json)
 is the verdict of record, produced by `klt signoff --manifest` from
 [`signoff/block-manifest.json`](signoff/block-manifest.json) and re-run by CI
-on every push. <!-- current-t1-status:begin -->Today it reads `tier: null`, **T1 18 of 22 items met**<!-- current-t1-status:end --> (a
+on every push. <!-- current-t1-status:begin -->Today it reads `tier: null`,
+**T1 18 of 22 items met**, unmet: `3.digital`, `5.analog`,
+`6.digital`, `11.analog`<!-- current-t1-status:end --> (a
 `mixed-signal` block is graded once per partition, so the eleven-item T1
 checklist renders 22 rows). That is a stricter reading than "which work has
 been done", because it counts only evidence a third party can re-grade from a
@@ -230,13 +242,21 @@ regions — `ring1`, `ring2`, `combiner_sampler`, and, since #209/#210,
 `digital` — are no longer an abstract: they all carry real, placed,
 guard-ringed geometry assembled from the drawn cells above (or, for
 `digital`, from its own standalone placed-and-routed GDS,
-[`layout/digital/`](layout/digital/), #170/#187), DRC-clean and
-LVS-matching per `layout/floorplan/reports/ring_fit.json`
+[`layout/digital/`](layout/digital/), #170/#187), LVS-matching per
+`layout/floorplan/reports/ring_fit.json`
 (#110, #135, #209/#210). Since #222 they are also **wired to each other**:
 real routing geometry crosses the isolation channels for every net
 `design/floorplan_netlist.py` declares (#221), and the composed, routed
-stream is DRC-clean and LVS-matches that declaration's own composed
-reference — `layout/floorplan/reports/interregion.json`. That is a composed
+stream LVS-matches that declaration's own composed
+reference — `layout/floorplan/reports/interregion.json`. The composed
+stream is **not** DRC-clean: `layout/floorplan/reports/floorplan.drc.json`
+reads `status: violations`, `violation_count: 2721`, all of them the
+`comp.tap_distance.{nwell,psub}.mv.1` latch-up tie-distance class inherited
+from the `digital` region and tracked by
+[#449](https://github.com/2AMLogic/gf180-trng/issues/449) /
+[#717](https://github.com/2AMLogic/gf180-trng/issues/717), not exempted.
+The fit itself introduced none of them
+(`new_violations_from_composition.count` is `0`). That is a composed
 whole-block *floorplan*, not a tapeout sign-off — see
 [`layout/floorplan/README.md`](layout/floorplan/README.md#tool-friction)
 for exactly what its DRC/LVS checks do and do not establish. Nothing under
@@ -313,13 +333,19 @@ sim/selftest.sh --require-pdk  # fail (instead of skip) if ngspice/PDK are absen
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs, on every push and
 pull request, every check that needs no PDK, on Python 3.10 and 3.13, by
-calling `npm run <script>` once per group — `package.json` is the one
-inventory of what each check is, and the workflow is a runner over it rather
-than a second list that can say something different (#97):
+calling one script, `sim/check.sh ci` (#1000) — the single place the step
+list is written (the operator ruling recorded at 2AMLogic/2am#7561 requires
+exactly that: when the same checks run locally and in CI, the commands are
+written once, in a script in the repository, and the workflow calls the
+script). Its steps are the named `npm run <script>` entry points below —
+`package.json` remains the inventory of what each check is — and the script
+prints a banner per step (`== npm run check:spec ==`, ...), so a CI log still
+shows which check failed under the workflow's single job step (#97 records
+what letting copies of the list drift used to cost):
 
 - **`npm run lint`** — Python/shell syntax and lightweight static guards for
-  schematic text blocks, unused Python names, path-based module loading, and
-  relative Markdown links;
+  schematic text blocks, unused Python names, path-based module loading,
+  relative Markdown links, GitHub workflow YAML, and test-module imports;
 - **`npm run test`** — the harness unit tests;
 - **`npm run check:spec`**, **twenty spec-arithmetic self-checks** — pure
   derivations over records already committed under `sim/records/`, so a newly
@@ -358,9 +384,12 @@ than a second list that can say something different (#97):
 - **`sim/selftest.sh`** — whose PDK-dependent stages detect the missing PDK
   and skip themselves on a hosted runner.
 
-`npm run check:ci` runs the same steps, in the same order, as the local
-entry point for the same intent — a contributor who runs it before pushing
-exercises exactly what the PR-blocking workflow above will run.
+`npm run check:ci` and the workflow run the same steps, in the same order,
+from the same place — `sim/check.sh ci` (#1000) — so a contributor who runs
+it before pushing exercises exactly what the PR-blocking workflow above will
+run. `npm run check:all` is the local pre-commit gate: the same list in the
+strict `--require-tools`/`--require-pdk` forms, plus the checks that need
+those tools outright, via `sim/check.sh all`.
 
 The smoke run, the corner-sanity check and the schematic-vs-netlist staleness
 guard (`python3 design/netlist.py --check`) are deliberately *not* on the PR

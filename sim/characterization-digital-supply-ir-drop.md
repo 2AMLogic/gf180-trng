@@ -101,7 +101,7 @@ prices the cuts of one id as n parallel cuts at their centroid.
   record's leakage current. *Stress* is the record's 20 MHz total. The
   measured workloads of [#453]
   ([`characterization-digital-activity-power.md`](characterization-digital-activity-power.md))
-  stay at or below 0.72x the uniform baseline at every corner, so the
+  stay at or below 0.760x the uniform baseline at every corner, so the
   uniform figure is the conservative one.
 - **Where the current is drawn** inside the grid is not known at cell
   resolution, so two allocations are reported, and neither is a per-cell
@@ -134,7 +134,7 @@ prices the cuts of one id as n parallel cuts at their centroid.
 {
  "connectivity": {
   "erc_status": "clean",
-  "klt_version": "0.6.0",
+  "klt_version": "0.9.2",
   "nets_checked": [
    "vddd",
    "vss"
@@ -171,99 +171,99 @@ prices the cuts of one id as n parallel cuts at their centroid.
   "records": [
    {
     "corner": "ff_125C_3v60/rc-max",
-    "record": "2026-10-29-digital-sta-power-12",
-    "sha256": "3fc33dcaafbf44e9b9cfcc2f61f9ff41180709206e3c719c970d67153be233d0"
+    "record": "2026-11-13-digital-sta-power-12",
+    "sha256": "ef834e747c5f37c94560be864343f612f7782334bee18cf393ed681c0f2ae52c"
    },
    {
     "corner": "ff_125C_3v60/rc-min",
-    "record": "2026-10-29-digital-sta-power-10",
-    "sha256": "ec63f763a4186209ab5fa7a80d435044930a6b8500f937f13bf9418137f4bcdc"
+    "record": "2026-11-13-digital-sta-power-10",
+    "sha256": "27030c06df93b006354d9a39da36b05eca525fe00ff6653cc0132f7b2cd3d055"
    },
    {
     "corner": "ff_125C_3v60/rc-nom",
-    "record": "2026-10-29-digital-sta-power-11",
-    "sha256": "84c878425c3d4dcffc77ca593e5c06113ef7bb3d22a85bb430183f84a08cc462"
+    "record": "2026-11-13-digital-sta-power-11",
+    "sha256": "85795e4f818fb8ba0fedfb99f3744071c5df4376758dc8859bb2e87a2e4e7c5b"
    },
    {
     "corner": "ff_n40C_3v60/rc-max",
-    "record": "2026-10-29-digital-sta-power-15",
-    "sha256": "d1bb966b7fa5c0bac08385f7337aa6a9a0a2ba76cde8dcd596ff9ad2aca3eba3"
+    "record": "2026-11-13-digital-sta-power-15",
+    "sha256": "d2159a3feb41a24917aed18a1bfbde38f76be93ef45e67b1e188e871000b9728"
    },
    {
     "corner": "ff_n40C_3v60/rc-min",
-    "record": "2026-10-29-digital-sta-power-13",
-    "sha256": "63f48193c747fff3897144b0067104a0f8fb8f72c9d9f7538f6b4a986dfbf5b3"
+    "record": "2026-11-13-digital-sta-power-13",
+    "sha256": "73765575705712ab64415cc9746d47ff9551591100bb5950ab47a0433e51b3c5"
    },
    {
     "corner": "ff_n40C_3v60/rc-nom",
-    "record": "2026-10-29-digital-sta-power-14",
-    "sha256": "6bcc9719dc1dea6c039367e7f6e541edc54969685ff224cee0ae472b56ea4b22"
+    "record": "2026-11-13-digital-sta-power-14",
+    "sha256": "52636bf05976a5118f1471d21ecbd7834ecfcdd9dc0398b0bce64406e35aaa22"
    },
    {
     "corner": "ss_125C_3v00/rc-max",
-    "record": "2026-10-29-digital-sta-power-03",
-    "sha256": "e25455ab8926489a9916bad311cc2f230c35648eb17337915e063633fbd30240"
+    "record": "2026-11-13-digital-sta-power-03",
+    "sha256": "26fddedfa19970e277dce57ae1a84d435ba7a111a8e0161a6b3279e58963ccd9"
    },
    {
     "corner": "ss_125C_3v00/rc-min",
-    "record": "2026-10-29-digital-sta-power-01",
-    "sha256": "f9bb625256c5ac26e83cc6bf0705a099f36edb25db0c0a3377cdebccc6a19c5b"
+    "record": "2026-11-13-digital-sta-power-01",
+    "sha256": "61570688cb6ece59b6771e24714d6d53c9ea96bca23292a29005e455200a8c80"
    },
    {
     "corner": "ss_125C_3v00/rc-nom",
-    "record": "2026-10-29-digital-sta-power-02",
-    "sha256": "f4008a286d12558d84b6594c1ab17e30d5450bd5237258e2f59df8a1416d730b"
+    "record": "2026-11-13-digital-sta-power-02",
+    "sha256": "0aecd237595163f2aa7cb9759d74e56f1219d9a88d6f2e9f2eb0aff5d622c983"
    },
    {
     "corner": "ss_n40C_3v00/rc-max",
-    "record": "2026-10-29-digital-sta-power-06",
-    "sha256": "978dec9c30a5b12b0a96bc3bfc61cbbd645a206031bb268b7d4d5c2521c502aa"
+    "record": "2026-11-13-digital-sta-power-06",
+    "sha256": "f19c374ba3549a0982aaef3e089fac0cda10d2894a8029d5fca4d8c6909f979e"
    },
    {
     "corner": "ss_n40C_3v00/rc-min",
-    "record": "2026-10-29-digital-sta-power-04",
-    "sha256": "48b44ce0d81b0340b0e6df562f22eb91f4d89d9b6477ec59121d9e1c87fc30a2"
+    "record": "2026-11-13-digital-sta-power-04",
+    "sha256": "e5bb1e4625bd97a1c7e3bf0a19fb1438c74d267081574bfdd76a732c2f8bb41c"
    },
    {
     "corner": "ss_n40C_3v00/rc-nom",
-    "record": "2026-10-29-digital-sta-power-05",
-    "sha256": "84b1a44f86a7583d605d2215cbccc718e9d8d572cf71977b082298c7776dff76"
+    "record": "2026-11-13-digital-sta-power-05",
+    "sha256": "4a2ea2545e81154224d6ed5b9de79e421a8425b787aff43af3f382f1d4eeb3cd"
    },
    {
     "corner": "tt_025C_3v30/rc-max",
-    "record": "2026-10-29-digital-sta-power-09",
-    "sha256": "c2cc64b1f98db797ab3dac815407edaba9a7a6810cbbfac9b6f7968140f34fd5"
+    "record": "2026-11-13-digital-sta-power-09",
+    "sha256": "f22cbb8c356d7ca4817c9b2a02cfc49435bd99500a0a85be27f208ed8ffab47b"
    },
    {
     "corner": "tt_025C_3v30/rc-min",
-    "record": "2026-10-29-digital-sta-power-07",
-    "sha256": "193b43bede7a8a46ba810c10f042b6f83815acc69647b16bb36a2f6bc7f00dd6"
+    "record": "2026-11-13-digital-sta-power-07",
+    "sha256": "7e13fe56c010d4f8116461a8156230833c6cbc897ca8410e7fbb5df9fb1167f9"
    },
    {
     "corner": "tt_025C_3v30/rc-nom",
-    "record": "2026-10-29-digital-sta-power-08",
-    "sha256": "41d9bc5e6c914e601135d6d84135da40755520de1575a26d68693ca7e1338491"
+    "record": "2026-11-13-digital-sta-power-08",
+    "sha256": "423917d7ea88356d6e0fdb3f797de40ef587656cda30f7f7288e0b9a4622441f"
    }
   ]
  },
  "geometry": {
   "layout/digital/trng_top.def": {
-   "git_blob_sha": "87b3dedca82354ea1c6b17e7e2867c806f9625f5"
+   "git_blob_sha": "89e8f60a83222b44213d3c89a059db389405b475"
   },
   "layout/floorplan/reports/area.json": {
-   "sha256": "2af7c0e5818ba9f37c5342cc2484853c6081c45b98cc0fb311bf7f963a46a27f"
+   "sha256": "ce595d39ddbe154a66d704c1253c78882a89f51917028ec93b1d3bfd320524c8"
   },
   "layout/floorplan/reports/compose.json": {
-   "sha256": "eda23c380bbba3c3fe4d2bfd33d7de8b71537226b5f02b88fc184f4ff23dc5f2"
+   "sha256": "3506f7d9f93b119736ed5af2231b0334c3fe0b298baa8d3eed3b1dc2ec316d6d"
   },
   "layout/floorplan/reports/interregion.json": {
-   "sha256": "b15c03f92a784c0af52d50e7731bbbd8c00c5da4e9c0a41ed578e081583d6984"
+   "sha256": "0895fc227155b66342207ff0d9548e2b341cebcf749c01aa1c578cd80c7ba37d"
   },
   "layout/floorplan/trng_floorplan.gds": {
-   "sha256": "f411ace32fbebe512b6901b8b55140777b5762ae1c96e207fb78c09b751173ad"
+   "sha256": "c4e3b373ec24c6518a6800947f3058a4075ee7836fedff9d5d74384d45854a0c"
   },
   "wiring_plan(vddd, vss) shapes+routes": {
-   "sha256": "512a09b520be7853000142871e86f8bea2e21cd967f21fc8ea83d22df1614618"
+   "sha256": "f09b5218335bf2ee8c8a95660f61e7b388e94a33c7645a4cef01324d3e4984e5"
   }
  },
  "resistance": {
@@ -316,10 +316,10 @@ prices the cuts of one id as n parallel cuts at their centroid.
 
 | net | resistance variant | external feed (ohm) | internal, uniform (ohm) | internal, allocation-free bound (ohm) | rails | Metal4 / Metal5 straps | DEF via arrays | nodes |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| `vddd` | nominal | 9.599 | 1.051 | 7.309 | 37 | 8 / 4 | 920 | 1255 |
-| `vddd` | high | 14.770 | 1.426 | 9.688 | 37 | 8 / 4 | 920 | 1255 |
-| `vss` | nominal | 7.574 | 1.439 | 7.303 | 38 | 8 / 4 | 944 | 1293 |
-| `vss` | high | 12.430 | 1.871 | 9.661 | 38 | 8 / 4 | 944 | 1293 |
+| `vddd` | nominal | 9.590 | 1.036 | 7.294 | 37 | 8 / 4 | 920 | 1255 |
+| `vddd` | high | 14.759 | 1.409 | 9.670 | 37 | 8 / 4 | 920 | 1255 |
+| `vss` | nominal | 7.565 | 1.425 | 7.176 | 38 | 8 / 4 | 944 | 1293 |
+| `vss` | high | 12.419 | 1.854 | 9.514 | 38 | 8 / 4 | 944 | 1293 |
 
 External feed, element by element, chip pin first (nominal / high, ohm):
 
@@ -327,18 +327,18 @@ External feed, element by element, chip pin first (nominal / high, ohm):
 |---|---|---:|---:|
 | `vddd` | metal4 wiring-plan rect, 3.00 um x 0.30 um | 0.900 | 1.040 |
 | `vddd` | via3 array x4 | 1.125 | 3.750 |
-| `vddd` | metal3 wiring-plan rect, 149.23 um x 2.00 um | 6.715 | 7.760 |
+| `vddd` | metal3 wiring-plan rect, 150.18 um x 2.00 um | 6.758 | 7.809 |
 | `vddd` | via3 array x16 | 0.281 | 0.938 |
 | `vddd` | via4 array x16 | 0.281 | 0.938 |
-| `vddd` | metal5 wiring-plan rect, 22.09 um x 4.48 um | 0.296 | 0.345 |
+| `vddd` | metal5 wiring-plan rect, 18.23 um x 4.48 um | 0.244 | 0.285 |
 | `vss` | metal4 wiring-plan rect, 3.00 um x 0.30 um | 0.900 | 1.040 |
 | `vss` | via3 array x4 | 1.125 | 3.750 |
-| `vss` | metal3 wiring-plan rect, 105.13 um x 2.00 um | 4.731 | 5.467 |
+| `vss` | metal3 wiring-plan rect, 106.08 um x 2.00 um | 4.774 | 5.516 |
 | `vss` | via3 array x16 | 0.281 | 0.938 |
 | `vss` | via4 array x16 | 0.281 | 0.938 |
-| `vss` | metal5 wiring-plan rect, 19.09 um x 4.48 um | 0.256 | 0.298 |
+| `vss` | metal5 wiring-plan rect, 15.23 um x 4.48 um | 0.204 | 0.238 |
 
-Worst points (composed frame, um): `vddd` uniform at [116.43, 417.25], bound at [116.43, 417.25]; `vss` uniform at [116.43, 412.21], bound at [491.63, 422.29].
+Worst points (composed frame, um): `vddd` uniform at [147.99, 418.2], bound at [147.99, 418.2]; `vss` uniform at [147.99, 413.16], bound at [522.07, 423.24].
 
 Analog return's own offset at the `digital` dock on the shared `vss` trunk: nominal active 0.146 mV, nominal idle 0.000 mV, high active 0.168 mV, high idle 0.000 mV.
 
@@ -348,25 +348,25 @@ Estimate per corner -- nominal resistance, uniform allocation, derated to the co
 
 | corner | I digital (uA) | vddd ext | vddd int | vss ext | vss int | vss analog share | local collapse | shift at analog taps |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| ff_125C_3v60/rc-max | 94.264 | 1.267 | 0.139 | 1.000 | 0.190 | 0.204 | 2.799 | 0.119 |
-| ff_125C_3v60/rc-min | 91.792 | 1.234 | 0.135 | 0.973 | 0.185 | 0.204 | 2.731 | 0.116 |
-| ff_125C_3v60/rc-nom | 92.898 | 1.248 | 0.137 | 0.985 | 0.187 | 0.204 | 2.761 | 0.117 |
-| ff_n40C_3v60/rc-max | 86.229 | 0.828 | 0.091 | 0.653 | 0.124 | 0.146 | 1.841 | 0.078 |
-| ff_n40C_3v60/rc-min | 83.904 | 0.805 | 0.088 | 0.635 | 0.121 | 0.146 | 1.795 | 0.076 |
-| ff_n40C_3v60/rc-nom | 84.943 | 0.815 | 0.089 | 0.643 | 0.122 | 0.146 | 1.816 | 0.076 |
-| ss_125C_3v00/rc-max | 71.359 | 0.959 | 0.105 | 0.757 | 0.144 | 0.204 | 2.168 | 0.090 |
-| ss_125C_3v00/rc-min | 69.644 | 0.936 | 0.102 | 0.738 | 0.140 | 0.204 | 2.121 | 0.088 |
-| ss_125C_3v00/rc-nom | 70.413 | 0.946 | 0.104 | 0.747 | 0.142 | 0.204 | 2.142 | 0.089 |
-| ss_n40C_3v00/rc-max | 66.683 | 0.640 | 0.070 | 0.505 | 0.096 | 0.146 | 1.457 | 0.060 |
-| ss_n40C_3v00/rc-min | 65.051 | 0.624 | 0.068 | 0.493 | 0.094 | 0.146 | 1.425 | 0.059 |
-| ss_n40C_3v00/rc-nom | 65.783 | 0.631 | 0.069 | 0.498 | 0.095 | 0.146 | 1.439 | 0.059 |
-| tt_025C_3v30/rc-max | 77.253 | 0.742 | 0.081 | 0.585 | 0.111 | 0.146 | 1.665 | 0.070 |
-| tt_025C_3v30/rc-min | 75.280 | 0.723 | 0.079 | 0.570 | 0.108 | 0.146 | 1.626 | 0.068 |
-| tt_025C_3v30/rc-nom | 76.164 | 0.731 | 0.080 | 0.577 | 0.110 | 0.146 | 1.643 | 0.069 |
+| ff_125C_3v60/rc-max | 93.921 | 1.261 | 0.136 | 0.995 | 0.187 | 0.204 | 2.783 | 0.118 |
+| ff_125C_3v60/rc-min | 91.377 | 1.227 | 0.133 | 0.968 | 0.182 | 0.204 | 2.713 | 0.115 |
+| ff_125C_3v60/rc-nom | 92.517 | 1.242 | 0.134 | 0.980 | 0.185 | 0.204 | 2.745 | 0.117 |
+| ff_n40C_3v60/rc-max | 86.000 | 0.825 | 0.089 | 0.651 | 0.123 | 0.146 | 1.833 | 0.077 |
+| ff_n40C_3v60/rc-min | 83.616 | 0.802 | 0.087 | 0.633 | 0.119 | 0.146 | 1.786 | 0.075 |
+| ff_n40C_3v60/rc-nom | 84.685 | 0.812 | 0.088 | 0.641 | 0.121 | 0.146 | 1.807 | 0.076 |
+| ss_125C_3v00/rc-max | 71.270 | 0.957 | 0.103 | 0.755 | 0.142 | 0.204 | 2.161 | 0.090 |
+| ss_125C_3v00/rc-min | 69.509 | 0.933 | 0.101 | 0.736 | 0.139 | 0.204 | 2.113 | 0.088 |
+| ss_125C_3v00/rc-nom | 70.299 | 0.944 | 0.102 | 0.745 | 0.140 | 0.204 | 2.135 | 0.089 |
+| ss_n40C_3v00/rc-max | 66.650 | 0.639 | 0.069 | 0.504 | 0.095 | 0.146 | 1.453 | 0.060 |
+| ss_n40C_3v00/rc-min | 64.969 | 0.623 | 0.067 | 0.491 | 0.093 | 0.146 | 1.420 | 0.058 |
+| ss_n40C_3v00/rc-nom | 65.724 | 0.630 | 0.068 | 0.497 | 0.094 | 0.146 | 1.435 | 0.059 |
+| tt_025C_3v30/rc-max | 77.115 | 0.740 | 0.080 | 0.583 | 0.110 | 0.146 | 1.658 | 0.069 |
+| tt_025C_3v30/rc-min | 75.087 | 0.720 | 0.078 | 0.568 | 0.107 | 0.146 | 1.619 | 0.068 |
+| tt_025C_3v30/rc-nom | 75.998 | 0.729 | 0.079 | 0.575 | 0.108 | 0.146 | 1.636 | 0.068 |
 
-**Cross-corner upper bound** (a bound, not a corner: high-resistance variant x 1.40 temperature derating x the family's largest current, 94.264 uA at ff_125C_3v60/rc-max, allocation-free): vddd external 1.949 + internal 1.278, vss external 1.640 + internal 1.275 + analog share 0.236 = **6.379 mV** local supply collapse; shift the digital load adds at the analog `vss` taps <= 0.137 mV.
+**Cross-corner upper bound** (a bound, not a corner: high-resistance variant x 1.40 temperature derating x the family's largest current, 93.921 uA at ff_125C_3v60/rc-max, allocation-free): vddd external 1.941 + internal 1.272, vss external 1.633 + internal 1.251 + analog share 0.236 = **6.332 mV** local supply collapse; shift the digital load adds at the analog `vss` taps <= 0.137 mV.
 
-Worst per-corner estimate: 2.799 mV at ff_125C_3v60/rc-max. Effective local supply over the 2.97-3.63 V pin envelope: 2.9636-3.6286 V. Against the 33.000 mV yardstick: **not material**.
+Worst per-corner estimate: 2.783 mV at ff_125C_3v60/rc-max. Effective local supply over the 2.97-3.63 V pin envelope: 2.9637-3.6286 V. Against the 33.000 mV yardstick: **not material**.
 
 ### Scenario: idle, leakage only
 
@@ -374,15 +374,15 @@ Estimate per corner -- nominal resistance, uniform allocation, derated to the co
 
 | corner | I digital (uA) | vddd ext | vddd int | vss ext | vss int | vss analog share | local collapse | shift at analog taps |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| ff_125C_3v60/rc-max | 2.116 | 0.028 | 0.003 | 0.022 | 0.004 | 0.000 | 0.058 | 0.003 |
-| ff_125C_3v60/rc-min | 2.116 | 0.028 | 0.003 | 0.022 | 0.004 | 0.000 | 0.058 | 0.003 |
-| ff_125C_3v60/rc-nom | 2.116 | 0.028 | 0.003 | 0.022 | 0.004 | 0.000 | 0.058 | 0.003 |
+| ff_125C_3v60/rc-max | 2.105 | 0.028 | 0.003 | 0.022 | 0.004 | 0.000 | 0.058 | 0.003 |
+| ff_125C_3v60/rc-min | 2.105 | 0.028 | 0.003 | 0.022 | 0.004 | 0.000 | 0.058 | 0.003 |
+| ff_125C_3v60/rc-nom | 2.105 | 0.028 | 0.003 | 0.022 | 0.004 | 0.000 | 0.058 | 0.003 |
 | ff_n40C_3v60/rc-max | 0.070 | 0.001 | 0.000 | 0.001 | 0.000 | 0.000 | 0.001 | 0.000 |
 | ff_n40C_3v60/rc-min | 0.070 | 0.001 | 0.000 | 0.001 | 0.000 | 0.000 | 0.001 | 0.000 |
 | ff_n40C_3v60/rc-nom | 0.070 | 0.001 | 0.000 | 0.001 | 0.000 | 0.000 | 0.001 | 0.000 |
-| ss_125C_3v00/rc-max | 0.713 | 0.010 | 0.001 | 0.008 | 0.001 | 0.000 | 0.020 | 0.001 |
-| ss_125C_3v00/rc-min | 0.713 | 0.010 | 0.001 | 0.008 | 0.001 | 0.000 | 0.020 | 0.001 |
-| ss_125C_3v00/rc-nom | 0.713 | 0.010 | 0.001 | 0.008 | 0.001 | 0.000 | 0.020 | 0.001 |
+| ss_125C_3v00/rc-max | 0.716 | 0.010 | 0.001 | 0.008 | 0.001 | 0.000 | 0.020 | 0.001 |
+| ss_125C_3v00/rc-min | 0.716 | 0.010 | 0.001 | 0.008 | 0.001 | 0.000 | 0.020 | 0.001 |
+| ss_125C_3v00/rc-nom | 0.716 | 0.010 | 0.001 | 0.008 | 0.001 | 0.000 | 0.020 | 0.001 |
 | ss_n40C_3v00/rc-max | 0.056 | 0.001 | 0.000 | 0.000 | 0.000 | 0.000 | 0.001 | 0.000 |
 | ss_n40C_3v00/rc-min | 0.056 | 0.001 | 0.000 | 0.000 | 0.000 | 0.000 | 0.001 | 0.000 |
 | ss_n40C_3v00/rc-nom | 0.056 | 0.001 | 0.000 | 0.000 | 0.000 | 0.000 | 0.001 | 0.000 |
@@ -390,7 +390,7 @@ Estimate per corner -- nominal resistance, uniform allocation, derated to the co
 | tt_025C_3v30/rc-min | 0.065 | 0.001 | 0.000 | 0.000 | 0.000 | 0.000 | 0.001 | 0.000 |
 | tt_025C_3v30/rc-nom | 0.065 | 0.001 | 0.000 | 0.000 | 0.000 | 0.000 | 0.001 | 0.000 |
 
-**Cross-corner upper bound** (a bound, not a corner: high-resistance variant x 1.40 temperature derating x the family's largest current, 2.116 uA at ff_125C_3v60/rc-max, allocation-free): vddd external 0.044 + internal 0.029, vss external 0.037 + internal 0.029 + analog share 0.000 = **0.138 mV** local supply collapse; shift the digital load adds at the analog `vss` taps <= 0.003 mV.
+**Cross-corner upper bound** (a bound, not a corner: high-resistance variant x 1.40 temperature derating x the family's largest current, 2.105 uA at ff_125C_3v60/rc-max, allocation-free): vddd external 0.044 + internal 0.029, vss external 0.037 + internal 0.028 + analog share 0.000 = **0.137 mV** local supply collapse; shift the digital load adds at the analog `vss` taps <= 0.003 mV.
 
 Worst per-corner estimate: 0.058 mV at ff_125C_3v60/rc-max. Effective local supply over the 2.97-3.63 V pin envelope: 2.9699-3.6300 V. Against the 33.000 mV yardstick: **not material**.
 
@@ -400,31 +400,32 @@ Estimate per corner -- nominal resistance, uniform allocation, derated to the co
 
 | corner | I digital (uA) | vddd ext | vddd int | vss ext | vss int | vss analog share | local collapse | shift at analog taps |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| ff_125C_3v60/rc-max | 1845.079 | 24.794 | 2.714 | 19.564 | 3.717 | 0.204 | 50.994 | 2.325 |
-| ff_125C_3v60/rc-min | 1795.637 | 24.130 | 2.641 | 19.040 | 3.618 | 0.204 | 49.633 | 2.263 |
-| ff_125C_3v60/rc-nom | 1817.771 | 24.427 | 2.674 | 19.275 | 3.662 | 0.204 | 50.242 | 2.290 |
-| ff_n40C_3v60/rc-max | 1723.254 | 16.541 | 1.810 | 13.052 | 2.480 | 0.146 | 34.029 | 1.551 |
-| ff_n40C_3v60/rc-min | 1676.753 | 16.095 | 1.762 | 12.700 | 2.413 | 0.146 | 33.115 | 1.509 |
-| ff_n40C_3v60/rc-nom | 1697.544 | 16.294 | 1.783 | 12.857 | 2.443 | 0.146 | 33.523 | 1.528 |
-| ss_125C_3v00/rc-max | 1413.625 | 18.996 | 2.079 | 14.989 | 2.848 | 0.204 | 39.117 | 1.781 |
-| ss_125C_3v00/rc-min | 1379.328 | 18.536 | 2.029 | 14.626 | 2.779 | 0.204 | 38.173 | 1.738 |
-| ss_125C_3v00/rc-nom | 1394.703 | 18.742 | 2.051 | 14.789 | 2.810 | 0.204 | 38.596 | 1.757 |
-| ss_n40C_3v00/rc-max | 1332.588 | 12.791 | 1.400 | 10.093 | 1.918 | 0.146 | 26.348 | 1.199 |
-| ss_n40C_3v00/rc-min | 1299.951 | 12.478 | 1.366 | 9.846 | 1.871 | 0.146 | 25.706 | 1.170 |
-| ss_n40C_3v00/rc-nom | 1314.590 | 12.618 | 1.381 | 9.957 | 1.892 | 0.146 | 25.994 | 1.183 |
-| tt_025C_3v30/rc-max | 1543.830 | 14.819 | 1.622 | 11.693 | 2.222 | 0.146 | 30.501 | 1.389 |
-| tt_025C_3v30/rc-min | 1504.371 | 14.440 | 1.580 | 11.394 | 2.165 | 0.146 | 29.725 | 1.354 |
-| tt_025C_3v30/rc-nom | 1522.053 | 14.610 | 1.599 | 11.528 | 2.190 | 0.146 | 30.073 | 1.370 |
+| ff_125C_3v60/rc-max | 1838.416 | 24.682 | 2.667 | 19.471 | 3.667 | 0.204 | 50.691 | 2.316 |
+| ff_125C_3v60/rc-min | 1787.547 | 23.999 | 2.593 | 18.932 | 3.566 | 0.204 | 49.294 | 2.252 |
+| ff_125C_3v60/rc-nom | 1810.330 | 24.305 | 2.627 | 19.173 | 3.611 | 0.204 | 49.920 | 2.281 |
+| ff_n40C_3v60/rc-max | 1718.686 | 16.482 | 1.781 | 13.002 | 2.449 | 0.146 | 33.859 | 1.547 |
+| ff_n40C_3v60/rc-min | 1670.996 | 16.024 | 1.732 | 12.641 | 2.381 | 0.146 | 32.924 | 1.504 |
+| ff_n40C_3v60/rc-nom | 1692.378 | 16.229 | 1.754 | 12.803 | 2.411 | 0.146 | 33.343 | 1.523 |
+| ss_125C_3v00/rc-max | 1411.798 | 18.954 | 2.048 | 14.953 | 2.816 | 0.204 | 38.975 | 1.779 |
+| ss_125C_3v00/rc-min | 1376.575 | 18.481 | 1.997 | 14.579 | 2.746 | 0.204 | 38.008 | 1.734 |
+| ss_125C_3v00/rc-nom | 1392.383 | 18.694 | 2.020 | 14.747 | 2.777 | 0.204 | 38.442 | 1.754 |
+| ss_n40C_3v00/rc-max | 1331.926 | 12.773 | 1.380 | 10.076 | 1.898 | 0.146 | 26.273 | 1.199 |
+| ss_n40C_3v00/rc-min | 1298.314 | 12.451 | 1.345 | 9.822 | 1.850 | 0.146 | 25.613 | 1.168 |
+| ss_n40C_3v00/rc-nom | 1313.407 | 12.595 | 1.361 | 9.936 | 1.871 | 0.146 | 25.909 | 1.182 |
+| tt_025C_3v30/rc-max | 1541.062 | 14.778 | 1.597 | 11.658 | 2.196 | 0.146 | 30.375 | 1.387 |
+| tt_025C_3v30/rc-min | 1500.515 | 14.390 | 1.555 | 11.352 | 2.138 | 0.146 | 29.580 | 1.350 |
+| tt_025C_3v30/rc-nom | 1518.716 | 14.564 | 1.574 | 11.489 | 2.164 | 0.146 | 29.937 | 1.367 |
 
-**Cross-corner upper bound** (a bound, not a corner: high-resistance variant x 1.40 temperature derating x the family's largest current, 1845.079 uA at ff_125C_3v60/rc-max, allocation-free): vddd external 38.153 + internal 25.024, vss external 32.108 + internal 24.954 + analog share 0.236 = **120.475 mV** local supply collapse; shift the digital load adds at the analog `vss` taps <= 2.686 mV.
+**Cross-corner upper bound** (a bound, not a corner: high-resistance variant x 1.40 temperature derating x the family's largest current, 1838.416 uA at ff_125C_3v60/rc-max, allocation-free): vddd external 37.987 + internal 24.889, vss external 31.964 + internal 24.486 + analog share 0.236 = **119.562 mV** local supply collapse; shift the digital load adds at the analog `vss` taps <= 2.677 mV.
 
-Worst per-corner estimate: 50.994 mV at ff_125C_3v60/rc-max. Effective local supply over the 2.97-3.63 V pin envelope: 2.8495-3.6043 V. Against the 33.000 mV yardstick: **MATERIAL (informational: not a ratified operating rate)**.
+Worst per-corner estimate: 50.691 mV at ff_125C_3v60/rc-max. Effective local supply over the 2.97-3.63 V pin envelope: 2.8504-3.6044 V. Against the 33.000 mV yardstick: **MATERIAL (informational: not a ratified operating rate)**.
 
 ### The shared `vss` return, analog side
 
-`vss_trunk_ir_drop.py`'s own conservative bound (analog load only, nominal sheet): 21.844 mV. Adding the digital load's active-rate shift bound at the analog taps (0.137 mV): 21.982 mV against 33.000 mV.
+`vss_trunk_ir_drop.py`'s own conservative bound (analog load only, nominal sheet): 23.136 mV. Adding the digital load's active-rate shift bound at the analog taps (0.137 mV): 23.272 mV against 33.000 mV.
 
 <!-- digital-supply-ir-drop:end -->
+
 
 ## 6. Refusals: what never becomes a zero-drop pass
 

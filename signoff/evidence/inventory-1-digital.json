@@ -5,9 +5,9 @@
   "gates": [
     {
       "command": "python3 design/interface/regmap.py --check",
-      "runs_in": ".github/workflows/ci.yml",
+      "runs_in": "sim/check.sh",
       "runs_without_pdk_or_external_tools": true,
-      "note": "stdlib only; runs in the PR-blocking job"
+      "note": "stdlib only; runs in the PR-blocking job through `sim/check.sh ci`"
     },
     {
       "command": "python3 design/synth.py --check",
@@ -49,11 +49,11 @@
     },
     {
       "path": "design/trng_top/trng_top.synth.json",
-      "sha256": "sha256:3c4fa66e492e2a6e72da9cafd1d326813791fc19f25a8ecec2e85bcc6f040d5b"
+      "sha256": "sha256:24b1be9cb8a71dd35a27a0a249f7c0064fad76530112e720c5d865b006276b9d"
     },
     {
       "path": "design/trng_top/trng_top.synth.v",
-      "sha256": "sha256:07363aeba9330226eabf2623722f12c0c4f703890a6076efc1477702dd244789"
+      "sha256": "sha256:9acd58f5cf561df3c60d68d1031e633ebac27cb5807b92b62917c559449e7869"
     }
   ],
   "gate_scripts": [
@@ -63,7 +63,7 @@
     },
     {
       "path": "design/synth.py",
-      "sha256": "sha256:cdeaa0953e59c335f18e6478fa01c9efcc523f5b9b1080d3d6f76ccafae71849"
+      "sha256": "sha256:0a72407cbf5653ae40c2003a1e61e8ef00a84081bef99bbe98d54f6c8f6f8d49"
     }
   ]
 }

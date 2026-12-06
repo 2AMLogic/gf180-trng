@@ -17,9 +17,9 @@
     },
     {
       "command": "npm run test",
-      "runs_in": ".github/workflows/ci.yml",
+      "runs_in": "sim/check.sh",
       "runs_without_pdk_or_external_tools": true,
-      "note": "sim/tests, including the behavioural testbench drivers; those that need Icarus Verilog self-skip when it is absent"
+      "note": "sim/tests, including the behavioural testbench drivers; those that need Icarus Verilog self-skip when it is absent; runs in the PR-blocking job through `sim/check.sh ci`"
     }
   ],
   "pdk": {
@@ -121,27 +121,27 @@
       "files": [
         {
           "path": "sim/tb/combiner-sampler-pex/README.md",
-          "sha256": "sha256:8f1715ff995b962173925e71b41745dc5065ed13d0f4fc75d108a353a224dcfa"
+          "sha256": "sha256:295019c1ceed83b0155f3f16ffcaff12e4af90860cc9c9d60f8a8febc3136b67"
         },
         {
           "path": "sim/tb/combiner-sampler-pex/build_dut.py",
-          "sha256": "sha256:cc207125bf2a56eff6b7ebe6b77a8121e627d9283a1cd8d251b406b496c5418f"
+          "sha256": "sha256:79a27614e6b2e6376927af9d93cae2d94631ccfab1f0fcbee1a2ece7cc8fa95b"
         },
         {
           "path": "sim/tb/combiner-sampler-pex/combiner_sampler_schematic.spice",
-          "sha256": "sha256:cba56252c2a3dd8cad5e6c973fba1f02761260a4a65a8305148058368431054c"
+          "sha256": "sha256:e5a9a3941582bb2555baed65f702151876a5aa03a8650031f9fa548f27c88b4c"
         },
         {
           "path": "sim/tb/combiner-sampler-pex/request.json",
-          "sha256": "sha256:6618c7a195716be2f08494df36b0e3d6fd50f87fc70c7719840b3885dbeaa2b9"
+          "sha256": "sha256:4455bb9f517cd6e800b6d8ce0f769bc9f9c52cbcba819e19f99e752b94fc448f"
         },
         {
           "path": "sim/tb/combiner-sampler-pex/stimulus.py",
-          "sha256": "sha256:632c3e6caa465f83f9f6674414f8aec93b30c476dad4d044db745ddc25d90fbd"
+          "sha256": "sha256:f5049f3e5860831945f21ceb9f71dbdbad2f8f8f9f8b994bfb51c82ab6ae50c2"
         },
         {
           "path": "sim/tb/combiner-sampler-pex/tb_combiner_sampler_pex.sp",
-          "sha256": "sha256:6c3efe1932ea8341dcb37a39b3680ff26ce3b13e9e7a5c1f2d7096d90469f05b"
+          "sha256": "sha256:1b61069e9a367bd9a4beb7bb5dcbe18d8099f1abb5c7fb7bd57657412ddb7cde"
         }
       ]
     },
@@ -412,12 +412,32 @@
       },
       "files": [
         {
+          "path": "sim/tb/ro-array-core-mc-freq/mc-control-ss.request.json",
+          "sha256": "sha256:01831a692211d83211b13fb9830c27dbc5f6a2e1c31db8a77adce9f60926566e"
+        },
+        {
+          "path": "sim/tb/ro-array-core-mc-freq/mc-control-tt.request.json",
+          "sha256": "sha256:14742d51c0d7aa77b6ef68ddf564c9a3297bbcd64d9664eeff62d9cdc72765a0"
+        },
+        {
+          "path": "sim/tb/ro-array-core-mc-freq/mc-ss.request.json",
+          "sha256": "sha256:670b49a8cd3aedba22cc24c283ae306f90e8f750ea15b9dd6afbe7ff635d6ef6"
+        },
+        {
+          "path": "sim/tb/ro-array-core-mc-freq/mc-tt.request.json",
+          "sha256": "sha256:e2d16b281bdb8fd044f22b0ea7517e2dc9c19cfc2d346b0806d624d6e754fe36"
+        },
+        {
           "path": "sim/tb/ro-array-core-mc-freq/tb.json",
           "sha256": "sha256:a79234e81b96e3c449a745429e2c2907d614ca2aae59c8256fdb2f2f73d2a3ce"
         },
         {
           "path": "sim/tb/ro-array-core-mc-freq/tb_ro_array_core_mc_freq.sp",
           "sha256": "sha256:c6e005e8b140fee32527cc48eeb7b2e0898e91dddf8fdc4a9ba0e750cd4ceb70"
+        },
+        {
+          "path": "sim/tb/ro-array-core-mc-freq/tb_ro_array_core_mc_freq_batch.sp",
+          "sha256": "sha256:bd4b4b693682b9316c02f1966b2843c345bc8caed7ee4e730bb1c182d2dfb3a4"
         }
       ]
     },
@@ -449,7 +469,7 @@
         },
         {
           "path": "sim/tb/ro-array-core-mc-freq-extracted/tb_ro_array_core_mc_freq_extracted.sp",
-          "sha256": "sha256:374243872ed7adf81addc167800c338f41d6cbf79df3db7a0b197e87cd5864d1"
+          "sha256": "sha256:dc2f6943f67afd576e3fc51df9d60f031fffb7f8a157c4d6b550c4253184f684"
         }
       ]
     },
@@ -465,7 +485,7 @@
         },
         {
           "path": "sim/tb/ro-array-core-mc-freq-extracted-routed/tb_ro_array_core_mc_freq_extracted_routed.sp",
-          "sha256": "sha256:c1cf64a665914a039a95be5b99aa41ab3752f03beb49a4ce8243c3e192ec78cd"
+          "sha256": "sha256:286aea4eaaee28e174fedd863abb52d610deae8f7bc46aee164bf5b97327f942"
         }
       ]
     },
@@ -529,7 +549,7 @@
         },
         {
           "path": "sim/tb/ro-array-core-power-extracted/tb_ro_array_core_power_extracted.sp",
-          "sha256": "sha256:b8645268eb8213688b854039102014f3c393d8e52904fe2f73d086bf4274c5c4"
+          "sha256": "sha256:cddf47ec127653a99ce7037bd43bbb23f28a09b7b177a9761cc4e67cf461a114"
         }
       ]
     },
@@ -545,7 +565,7 @@
         },
         {
           "path": "sim/tb/ro-array-core-power-extracted-fullchip/tb_ro_array_core_power_extracted_fullchip.sp",
-          "sha256": "sha256:2199823e1d5b11156136d4fed068629a4322bbdd8c22b79c13fd9a3ce35122f0"
+          "sha256": "sha256:a847d9c45488d1d2057250378585a2811ace1e17d9be22095c8d522e51d50f3c"
         }
       ]
     },
@@ -561,7 +581,7 @@
         },
         {
           "path": "sim/tb/ro-array-core-power-extracted-fullchip-control/tb_ro_array_core_power_extracted_fullchip_control.sp",
-          "sha256": "sha256:c5ee931e9af2e13908da03ed4cbb23027d586045a7b50d4695c67fb25cecd682"
+          "sha256": "sha256:f2a2711702f68cbb5ebcd4c4995c6b4bdf46a29c8cd1e2b967b17be61a8d6077"
         }
       ]
     },
@@ -577,7 +597,23 @@
         },
         {
           "path": "sim/tb/ro-array-core-power-extracted-routed/tb_ro_array_core_power_extracted_routed.sp",
-          "sha256": "sha256:2db35a9ba96ecac88d53db4859c52eb4fcea57a8866ac0f2857549f4a523d0d6"
+          "sha256": "sha256:23213653cdb45541023f183b484d8e93b43a395f870bc2fa9cc5ff75253108e1"
+        }
+      ]
+    },
+    "ro-array-core-power-split": {
+      "invocation": {
+        "command": "python3 sim/run_corners.py ro-array-core-power-split",
+        "documented_in": "README.md"
+      },
+      "files": [
+        {
+          "path": "sim/tb/ro-array-core-power-split/tb.json",
+          "sha256": "sha256:7907dce4a68807157e035e03b67300567da3106d9cdf2a5d50f350088cfbce6e"
+        },
+        {
+          "path": "sim/tb/ro-array-core-power-split/tb_ro_array_core_power_split.sp",
+          "sha256": "sha256:fcfd0d1406280b8aaacf03666e0100d91ff5ea3b9ac0aa069ded5dc586a06322"
         }
       ]
     },
@@ -609,7 +645,7 @@
         },
         {
           "path": "sim/tb/ro-array-core-pvt-q-extracted/tb_ro_array_core_pvt_q_extracted.sp",
-          "sha256": "sha256:cff16b7c347a750d4147bfcbab7b0b7fac5d78e55e4116c11924b88dd8188241"
+          "sha256": "sha256:fa9c8a7d5f6f0a0a6c437071795aed720ccb963e4bc82020ead69ca21a4818eb"
         }
       ]
     },
@@ -625,7 +661,7 @@
         },
         {
           "path": "sim/tb/ro-array-core-pvt-q-extracted-fullchip/tb_ro_array_core_pvt_q_extracted_fullchip.sp",
-          "sha256": "sha256:5b760d6b7befb5e82c408aad0fac055244e7f1992aeaac5229c75e166ddabbcc"
+          "sha256": "sha256:8c3f5264be65127fe5fe539b798ce33ec730ee220ca5928cf1def7fbfad58f06"
         }
       ]
     },
@@ -641,7 +677,7 @@
         },
         {
           "path": "sim/tb/ro-array-core-pvt-q-extracted-fullchip-control/tb_ro_array_core_pvt_q_extracted_fullchip_control.sp",
-          "sha256": "sha256:8fa5928ff92f4a438a49a783e700d9845caf20f44f3203022071b6a9b8414a0d"
+          "sha256": "sha256:498a8b1f2a783bb4caed939f34cd6e8f1be9048e2878c056d3dd1d5f5440be79"
         }
       ]
     },
@@ -657,7 +693,7 @@
         },
         {
           "path": "sim/tb/ro-array-core-pvt-q-extracted-routed/tb_ro_array_core_pvt_q_extracted_routed.sp",
-          "sha256": "sha256:f16f46a560149ecfce4151a5f2415a69288fed323d4dceebf0d35ec1e1be8ca8"
+          "sha256": "sha256:fe0fbb5e3e394397b9cec46ff221e6eb0a061b053fabc539c02a15023757acb4"
         }
       ]
     },
@@ -689,7 +725,7 @@
         },
         {
           "path": "sim/tb/ro-array-core-startup-extracted/tb_ro_array_core_startup_extracted.sp",
-          "sha256": "sha256:ee17e78f60a8f0b741bbf1c797506fb05501ac4b3979dbf4bdaa00b3d25cc31e"
+          "sha256": "sha256:5038967d06dfa86b96090ff6b27ac4e437cd3ccbf7c863d3cbd1caf5786b55d5"
         }
       ]
     },
@@ -705,7 +741,7 @@
         },
         {
           "path": "sim/tb/ro-array-core-startup-extracted-fullchip/tb_ro_array_core_startup_extracted_fullchip.sp",
-          "sha256": "sha256:a374110bc3fbd56ad6db4907a8d79d66146bf5e765fa1b01ab3424f3c319d59c"
+          "sha256": "sha256:c1a8ba033f3639e04357b1bb6ea5685f4023894c9ea88568c27c562c51a7d2ea"
         }
       ]
     },
@@ -721,7 +757,7 @@
         },
         {
           "path": "sim/tb/ro-array-core-startup-extracted-fullchip-control/tb_ro_array_core_startup_extracted_fullchip_control.sp",
-          "sha256": "sha256:f99124c20438118d439cea5ab3a5b3d291b8d0e05fb436d0a6e36cc2c54a9f51"
+          "sha256": "sha256:e50f53b159d47503aff8827bd2c933bf294098e537d209a1316d1f371a49cf31"
         }
       ]
     },
@@ -737,7 +773,7 @@
         },
         {
           "path": "sim/tb/ro-array-core-startup-extracted-routed/tb_ro_array_core_startup_extracted_routed.sp",
-          "sha256": "sha256:4fef77f138a8872f50dc268670c389e061f36b7e6243e39f80ab630379baeed2"
+          "sha256": "sha256:3aadc446dd36b33de97183a1cc93388eebebb907004d85e40320c1f2c1c5221b"
         }
       ]
     },
@@ -1077,23 +1113,23 @@
       "files": [
         {
           "path": "sim/tb/ro-ring11-pex/README.md",
-          "sha256": "sha256:685850a73f8984938b109827f68488f5772d4120252343e6dcd6d836437cd655"
+          "sha256": "sha256:e0cf88c02c529aef141bf1d8c9693fff5b59613654fe135482b387d8a04fe2a3"
         },
         {
           "path": "sim/tb/ro-ring11-pex/build_dut.py",
-          "sha256": "sha256:5c3ceb3cd26a319049f534267b698d58ccbed47da58f0419e959b35dc0cf876a"
+          "sha256": "sha256:08073a9ad59210298f8212d6b9b4e07c549dfb56c1b9e66eca2b41ff88f2cf71"
         },
         {
           "path": "sim/tb/ro-ring11-pex/request.json",
-          "sha256": "sha256:b87d0357ef7680061725a62704568ba87c3c01c4fb9f8035b0c1c2e477c8ae2c"
+          "sha256": "sha256:f1f585cb7774ffb333ba4a3325ffe7a9d16799b04b60150ee57c268f48fae980"
         },
         {
           "path": "sim/tb/ro-ring11-pex/ro_ring11_schematic.spice",
-          "sha256": "sha256:3ac8760678e0576b50756888464794a7aa8eca629abfdafecf8d07d0b241e5ca"
+          "sha256": "sha256:3ccc7e99c22f71c6954ffc8b44a0c4b60513764ed99d789a6ea8ecc7546ceb4c"
         },
         {
           "path": "sim/tb/ro-ring11-pex/tb_ro_ring11_pex.sp",
-          "sha256": "sha256:b17054c889c886fbe821627e7d41ae82d2a06c87a1e5c0b6ac279e3354ea052a"
+          "sha256": "sha256:30cbbda9d340695edd4afdf4897f32afb24cca60627de842e79eb76f5f6f195c"
         }
       ]
     },
@@ -1105,19 +1141,19 @@
       "files": [
         {
           "path": "sim/tb/ro-ring11-ring2-pex/README.md",
-          "sha256": "sha256:d480d4493695b79918be9a74300ceae4aa549cb68b396d660699a9fc28fe18c5"
+          "sha256": "sha256:2e42bac6bb07c360ad43a5e40839f01f3324e6cf700ae74a30b5ea91fbf79adc"
         },
         {
           "path": "sim/tb/ro-ring11-ring2-pex/request.json",
-          "sha256": "sha256:be68c47b5b2ceefc03d1d4c587a3f45e68bab67b572c1dfeaf3bd9682a781827"
+          "sha256": "sha256:9210e8aff6306a598890e7c3287b423bad64c978ca77858e50e943d65881f598"
         },
         {
           "path": "sim/tb/ro-ring11-ring2-pex/ro_ring11_ring2_schematic.spice",
-          "sha256": "sha256:44c5d8f406e74874a64e3004f3fd3768125e20c5a5e1f531539449b8be89aecb"
+          "sha256": "sha256:e4203b211156ad494dc3a064dc595775237353b1c008c826f4cd34f57676eb61"
         },
         {
           "path": "sim/tb/ro-ring11-ring2-pex/tb_ro_ring11_ring2_pex.sp",
-          "sha256": "sha256:1a377116c2d3574590231aba6d617a5f4dee2202af5b03f99fa9315efebd5d6e"
+          "sha256": "sha256:312180ca6bdbd13e01752f78b868c5340d610614d8c911202e31c85be30ef756"
         }
       ]
     },
@@ -1145,6 +1181,18 @@
         {
           "path": "sim/tb/ro-ring5-starved-jitter-long-batch/request-ring5-hot.json",
           "sha256": "sha256:ac2eeec9f33d93d2482c52bf869ecebb5f9419bdb397dd84ec59db8ab675cad7"
+        },
+        {
+          "path": "sim/tb/ro-ring5-starved-jitter-long-batch/request-ring5-redsup-ff-40.json",
+          "sha256": "sha256:190e7b6e08aefa3859ef64a79eb52cd5ab0f410c4a1b77238de335502a6e99c8"
+        },
+        {
+          "path": "sim/tb/ro-ring5-starved-jitter-long-batch/request-ring5-redsup-ss125.json",
+          "sha256": "sha256:77ff980dcd70e641f50fb61cdfa641bd49f7241e8a6de994acfdb5dc7d6acb89"
+        },
+        {
+          "path": "sim/tb/ro-ring5-starved-jitter-long-batch/request-ring5-redsup-tt27.json",
+          "sha256": "sha256:d78eac3480d2e00a57701f3703cf59b2eceaeab670ef29a31f0128a670c9bb68"
         },
         {
           "path": "sim/tb/ro-ring5-starved-jitter-long-batch/tb_ro_ring5_starved_jitter_long_batch.sp",
@@ -1212,7 +1260,7 @@
         },
         {
           "path": "sim/tb/sampler-array-digitize-extracted-routed/tb_sampler_array_digitize_extracted_routed.sp",
-          "sha256": "sha256:83bf8639d19235acc423208927db2f0b7875045b09dbfd4e599bae3138e7c154"
+          "sha256": "sha256:18c901f6a79f6bffff94af84cb9f348ebdca482ef940b48cd3fdac2d7b69db51"
         }
       ]
     },
@@ -1224,19 +1272,19 @@
       "files": [
         {
           "path": "sim/tb/sampler-array-fs-sf/README.md",
-          "sha256": "sha256:7aab1093da9533c812f89d93f3ff9003fe2419146ab778d7c2fb0c0e62cdd871"
+          "sha256": "sha256:fdd35203c330094fd64f9b120239ce18885f954ed8a119fb9f5594f7115653e6"
         },
         {
           "path": "sim/tb/sampler-array-fs-sf/request-control-tt.json",
-          "sha256": "sha256:8982793bf1190167e4f39ec37b213140549a1f19a0735196ce7f71aa1456e7bd"
+          "sha256": "sha256:92a36b4af96c5651a1eeef3855322d1ca3fd5107771f117a67d4b3d2c5938667"
         },
         {
           "path": "sim/tb/sampler-array-fs-sf/request-grid.json",
-          "sha256": "sha256:009288979f5efb217b6001aa9d7affddb279f2ad754ff7fcb8abdf4ae7933962"
+          "sha256": "sha256:e0ddfa0d11a5d0e124eed4d66cefb19c13f197ee3bd38935d5bf735c97b90b1d"
         },
         {
           "path": "sim/tb/sampler-array-fs-sf/tb_sampler_array_fs_sf.sp",
-          "sha256": "sha256:3b7131cdaf7bc9413deb478305faa2a77cd5e2767c62040bab174bcf1e1f2f92"
+          "sha256": "sha256:63c8dea09184a99db93840a7af4e0896c325dbbd37a8fbc8fd03fb8d4fb881f9"
         }
       ]
     },
@@ -1459,12 +1507,32 @@
       },
       "files": [
         {
+          "path": "sim/tb/sampler-dff-mc-offset/mc-control-ss.request.json",
+          "sha256": "sha256:dca64f5a75fe034e7545054ab7b009374366f0bbf3e016eaef55ea4b4d389c2e"
+        },
+        {
+          "path": "sim/tb/sampler-dff-mc-offset/mc-control-tt.request.json",
+          "sha256": "sha256:8202ee3ed17db525d101a1d741c38b468ea61ff3fd2c4e59184e1eb8ec461d84"
+        },
+        {
+          "path": "sim/tb/sampler-dff-mc-offset/mc-ss.request.json",
+          "sha256": "sha256:f02befb6b23f9d8e18d5f0a85d8f9f6f8b536705793659c4b574677ec851a465"
+        },
+        {
+          "path": "sim/tb/sampler-dff-mc-offset/mc-tt.request.json",
+          "sha256": "sha256:ac94fd0d400c97de87f97b2fdb309540552b5c14f92708cfb8e5886e98e0d485"
+        },
+        {
           "path": "sim/tb/sampler-dff-mc-offset/tb.json",
           "sha256": "sha256:e42847febe13006e518372df39c91b455dbb396e60b77a4f9e119306027f8264"
         },
         {
           "path": "sim/tb/sampler-dff-mc-offset/tb_sampler_dff_mc_offset.sp",
           "sha256": "sha256:bc2c1bb0ee62ff5bc7b854568bd9f759b3ea9370e62246da66339e328b5dd6e3"
+        },
+        {
+          "path": "sim/tb/sampler-dff-mc-offset/tb_sampler_dff_mc_offset_batch.sp",
+          "sha256": "sha256:babc1b1d3f128fe3a4a8af873d0eed547cd2af28040a6516a9dda481822179ee"
         }
       ]
     },
@@ -1584,11 +1652,11 @@
   "cold_start_docs": [
     {
       "path": "README.md",
-      "sha256": "sha256:6d094502fa05bdcc9aaf9951bffd4b7565c0693ee38dac188bd0a7d6e8c60750"
+      "sha256": "sha256:ec9974ca7953db1bdbab8441e21a329823411bf42b5075a1ab2bdfc88449c146"
     },
     {
       "path": "sim/README.md",
-      "sha256": "sha256:39da1c2f6675e5ff17422a2126d7e2b4cf82730a840952a415e8588fbeb60547"
+      "sha256": "sha256:968bf4094998656fdabb250518cea1d044f51f1620bea448944c36cca9e144f8"
     }
   ]
 }

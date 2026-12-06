@@ -15,16 +15,22 @@ hand-maintained checkbox list does. Issue
 gap-to-T1 tracker — cites it and no longer keeps a parallel checklist of its
 own.
 
-<!-- current-t1-status:begin -->**Today: `tier: null`, T1 18 of 22 items met.**<!-- current-t1-status:end --> A `mixed-signal` block is
+<!-- current-t1-status:begin -->**Today: `tier: null`, T1 18 of 22 items met.**
+Unmet: `3.digital`, `5.analog`, `6.digital`, `11.analog`.<!-- current-t1-status:end --> A `mixed-signal` block is
 graded twice over, once per partition, so the eleven-item checklist renders
-22 rows. The eighteen met are item 1 (design sources), item 2 (layout), item 3
-(DRC), item 4 (LVS), item 7 (post-layout verification), item 8
-(characterization report), item 9 (testbenches shipped) and item 10 (repo
-hygiene) on **both** partitions, plus item 11 (power delivery)
-([#662](https://github.com/2AMLogic/gf180-trng/issues/662): see "Item 11's
-`ties[]`" below) and item 5 (corner verification,
-[#699](https://github.com/2AMLogic/gf180-trng/issues/699)) on the
-**digital** partition only. Item 5 digital's `met` is evidence-kind coverage
+22 rows. That block is the only composition statement in this file, and it is
+not hand-maintained: `check.py` holds its tier, count **and** unmet-row names
+to [`records/t1-tier-report.json`](records/t1-tier-report.json) on every run,
+so a row changing verdict moves the text even when the count does not. The
+row-by-row reading is the table under "Why each item reads the way it does";
+what follows here is why the rows that read `met` are narrower than their
+names.
+
+Item 11 digital's `met`
+([#662](https://github.com/2AMLogic/gf180-trng/issues/662)) is a computed
+power-connectivity match: see "Item 11's `ties[]`" below. Item 5 digital's
+`met` ([#699](https://github.com/2AMLogic/gf180-trng/issues/699)) is
+evidence-kind coverage
 (a `klt sta` envelope over fifteen corners plus a `klt
 functional-verification` envelope), **not** a statement that the block meets
 its ratified spec: the grader does not read the spec rows, and the area and
@@ -38,13 +44,13 @@ Item 7 digital is
 below for what that citation does and does not mean. Item 7 analog is
 [#326](https://github.com/2AMLogic/gf180-trng/issues/326), and its `met` is
 the weakest in this file: it cites ring1 alone, and the cited report's own
-`body_bias.status` is `"unbiased"` — see "Item 7 analog" below before
-reading anything into it. Item 8 analog is
+`body_bias.status` is `"biased"` (every bulk ties to a supply through the
+drawn taps, #705) — see "Item 7 analog" below before reading anything into it. Item 8 analog is
 [#313](https://github.com/2AMLogic/gf180-trng/issues/313): see "Item 8 is
 `met` on both partitions" below. An item-8 `met` means a current aggregate
 exists, not that the rows in it pass.
-That is the honest state of the block; the rest of this file is why each of
-the other four reads the way it does.
+That is the honest state of the block; the rest of this file is why every
+row — `met` and `unmet` alike — reads the way it does.
 
 Items 3 and 4 read `met` on the digital partition as of
 [#273](https://github.com/2AMLogic/gf180-trng/issues/273), which moved the
@@ -231,7 +237,11 @@ than timing signoff, which stays with OpenROAD STA. The citation's `klt pex`
 ## Item 7 analog
 
 The citation is the **native** JSON response of one `klt pex` run (#326),
-copied byte for byte by `publish_item7_analog.py`. The pinned grader grades
+copied byte for byte by `publish_item7_analog.py` (except that a
+home-directory client path in `environment` -- `client_ngspice_binary`, and
+on a local-backend run `ngspice_binary`, `selected_path` or `root` -- loses
+its prefix and keeps the basename, as for combiner/sampler below, so the
+tree passes `check:no-host-paths`). The pinned grader grades
 it `met`: kind `pex`, `status: "pass"`, `content_hash` pinned to
 `layout/rings/ro_ring11/ro_ring11.gds`, `input_verified: true`.
 
@@ -290,37 +300,40 @@ shaped the run:
   (klayout-tools#2876).
 
 **What it says.** 27 corners x 3 rows, all 81 rows measured on both sides.
-Ring1's period is **+86 % to +93 %** longer extracted than schematic at every
-corner, the same order as the routing-level re-run (§7 of
+Ring1's period is **+112.21 % to +129.12 %** longer extracted than schematic
+at every corner, the same order as the routing-level re-run (§7 of
 `sim/characterization-post-layout-extracted.md`); average supply current
-magnitude is 3 % to 15 % lower; the swing on `ro` is 5–6 % lower. No row
+magnitude is 11.72 % to 14.23 % lower; the swing on `ro` is 5–6 % lower.
+(The previous citation, published over the untapped layout, read +86 % to
++93 % and 3 % to 15 % lower; re-publishing the envelope over the tapped
+layout under klt 0.9.0 moved both — see the `body_bias` block below.) No row
 has a `limits` block, so `pass` means "measured on both sides", not "met a
 spec": none of the three is a ratified spec row.
 
-**`body_bias`, verbatim from the cited envelope** (only the 23-entry
-`unbiased_pmos_body_nets` list is abridged):
+**`body_bias`, verbatim from the cited envelope:**
 
 ```json
 "body_bias": {
-  "status": "unbiased",
-  "unbiased_device_count": 23,
-  "unbiased_nets": ["\\$28", "\\$30", "\\$32", "\\$34", "\\$36", "\\$38", "\\$40", "\\$42", "\\$44", "\\$46", "\\$48"],
-  "unbiased_pmos_body_nets": [ ... 23 entries, one per PMOS device ... ]
+  "status": "biased",
+  "unbiased_device_count": 0,
+  "unbiased_nets": [],
+  "unbiased_pmos_body_nets": []
 }
 ```
 
-Every PMOS device in ring1 (23 of 23) has its body on one of eleven
-anonymous n-well nets, one per stage, with no DC path to anything: the
-layout draws no well ties (layout/README.md, "Both bulk terminals are
-approximated"). The schematic side ties PMOS bulk to `vddr`. `klt`'s own
-documentation calls a re-simulation of such a netlist physically wrong, not
-merely imprecise, and neither `klt pex` nor `klt signoff` grades on it. So
-this `met` says that a full two-sided comparison over the real ring1 layout
-ran at all 27 corners; it does **not** say the extracted-side numbers are
-what silicon with this layout would do. The committed `layout/pex/`
-netlists behind the Markdown records have the same floating wells.
-[#339](https://github.com/2AMLogic/gf180-trng/issues/339) tracks measuring
-how much that matters.
+Since #705 the layout draws an Nwell tap tied to the supply and a substrate
+tap tied to ground in every hand-drawn cell, so the extraction has no floating
+wells: every PMOS body sits on `vddr` and every NMOS body on `vss`, as the
+schematic side already ties them (the previous citation, over the untapped
+layout, read `"unbiased"` with 23 of 23 PMOS devices on eleven anonymous
+well nets, and was a comparison on a netlist whose wells floated). `klt pex`
+and `klt signoff` still report this block without grading on it. Two
+limits remain: the cited run covers ring1 alone, and the testbench holds the
+substrate reference `vsubs` at 0 V rather than modelling a real substrate
+network. The committed `layout/pex/` netlists behind the Markdown records
+are regenerated from the same tapped layout.
+[#339](https://github.com/2AMLogic/gf180-trng/issues/339) tracked how much
+the floating wells mattered.
 
 Cold start: see `sim/tb/ro-ring11-pex/README.md`, then
 `python3 signoff/publish_item7_analog.py && python3 signoff/check.py --write`.
@@ -347,14 +360,41 @@ missing corner or a missing value as `unmeasured`, never `pass`. The testbench
 README has the scenarios, settling windows and exclusions.
 
 When the run is published, `publish_combiner_sampler_pex.py` writes the
-native envelope byte for byte to `evidence/post-layout/combiner_sampler/`,
+native envelope to `evidence/post-layout/combiner_sampler/` (byte for byte, except that
+a home-directory client path in `environment` -- `client_ngspice_binary`, and on a
+local-backend run `ngspice_binary`, `selected_path` or `root` -- loses its prefix and
+keeps the basename, so the tree passes `check:no-host-paths`; every publisher
+inherits this from `publish_common.load_envelope`),
 with a `publication.json`. That file pins the request, testbench, DUT, source
 identity, port map, PDK/deck provenance and `body_bias`, and records the
 verdict. `check.py` re-verifies all of it on every run (step 1d) and
 recomputes the verdict, so neither can go stale or be hand-edited. A `fail`
 verdict is published and kept as evidence.
 
-**Status (2026-10-09): fixture built, grid not yet run.** Two submissions
+**Status (2026-11-13): the grid ran and is published.** The sections below
+that record earlier refused attempts are kept as history. `klt pex`
+(klayout-tools 0.9.0, klayout 0.30.10; DR-0026 no longer pins a single producer
+build) ran `--backend batch --hosts 9`, with `batch.capacity_wait_s: 600` in the
+request (0.9.0's `pex` has no `--wait-for-capacity` flag). All 27 corners x 66
+rows were measured on both sides: native `status: pass`, 1782 passed, 0
+failed, 0 errored; the recomputed two-sided verdict is `pass` (1674 limit rows
+held on both sides, 108 measure-only rows, 0 unmeasured). The first submission
+left two of the nine extracted-side shards unlaunched after
+`batch_no_capacity`; `publish_combiner_sampler_pex.py --resume` (klt's
+`--resume`, same outdir, still batch) launched them. The committed envelope is
+the resumed response with that one path reduced to `ngspice`. The grid was not run locally. Evidence
+is in `evidence/post-layout/combiner_sampler/`.
+
+What the pass does and does not mean: `body_bias.status` is `"biased"` (0
+unbiased devices) because the layout now draws well and substrate taps, so
+this run is not under ring1's old floating-well limitation; the substrate
+reference is still an ideal 0 V. The stimuli are deterministic logic steps
+away from clock edges, so nothing here measures entropy, bias, jitter,
+boundary timing or the real oscillator-to-buffer path (see the exclusions in
+`publication.json`). This is additional coverage; item 7's analog citation
+stays ring1's and #412's findings are unchanged.
+
+**Earlier status (2026-10-09): fixture built, grid not yet run.** Two submissions
 of the 27-corner grid to the batch backend both failed with the fleet's
 capacity refusal ("no capacity in any of the 30 pools after 3 attempt(s)").
 The first failed on the extracted side after the schematic side had
@@ -367,7 +407,7 @@ within limits, and extracted clock-to-Q was about 4x the schematic value.
 That probe is a debug observation, not a PVT record.
 
 **Attempt log (2026-10-10).** With the pinned producer
-(`klayout-tools==0.6.0`, `klayout==0.30.10`), the offline checks and
+(`klayout-tools==0.6.0`, `klayout==0.30.10`; klt-pin: historical), the offline checks and
 `build_dut.py --check` passed. Two further `publish_combiner_sampler_pex.py
 --backend batch` submissions both failed on the schematic side with
 `batch-fleet-provision.sh launch failed (exit 1): error: no capacity in any of
@@ -442,15 +482,15 @@ requires of the claimant rather than of the tool.
 |---|---|---|---|
 | 1 Design sources | **`met`** | **`met`** | Cites `evidence/t1-item-1-{analog,digital}.json`, bound to `evidence/inventory-1-{analog,digital}.json`: every `design/xschem/*.sch`/`.sym` and the seven derived `design/*.spice` netlists (analog), and the RTL under `design/trng_top/`, `design/conditioner/`, `design/health_test/` and `design/interface/` with its synthesized netlist and generated register map (digital), each with its sha256. The regeneration gates are named, not run: `design/netlist.py --check` (xschem + PDK) and `design/synth.py --check` (`klt synthesize`) run only in `pdk-nightly.yml`; `design/netlist.py --lint` and `design/interface/regmap.py --check` are PDK-free and run in the PR-blocking job. See "Items 1, 2, 9 and 10 are cited from hashed inventories". |
 | 2 Layout | **`met`** | **`met`** | Cites `evidence/t1-item-2-{analog,digital}.json`, bound to `evidence/inventory-2-{analog,digital}.json`: the hand-drawn cell, ring and block streams with their reference netlists and the composed `layout/floorplan/trng_floorplan.gds` (analog), and `layout/digital/trng_top.gds` with its DEF, as-built netlist, SDF and LVS reference (digital). The stream the item 3/4 citations pin (`layout/blocks/combiner_sampler/combiner_sampler.gds`, `layout/digital/trng_top.gds`) is a member of its inventory and `check.py` holds its hash to those manifest pins. DRC/LVS are not re-run: `layout/verify.py --require-tools` and the other tool-gated checks run only in `pdk-nightly.yml`. The `met` does not assert the layout meets the area budget. |
-| 3 DRC clean | **`met`** | **`met`** | Analog cites `layout/reports/combiner_sampler.drc.json`, digital cites `layout/digital/reports/drc.json` — both `status: clean`, both against deck `gf180mcu` identified by content hash, both pinned and `input_verified: true`. The two partitions' decks are the same deck; their *coverage* is not, because the streams differ. Both enumerated below. |
-| 4 LVS clean | **`met`** | **`met`** | Analog cites `layout/reports/combiner_sampler.lvs.json` (`status: match`, `mismatch_count: 3`, warnings only — `device.body_unverified` ×2, one per MOS class, and `topology` ×1); digital cites `layout/digital/reports/lvs.json` (`status: match`, `mismatch_count: 1`, the `topology.power_only_pruned` warning only). Both citations carry a `content_hash` pin and read `input_verified: true` (analog since [#281](https://github.com/2AMLogic/gf180-trng/issues/281)). Neither compare verifies body ties: `body_verification.status` is `"unverified"` (analog: all 104 MOS bodies untapped) and `"unchecked"` (digital). Power connectivity is `"unchecked"` on analog and a computed `"match"` on digital since [#662](https://github.com/2AMLogic/gf180-trng/issues/662). See "Item 4 is `met` twice, and both are pinned" for the verbatim blocks and what each compare did *not* verify. |
+| 3 DRC clean | **`met`** | `unmet` | **Digital is `unmet` since the klayout-tools 0.9.0 re-target (#705):** the newer deck's `comp.tap_distance.{nwell,psub}.mv.1` rules report 2737 violations on `layout/digital/trng_top.gds`, the tap-pitch failure #449/#717 already track (`layout/digital/reports/tap-distance.json`, verdict `fail`). They are recorded as known violations tracked by #717, not exempted, and the region stays graded. Analog cites `layout/reports/combiner_sampler.drc.json` (`status: clean` under 0.9.0 after every cell gained well and substrate taps); the digital column cites `layout/digital/reports/drc.json`. Before the re-target both were `status: clean`, both against deck `gf180mcu` identified by content hash, both pinned and `input_verified: true`. The two partitions' decks are the same deck; their *coverage* is not, because the streams differ. Both enumerated below. |
+| 4 LVS clean | **`met`** | **`met`** | Analog cites `layout/reports/combiner_sampler.lvs.json` (`status: match`, `mismatch_count: 1`, warnings only — `topology` ×1; the citation published over the untapped layout read `mismatch_count: 3` with `device.body_unverified` ×2 alongside); digital cites `layout/digital/reports/lvs.json` (`status: match`, `mismatch_count: 2`, `error_count: 0`, the `topology.power_only_pruned` and `topology.top_level_pins_anchored` warnings only — one warning until the klt 0.9.1 re-run added the second). Both citations carry a `content_hash` pin and read `input_verified: true` (analog since [#281](https://github.com/2AMLogic/gf180-trng/issues/281)). The analog compare's `body_verification` reads `"verified"` with `device_count: 0` since #705/PR #826 drew the taps — every body resolves to a real net, so the tool has no body left to disclose; that is a zero-count `verified`, not a per-device check of the block's 104 bodies. The digital compare's `body_verification` stays `"unchecked"`. Power connectivity is `"unchecked"` on analog and a computed `"match"` on digital since [#662](https://github.com/2AMLogic/gf180-trng/issues/662). See "Item 4 is `met` twice, and both are pinned" for the verbatim blocks and what each compare did *not* verify. |
 | 5 Corner verification | `unmet` / `no_evidence` | **`met`** | This block's largest *real* gap on the analog side, and a narrower one on the digital side. README's ratified spec table still misses four rows (raw rate, raw min-entropy, area, power), and the grader does not read them. **Digital** (#699) cites two native envelopes, both graded `met`: `evidence/digital-sta/klt_sta_response.json`, one `klt sta` request over the committed routed DEF at all fifteen (liberty × interconnect) points with a propagated CTS clock, per-corner OpenRCX SPEF and the trunk input transitions, pinned and `input_verified: true`; and `evidence/post-route/gate_klt_response.json`, the item-7 functional suite, at **one** corner. See "Item 5 digital" below for what that does and does not say; the area and power rows ([#700](https://github.com/2AMLogic/gf180-trng/issues/700)) are unchanged. The analog half is no longer blocked on the tool: klayout-tools#2533 shipped in 0.7.0, whose `klt sim` accepts a caller-side `expr` measurement. What blocks it now is that no ratified analog row carries a measured quantity to cite — see "Item 5 analog: which spec rows a `klt sim` envelope could cover" below, which enumerates every row and declares each gap. `5.analog` is not cited. |
-| 6 Monte Carlo | `unmet` / `undersized_sample` | `unmet` / `no_evidence` | **Analog** cites the native `klt yield` response `evidence/mc-yield/klt_yield_response.json` over the committed mismatch campaign (`sim/characterization-worst-corner-and-mc-mismatch.md`), four measurements (`period_r1` and `dtrip_v`, each at `tt`/27 °C/3.30 V and `ss`/+125 °C/3.63 V), graded against the limits [DR-0033](../spec/decision-records/DR-0033-mismatch-monte-carlo-limits-on-ring-period-and-sampler-threshold.md) ratified. **The grader renders it `unmet`**: the report's own `sample_size.verdict` is `insufficient` on all four (8 seeds on `period_r1`, 30 on `dtrip_v`, against the 183 the default ±1-point target needs at zero failures), which is a grading input under klayout-tools#2480. Every draw is inside its limit (empirical yield 1.0, Clopper-Pearson lower bound 0.631 on 8 samples and 0.884 on 30), so this is a sample-size outcome, not a failed limit. No `negative_control` is declared (`not_declared`): the campaign's own control only shows the spread collapsing with mismatch off, which is not the seeded known-bad variant `klt yield` means. **Digital** is unchanged: no statement is committed (klayout-tools#2865 pending). See "Item 6: install route and statistical rows" below. |
-| 7 Post-layout | **`met`** | **`met`** | **Analog** cites the native `klt pex` response over ring1's layout (`evidence/post-layout/ro_ring11.pex.json`), published by `publish_item7_analog.py` from `sim/tb/ro-ring11-pex/` (#326): 27 corners, 81 delta rows, every row measured on both sides, `input_verified: true`. Its `body_bias.status` is `"unbiased"` (23 of 23 PMOS bodies on floating wells), which the grader reports and does not grade — see "Item 7 analog" below; it covers ring1 only. **Digital** cites the native `klt functional-verification` response of the SDF-annotated post-route gate run (`evidence/post-route/gate_klt_response.json`), published by `publish_item7.py` from `sim/tb/trng-top-post-route/` (#314) — see "Item 7 digital" below; the claim is functional equivalence under cell delay at one corner, not timing signoff. The wider post-layout work (`sim/characterization-post-layout-extracted.md`, issues #17/#217/#232: the whole array, device-, routing- and inter-region-level) stays in this repo's Markdown records; `layout/pex/build.py` composes its own netlists and emits no `klt pex` report, and is unchanged. |
+| 6 Monte Carlo | **`met`** | `unmet` / `no_evidence` | **Analog** cites the native `klt yield` response `evidence/mc-yield/klt_yield_response.json` over the sized mismatch campaign (#1025: `sim/records/2026-11-21-ro-array-core-mc-freq-sized-01.md` and `...-sampler-dff-mc-offset-sized-01.md`, summarized in `sim/characterization-worst-corner-and-mc-mismatch.md`), four measurements (`period_r1` and `dtrip_v`, each at `tt`/27 °C/3.30 V and `ss`/+125 °C/3.63 V), graded against the limits [DR-0033](../spec/decision-records/DR-0033-mismatch-monte-carlo-limits-on-ring-period-and-sampler-threshold.md) ratified. **The grader renders it `met`**: `sample_size.verdict` is `sufficient` on all four (220 seeded draws per measurement against the 183 the default ±1-point target needs at zero failures, 1.2x headroom so one stray failure still grades `sufficient`), every draw is inside its limit (empirical yield 1.0, Clopper-Pearson lower bound 0.9834 on 220 samples), and each measurement declares a `negative_control` the report shows `detected` — a seeded known-bad variant (ring 1 channel fabricated long; a forced −2.2 V input-referred sampler offset) caught 30/30 at both corners. No `target_yield` is declared, so the response status is `reported` and no yield claim is checked — the estimates are reported, never failed (the no-`target_yield` row-coverage gap itself is klayout-tools#5490's subject, not this repo's). The pre-sizing 8-/30-seed campaign it extends is untouched (`2026-08-17-*` records). **Digital** is unchanged: no statement is committed (klayout-tools#2865 pending). See "Item 6: install route and statistical rows" below. |
+| 7 Post-layout | **`met`** | **`met`** | **Analog** cites the native `klt pex` response over ring1's layout (`evidence/post-layout/ro_ring11.pex.json`), published by `publish_item7_analog.py` from `sim/tb/ro-ring11-pex/` (#326): 27 corners, 81 delta rows, every row measured on both sides, `input_verified: true`. Its `body_bias.status` is `"biased"` (`unbiased_device_count: 0`) since #705 drew the taps — which the grader reports and does not grade; the citation it superseded, over the untapped layout, read `"unbiased"` (23 of 23 PMOS bodies on floating wells) — see "Item 7 analog" below; it covers ring1 only. **Digital** cites the native `klt functional-verification` response of the SDF-annotated post-route gate run (`evidence/post-route/gate_klt_response.json`), published by `publish_item7.py` from `sim/tb/trng-top-post-route/` (#314) — see "Item 7 digital" below; the claim is functional equivalence under cell delay at one corner, not timing signoff. The wider post-layout work (`sim/characterization-post-layout-extracted.md`, issues #17/#217/#232: the whole array, device-, routing- and inter-region-level) stays in this repo's Markdown records; `layout/pex/build.py` composes its own netlists and emits no `klt pex` report, and is unchanged. |
 | 8 Characterization | **`met`** | **`met`** | Digital cites `evidence/characterization-digital.generic.json`, wrapping `sim/characterization-digital-sta-area-power.md`. Analog cites `evidence/characterization-analog.generic.json`, wrapping `sim/characterization-analog-summary.md` (#313). Both mean that a current aggregate exists. Neither means the rows in it pass. See below. |
 | 9 Testbenches shipped | **`met`** | **`met`** | Cites `evidence/t1-item-9-{analog,digital}.json`, bound to `evidence/inventory-9-{analog,digital}.json`: every file of the `sim/tb/` testbench directories, split by partition (a directory with an ngspice `.sp` deck is analog; the nine behavioural/RTL/gate-level ones listed in `signoff/inventories.py`'s `DIGITAL_TESTBENCHES` are digital), each with its documented cold-start invocation, and the PDK revision `pdk-nightly.yml` pins (open_pdks `f6eeac7d…`, variant `gf180mcuD`), which `check.py` requires `README.md` to state too. A new `sim/tb/` directory that is neither fails the audit. No testbench is run here. |
 | 10 Repo hygiene | **`met`** | **`met`** | Cites `evidence/t1-item-10-{analog,digital}.json`, bound to `evidence/inventory-10-{analog,digital}.json`: `README.md`, `LICENSE` (Apache-2.0), the ratified spec table, `sim/README.md` and `.github/workflows/ci.yml`, with assertions about each (the README's sections, that it documents how that partition is reproduced, that the workflow runs the named commands). **CI status is not captured**: the workflow file is hashed and its commands named, but whether its last run was green is a property of a run, not of a file, and is not part of what this `met` asserts. |
-| 11 Power delivery | `unmet` / `supply_spec_disclosed_unexpressible` | **`met`** | Item 11 is a compound claim, and as of [#655](https://github.com/2AMLogic/gf180-trng/issues/655) both columns cite the whole set, so each reads a graded verdict instead of `wrong_kind`. **Analog** (`11.analog`): the three region `klt erc` supply reports under `layout/analog/reports/` ([#327](https://github.com/2AMLogic/gf180-trng/issues/327)) plus item 4's own LVS envelope `layout/reports/combiner_sampler.lvs.json`, each pinned. The grader reads the ERC specs' `ties_disclosure` (kind `unexpressible`, no `ties[]` declared): the streams draw no Nplus/Pplus/LVPWELL, so well-tie coverage and the `vsubs` body connection are unverified, not passed. **Digital** (`11.digital`): `layout/digital/reports/erc-supply.json` ([#268](https://github.com/2AMLogic/gf180-trng/issues/268), [#276](https://github.com/2AMLogic/gf180-trng/issues/276), [#321](https://github.com/2AMLogic/gf180-trng/issues/321); zero `erc.missing_tie`, clean supplies), item 4's LVS envelope `layout/digital/reports/lvs.json`, and the committed `klt place-and-route` response `layout/digital/reports/place_and_route.json`. Since [#662](https://github.com/2AMLogic/gf180-trng/issues/662) the LVS envelope compares against `trng_top.pnr.v` as `reference.form: "gate-level-verilog"`, so `power_connectivity.status` is a computed `"match"` (4788 instances, zero findings) and the row reads `met`. See "Item 11's `ties[]`" below. |
+| 11 Power delivery | `unmet` / `supply_spec_disclosed_unexpressible` | **`met`** | Item 11 is a compound claim, and as of [#655](https://github.com/2AMLogic/gf180-trng/issues/655) both columns cite the whole set, so each reads a graded verdict instead of `wrong_kind`. **Analog** (`11.analog`): the three region `klt erc` supply reports under `layout/analog/reports/` ([#327](https://github.com/2AMLogic/gf180-trng/issues/327)) plus item 4's own LVS envelope `layout/reports/combiner_sampler.lvs.json`, each pinned. The grader reads the ERC specs' `ties_disclosure` (still kind `unexpressible`, no `ties[]` declared), so well-tie coverage stays unverified, not passed; the disclosure's stated reason — that these streams draw no Nplus/Pplus/LVPWELL — no longer matches the streams, which #705/PR #826 gave Nplus and Pplus taps (LVPWELL still absent), and #701 tracks the disclosure's refresh. **Digital** (`11.digital`): `layout/digital/reports/erc-supply.json` ([#268](https://github.com/2AMLogic/gf180-trng/issues/268), [#276](https://github.com/2AMLogic/gf180-trng/issues/276), [#321](https://github.com/2AMLogic/gf180-trng/issues/321); zero `erc.missing_tie`, clean supplies), item 4's LVS envelope `layout/digital/reports/lvs.json`, and the committed `klt place-and-route` response `layout/digital/reports/place_and_route.json`. Since [#662](https://github.com/2AMLogic/gf180-trng/issues/662) the LVS envelope compares against `trng_top.pnr.v` as `reference.form: "gate-level-verilog"`, so `power_connectivity.status` is a computed `"match"` (4816 instances, zero findings) and the row reads `met`. See "Item 11's `ties[]`" below. |
 
 ### Item 6: install route and statistical rows
 
@@ -491,38 +531,55 @@ conditioner, health tests and interface are deterministic logic). The
 hash-bound "not applicable" statement that would record this is pending
 klayout-tools#2865 reaching a release; none is committed.
 
-**The report.** `publish_item6.py` reads the per-seed `m_period_r1` /
-`m_dtrip_v` lines from the raw logs under `sim/records/raw/2026-08-17-ro-array-core-mc-freq-0{1,2}/`
-and `...-sampler-dff-mc-offset-0{2,3}/` (8 and 30 seeds per corner), writes
-`evidence/mc-yield/sample_set.json` with the DR-0033 limits from
-`evidence/mc-yield/limits.json`, and runs `klt yield` 0.9.0 over it at its
-defaults (confidence 0.95, ±0.01 target half-width). Nothing was re-simulated;
-no batch job was submitted. `evidence/mc-yield/publication.json` pins every
-raw log by sha256 and `check.py` re-reads them, because the response carries
-no `provenance` block (the same schema limitation as item 7 digital), so the
-manifest cannot pin a `content_hash` for it.
+**The report.** Since #1025 the sized campaign is the report's population:
+`publish_item6.py` reads the four fleet-run `klt sim` Monte Carlo reports per
+testbench from `sim/records/raw/2026-11-21-ro-array-core-mc-freq-sized-01/`
+and `...-sampler-dff-mc-offset-sized-01/` (220 nominal draws per corner at
+1.2x of the required 183, plus 30 known-bad control draws), derives each
+measurement's sample set — the nominal draw as the samples, the known-bad
+companion's draw as its `negative_control` — through `klt yield-samples`
+(klayout-tools 0.9.0, the item 6 pin above; both reports read by `klt
+yield`'s own sim-report reader, the control graded against the nominal's
+DR-0033 limits from `evidence/mc-yield/limits.json`), and runs `klt yield`
+0.9.0 over the merged document at its defaults (confidence 0.95, ±0.01
+target half-width). Nothing was re-simulated by the publisher; the fleet
+reports are the append-only raw records cited above. The sizing is read from
+the report itself (`required_n`), never hard-coded. `evidence/mc-yield/
+publication.json` pins every fleet report by sha256 and `check.py` re-reads
+them (re-extracting each draw with an independent reader, comparing the
+published `unit`, `source_corners` and both `errored` counts against the
+same reports, requiring the zero-count flags (`failed_unmeasurable`,
+`censored`, `inconclusive` where the block publishes it) to stay zero, and
+the `negative_control` description to equal the declared defect), because
+the response carries no `provenance` block (the same schema limitation as
+item 7 digital), so the manifest cannot pin a `content_hash` for it. The
+pre-sizing flow (per-seed lines out of the 2026-08-17 harness logs) is in
+`publish_item6.py`'s git history.
 
 **Recorded as-is.**
 
-| Measurement | n | Empirical yield | 95 % lower bound | `sample_size.verdict` |
-|---|---|---|---|---|
-| `period_r1@tt_27c_3.30v` | 8 | 1.0 | 0.631 | `insufficient` |
-| `period_r1@ss_125c_3.63v` | 8 | 1.0 | 0.631 | `insufficient` |
-| `dtrip_v@tt_27c_3.30v` | 30 | 1.0 | 0.884 | `insufficient` |
-| `dtrip_v@ss_125c_3.63v` | 30 | 1.0 | 0.884 | `insufficient` |
+| Measurement | n | Empirical yield | 95 % lower bound | `sample_size.verdict` | `negative_control` |
+|---|---|---|---|---|---|
+| `period_r1@tt_27c_3.30v` | 220 | 1.0 | 0.9834 | `sufficient` | `detected` (30/30) |
+| `period_r1@ss_125c_3.63v` | 220 | 1.0 | 0.9834 | `sufficient` | `detected` (30/30) |
+| `dtrip_v@tt_27c_3.30v` | 220 | 1.0 | 0.9834 | `sufficient` | `detected` (30/30) |
+| `dtrip_v@ss_125c_3.63v` | 220 | 1.0 | 0.9834 | `sufficient` | `detected` (30/30) |
 
-The grader reads that as `unmet` / `undersized_sample`, with
-`negative_control: "not_declared"`. Neither is hidden: the verdict of record
-(`records/t1-tier-report.json`) carries both under `detail.yield_campaign`.
-Moving it to `met` takes a campaign sized to the target (183 draws per
-measurement at zero failures, a multi-seed grid to be expressed as a `klt sim`
-request with `monte_carlo` for the batch fleet) and a `klt yield` negative
-control, meaning a seeded known-bad variant that must degrade yield. This
-campaign's `sw_stat_mismatch=0` control shows the spread collapsing to zero,
-which is a different thing and is not declared as one. Neither is done here, and
-no limit or target was changed to get a different verdict.
+The grader reads that as `met` (the row's `status: "reported"` reflects the
+unratified `target_yield`: no yield claim is checked, the estimates are
+reported, never failed — klayout-tools#5490 tracks that coverage semantics;
+adding a target here would be a spec change needing its own decision record).
+Each `negative_control` is a seeded known-bad variant, the form `klt yield`
+means: ring 1's per-stage channel fabricated long (`ro_lstv` 2e-6 → 3.4e-6 m,
+a slow-device defect the period ceiling must catch) and a forced −2.2 V
+input-referred sampler threshold offset (which pushes the switching threshold
+past the rail the window guards). Both are graded against the nominal's own
+limits and are caught 30/30 at both corners; the records state what was
+perturbed and why each is a fair known-bad case. No limit or target was
+changed to get this verdict; the earlier `sw_stat_mismatch=0` spread-collapse
+control is a different thing and is still not declared as a negative control.
 
-### Item 3 is `met` on both partitions — and here are each one's coverage gaps
+### Item 3's deck coverage gaps, each partition from its own citation
 
 `design-evidence-tiers.md` requires item 3's deck coverage gaps to be
 enumerated *in the claim*, and is explicit that this is claimant-enforced:
@@ -592,7 +649,7 @@ digital-skipped rule is also analog-skipped; there is no rule the analog
 partition checked and the digital one did not.
 
 **Both citations' coverage blocks now have the same shape**, because both
-were produced by klt 0.6.0 (see "Which `klt` produced what" below). Alongside
+were produced by klt 0.9.1 (see "Which `klt` produced what" below). Alongside
 the two lists above each carries `coverage.skipped: []`,
 `coverage.unknown: []`, `coverage.nothing_checked: false`, and a
 `coverage.inapplicable` array that gives every skipped rule a
@@ -621,8 +678,8 @@ purpose:
 | Role | Build | Where it is pinned |
 |---|---|---|
 | **Grader** — parses the T1 checklist and renders the verdict | `0.8.0` (released) | `signoff/check.py`'s `KLT_GRADER_PIN`; CI's `signoff` job |
-| **Producer, analog** — `layout/reports/*` | `0.6.0` (released; tag `v0.6.0`, commit `c622e8addb36`), with `klayout==0.30.10` | `.github/workflows/pdk-nightly.yml`, per [DR-0026](../spec/decision-records/DR-0026-normative-klt-build-for-floorplan-reports.md) as amended; `layout/reports/environment.json`'s `klt_origin` |
-| **Producer, digital** — `layout/digital/reports/*` | `0.6.0` for DRC/LVS; `0.5.0+g32f69f811682` for the place-and-route that built the stream | recorded in each envelope's own `provenance.klt_version` |
+| **Producer, analog** — `layout/reports/*` | `0.9.1` (released; tag `v0.9.1`, commit `4d0d29be4fd9`), with `klayout==0.30.10`, since #870 regenerated `layout/reports/`; `0.6.0` (tag `v0.6.0`, commit `c622e8addb36`) before it | no producer release is pinned, per [DR-0026](../spec/decision-records/DR-0026-normative-klt-build-for-floorplan-reports.md)'s amendment of 2026-11-09 ("no single producer of record"); each report records its own build in its `provenance.klt_version`, and the run's environment in `layout/reports/environment.json`'s `klt_origin` |
+| **Producer, digital** — `layout/digital/reports/*` | `0.9.1` (released) for place-and-route, DRC, LVS and ERC since #866 re-ran the chain under the toolchain `.github/workflows/pdk-nightly.yml` installs; `0.6.0` for DRC/LVS and `0.5.0+g32f69f811682` for the place-and-route before it | recorded in each envelope's own `provenance.klt_version` |
 
 The grader pin is deliberately independent of any producer pin — it grades
 committed JSON and needs no PDK, so a third party reproduces the verdict with
@@ -638,8 +695,10 @@ DR-0026's original "no verdict moved" measurement had gone stale at 0.6.0 —
 so DR-0026 records the re-measurement: across all 13 `layout/verify.py`
 fixtures, no DRC verdict, rule count, device or net count, extracted
 netlist, or LVS status moved; `device.body_unverified` went from 1 to 2 per
-LVS fixture (the PMOS half of an already-documented limitation, disclosed
-again — see "What each compare did and did not verify" below); and the
+LVS fixture at that re-pin (the PMOS half of an already-documented
+limitation, disclosed again — see "What each compare did and did not
+verify" below; #705 later drew the taps, and the category has since left
+every analog report); and the
 newer deck lists two more skipped Metal4 rules. The DRC verdict is likewise
 measured not to move on the digital side: #273's re-run under 0.6.0
 reproduced `reports/place_and_route.json`'s existing nested `drc` digest
@@ -710,21 +769,23 @@ change verdict: DRC clean, LVS match, ERC clean.
 
 **What each compare did and did not verify.**
 
-- *Analog*: `status: "match"`, `mismatch_count: 3`, `error_count: 0` —
-  `category_counts: {"device.body_unverified": 2, "topology": 1}`, the same
-  warnings-only shape every other analog region's compare carries. Both
-  blocks that were `null` under klt 0.4.0 are now populated, and **neither is
-  `"verified"`/`"match"`**:
+- *Analog*: `status: "match"`, `mismatch_count: 1`, `error_count: 0` —
+  `category_counts: {"topology": 1}` (the reports are produced under klt
+  0.9.1), the warnings-only shape every other analog region's compare
+  carries. The two blocks that were `null` under klt 0.4.0 are both
+  populated; one is still not a pass, and the other stopped being a
+  disclosure when the taps landed:
   - `power_connectivity`, verbatim: `{"status": "unchecked", "reason":
     "reference.form is 'plain-element', whose reference netlist carries its
     own power/ground pins and nets -- they take part in the ordinary compare,
     so this check (which exists to cover the signal-only 'gate-level-verilog'
     form) does not apply", "power_pins": [], "power_pins_derivation": null,
     "instance_count": 0, "expected_nets": null, "unchecked_expected_pins":
-    [], "findings": [], "finding_count": 0}`. As on the digital side, the
+    [], "excluded_pins": [], "findings": [], "finding_count": 0}`. As on the digital side, the
     supply nets *are* inside the ordinary compare, which matched — the
-    envelope's `net_correspondence` pairs layout `d|vdd`, `vss` and `vsubs`
-    with reference `VDD`, `VSS` and `VSUBS` — but not via this field.
+    envelope's `net_correspondence` pairs layout `d|vdd` and `vss` with
+    reference `VDD` and `VSS` (the `vsubs` port is gone from the composition
+    since #705/PR #826 dropped it) — but not via this field.
     **`"unchecked"` is not a power-delivery verdict, and this re-run does not
     advance T1 item 11.** Item 11's Analog column does not ask for
     `power_connectivity` at all: it asks for `klt erc` supply evidence plus
@@ -733,35 +794,49 @@ change verdict: DRC clean, LVS match, ERC clean.
     the row reads `unmet` / `supply_spec_disclosed_unexpressible`.
     The Digital column does ask for `power_connectivity.status: "match"`,
     and there `"unchecked"` explicitly does not satisfy it.
-  - `body_verification`, verbatim: `{"status": "unverified", "reason": null,
+  - `body_verification`, verbatim under the tapped layout:
+    `{"status": "verified", "reason": null, "device_classes": [],
+    "device_count": 0, "findings": [], "finding_count": 0}`. Since #705 /
+    PR #826 every hand-drawn cell draws a substrate tap tied to ground and a
+    well tap tied to its supply, so every body terminal lands on a real net
+    (`layout/README.md`, "Bulk terminals are tapped") and the tool has no
+    body left to disclose. The citation published over the untapped layout
+    read, verbatim: `{"status": "unverified", "reason": null,
     "device_classes": ["nfet", "pfet"], "device_count": 104, "findings":
     [{"class": "nfet", "device_count": 52}, {"class": "pfet",
-    "device_count": 52}], "finding_count": 2}`. All 104 devices in the
-    block — every NMOS and every PMOS — have a body terminal that reached no
-    real net: NMOS bodies land on the deck-synthesized `vsubs`, PMOS bodies
-    on an anonymous KLayout-synthesized well net, because the hand-drawn
-    cells draw no substrate or well taps (`layout/README.md`, "Bulk terminals
-    are approximated"). This is a *disclosure*, not a new defect: the same
-    104 bodies were equally unverified under klt 0.4.0, which disclosed only
-    the 52 NMOS. The PMOS half had been silenced by klayout-tools#1113's
-    deck-level gate and is reported again per device since
-    klayout-tools#2048 — that is the whole of the
-    `device.body_unverified` 1 → 2 change.
-- *Digital*: `mismatch_count: 1`, `error_count: 0`, `category_counts:
-  {"topology.power_only_pruned": 1}` — one warning, no errors. Since
+    "device_count": 52}], "finding_count": 2}` — all 104 devices had a body
+    terminal on no real net (NMOS on the deck-synthesized `vsubs`, PMOS on
+    an anonymous KLayout-synthesized well net), a *disclosure*, not a
+    defect: the same 104 bodies were equally unverified under klt 0.4.0,
+    which disclosed only the 52 NMOS; the PMOS half had been silenced by
+    klayout-tools#1113's deck-level gate and was reported again per device
+    since klayout-tools#2048 — that was the whole of the
+    `device.body_unverified` 1 → 2 change, and the taps are the change that
+    retired the category. The zero in the current block is a device count in
+    the body-verification scope, not a per-device re-check of the 104.
+- *Digital*: `mismatch_count: 2`, `error_count: 0`, `category_counts:
+  {"topology.power_only_pruned": 1, "topology.top_level_pins_anchored": 1}`
+  — two warnings, no errors (the second warning arrived with the klt 0.9.1
+  re-run; until then the report carried one). Since
   [#662](https://github.com/2AMLogic/gf180-trng/issues/662) the request's
   `reference.form` is `gate-level-verilog`, so `power_connectivity.status` is
   a computed `"match"`; `body_verification.status` stays `"unchecked"`, with
   `klt`'s own stated reason in the envelope, and is **not**
   `"verified"`:
   - `power_connectivity` is `match`: `power_pins: ["VDD", "VSS"]` (derived
-    from the 83 instantiated masters' own library pin data),
-    `instance_count: 4788`, `finding_count: 0`. This is what T1 item 11's
+    from the instantiated masters' own library pin data),
+    `instance_count: 4816`, `finding_count: 0` (4788 before #866 re-ran the
+    chain under the nightly's toolchain). This is what T1 item 11's
     Digital column requires, and it moved that row to `met` (see "Item 11's
-    `ties[]`" above). The warning is `topology.power_only_pruned`: the nine
+    `ties[]`" above). One warning is `topology.power_only_pruned`: the nine
     tap/endcap/filler masters the Verilog never carries are removed from the
     layout side before comparing, so their rails are covered by the power
-    check rather than the signal compare. Before #662 the reference was a
+    check rather than the signal compare. Under klt 0.9.1 a second warning,
+    `topology.top_level_pins_anchored`, reports that the 109 top-level pin
+    names declared on both sides were anchored by name before comparing
+    (`options.anchor_top_level_pins`) — a stricter compare than topology-only
+    net pairing, not a defect. Both are `severity: warning` and the envelope's
+    own `status` stays `match`. Before #662 the reference was a
     `plain-element` SPICE transcription and this field read `"unchecked"`.
   - `body_verification` is `unchecked` because the request uses the
     pre-extracted `layout.netlist` form with no `layout.deck`, so nothing
@@ -852,7 +927,7 @@ Item 8 is also the only T1 item a `generic` envelope may satisfy. Every other
 item rejects `"kind": "generic"` outright, so this hand-rolled wrapper cannot
 be pointed at items 3–7 to make their rows go green.
 
-### Item 11's `ties[]` is now declared and computed, and the item is still unmet
+### Item 11's `ties[]` is now declared and computed, and `11.analog` is still unmet
 
 `layout/digital/erc-supply-spec.json` previously declared no `ties[]` at
 all: klayout-tools#2169 made a declared tie collapse this routed
@@ -875,7 +950,8 @@ draws:
   boolean, connected to `Metal1`'s `VSS` rail.
 
 The re-run (`layout/digital/reports/erc-supply.json`, `provenance.klt_version:
-"0.6.0"`) reports both ties in `erc_coverage.checked` (not
+"0.9.1"` since #866; `"0.6.0"` when this was written) reports both ties in
+`erc_coverage.checked` (not
 `erc_coverage.skipped`, so neither is degenerate), `erc.missing_tie`
 computed and zero, `erc_status: "clean"`, and `erc_findings: []` — the same
 zero `erc.unconnected_net`/`erc.supply_short` on `VDD`/`VSS` the spec
@@ -913,14 +989,21 @@ reasons:
   `provenance.input.content_hash` of its GDS. All three read
   `erc_status: clean`, zero findings, one island per declared supply
   (`vddr`/`vss` on the rings, `vdd`/`vss` on combiner_sampler). What that
-  does **not** cover: the specs declare no `ties[]` (these streams draw no
-  Nplus/Pplus/LVPWELL, and the reference netlists give every PMOS a floating
-  well), so `erc.missing_tie` is not computed and `ties_disclosure.kind` is
-  `unexpressible`; `vsubs` is not declared because no label of that name
+  does **not** cover: the specs still declare no `ties[]`, so
+  `erc.missing_tie` is not computed and `ties_disclosure.kind` is still
+  `unexpressible` — well-tie coverage stays ERC-side unverified. The
+  disclosure's stated reason, that these streams draw no Nplus/Pplus/LVPWELL
+  and the reference netlists give every PMOS a floating well, no longer
+  matches its artifacts as of #705/PR #826: the streams draw Nplus (32/0)
+  and Pplus (31/0) — LVPWELL (204/0) is still absent — and the netlists tie
+  every PMOS bulk to `vddr`; #701 tracks refreshing the disclosure, and
+  until it does `11.analog` keeps its `unmet` verdict. Also not covered:
+  `vsubs` is not declared because no label of that name
   exists in any of the three streams (the guard ring lives only in the
   floorplan abstract, which also contains the digital region); the supply
   names are the cell-level `vddr`, not the region-level `vddr1`/`vddr2`; and
-  the LVS `body_verification` (`"unverified"`) field remains as disclosed
+  the LVS `body_verification` field, now `"verified"` with `device_count: 0`
+  since the taps, is disclosed in "What each compare did and did not verify"
   above. These three reports cover only the rings' and combiner's own GDS. The
   composed floorplan stream has its own whole-block run,
   `layout/floorplan/reports/erc-supply.json` (issue #447; five region-level
@@ -936,11 +1019,14 @@ reasons:
   now requests `reference.form: "gate-level-verilog"` with
   `trng_top.pnr.v` as the reference and `gf180mcu_fd_sc_mcu9t5v0` as the
   library, so `klt lvs` computes the check itself: `power_connectivity.status:
-  "match"`, `power_pins: ["VDD", "VSS"]`, `instance_count: 4788`,
-  `finding_count: 0`. The compare's top-level `status` stays `"match"`; its one
-  `mismatch_count` entry is the `topology.power_only_pruned` warning for the
+  "match"`, `power_pins: ["VDD", "VSS"]`, `instance_count: 4816`,
+  `finding_count: 0`. The compare's top-level `status` stays `"match"`; its
+  `mismatch_count` entries are both warnings — the
+  `topology.power_only_pruned` one for the
   nine tap/endcap/filler masters, which the gate-level form removes from the
-  layout side because the Verilog never carries them. This is a verdict
+  layout side because the Verilog never carries them, and, under klt 0.9.1,
+  `topology.top_level_pins_anchored` for the by-name anchoring of the 109
+  top-level pins. This is a verdict
   *computed* by `klt` on the committed layout, not an edit to the report. The
   `4.digital` pin did not move: it is the extracted netlist's hash
   (`sha256:d661d025…`), and the extraction is unchanged; the regenerated
@@ -983,8 +1069,9 @@ that changed, was deleted or newly appeared fails by name even though the
 inventory's own bytes did not move. `python3 signoff/check.py --write` is the
 only thing that re-pins them, and it refuses to write an envelope when the
 tree no longer supports the audit (a netlist with no schematic, a layout
-directory with no stream, a `sim/tb/` directory nobody classified, a gate the
-workflow does not run, a README that no longer states the pinned PDK commit).
+directory with no stream, a `sim/tb/` directory nobody classified, a gate
+neither the workflow nor the check list it runs contains, a README that no
+longer states the pinned PDK commit).
 
 **What a `met` here means, and does not.** It means the inventoried files still
 hash to the values pinned when the inventory was written, and the inventory's
@@ -994,18 +1081,20 @@ the inventory passed today, and `signoff/check.py` does not run them:
 | Item | Named gate | Runs without the PDK? | Where it runs |
 |---|---|---|---|
 | 1 analog | `design/netlist.py --check` | no (xschem + PDK) | `pdk-nightly.yml` |
-| 1 analog | `design/netlist.py --lint` | yes | `ci.yml`, via `npm run lint` |
-| 1 digital | `design/interface/regmap.py --check` | yes | `ci.yml`, via `npm run check:regmap` |
+| 1 analog | `design/netlist.py --lint` | yes | `ci.yml`, via `sim/check.sh ci` (#1000) |
+| 1 digital | `design/interface/regmap.py --check` | yes | `ci.yml`, via `sim/check.sh ci` (#1000) |
 | 1 digital | `design/synth.py --check` | no (`klt synthesize`, Yosys) | `pdk-nightly.yml` |
-| 2 analog | `design/floorplan_netlist.py --check` | yes | `ci.yml`, via `npm run check:floorplan-netlist` |
+| 2 analog | `design/floorplan_netlist.py --check` | yes | `ci.yml`, via `sim/check.sh ci` (#1000) |
 | 2 analog | `layout/verify.py --require-tools`, `layout/floorplan/floorplan.py --require-tools` | no (klt + PDK) | `pdk-nightly.yml` (the PR job's `check:layout` / `check:floorplan` self-skip) |
-| 2 digital | `layout/digital/build.py --check-input` | yes | `ci.yml`, via `npm run check:digital-input` |
+| 2 digital | `layout/digital/build.py --check-input` | yes | `ci.yml`, via `sim/check.sh ci` (#1000) |
 | 2 digital | `layout/digital/tap_distance.py --check --require-tools` | no (klt + PDK) | `pdk-nightly.yml` |
 | 9 | `python3 sim/run_corners.py --check-env`, `sim/selftest.sh --require-pdk` | no (ngspice + PDK) | `pdk-nightly.yml` |
-| 9 | `npm run test` (drives the behavioural benches; those needing Icarus Verilog self-skip) | yes | `ci.yml` |
-| 10 | `python3 signoff/check.py --require-tools` | yes | `ci.yml` |
+| 9 | `npm run test` (drives the behavioural benches; those needing Icarus Verilog self-skip) | yes | `ci.yml`, via `sim/check.sh ci` (#1000) |
+| 10 | `python3 signoff/check.py --require-tools` | yes | `ci.yml` (its own `signoff` job) |
 
-Each envelope's `summary` says the same thing about its own gates. Further
+`sim/check.sh` (#1000) is the single check list: `npm run check:ci` and the
+PR-blocking workflow both run its `ci` group, so the audit pins the step to
+that group's text and asserts the workflow calls the script. Each envelope's `summary` says the same thing about its own gates. Further
 limits that travel with these citations:
 
 - **Item 2 asserts the layout exists and is the one DRC/LVS graded**, not that
@@ -1054,17 +1143,21 @@ stood before #699 under 0.8.0: **no row changed status or reason**; only
   `met`, and a re-simulation of an unbiased extracted netlist is physically
   wrong rather than merely imprecise. **Not applicable** to the digital
   citation (a `klt functional-verification` response, no extracted netlist).
-  **The analog citation's reads `"unbiased"`**: `unbiased_device_count: 23`,
-  eleven anonymous well nets, every PMOS body in ring1. Its `met` is a
-  completed two-sided comparison on a netlist whose wells float, not a
-  physically valid post-layout result. See "Item 7 analog".
+  **The analog citation's reads `"biased"`** since #705 drew well and
+  substrate taps into every cell (`unbiased_device_count: 0`); the earlier
+  citation read `"unbiased"` (23 of 23 PMOS bodies on floating wells). See
+  "Item 7 analog".
 - **Item 4's `power_connectivity` and `body_verification`** —
   `power_connectivity` is `"unchecked"` on the analog citation and a
-  computed `"match"` on the digital one since #662; `body_verification` is `"unverified"` on the analog one (104 of 104 MOS
-  bodies) and `"unchecked"` on the digital one, each with `klt`'s own stated
-  reason. Neither partition's LVS verdict includes a verified body-tie, and the
-  analog one has no `"match"` power-connectivity result; both are disclosed
-  above rather than folded into the word "match".
+  computed `"match"` on the digital one since #662; `body_verification` is
+  `"verified"` with `device_count: 0` on the analog one since #705/PR #826
+  drew the taps — no device is left in the body-verification scope; the
+  earlier citation, over the untapped layout, read `"unverified"` across all
+  104 MOS bodies — and `"unchecked"` on the digital one, each with `klt`'s
+  own field values. The analog verdict includes no per-device body-tie check
+  and no `"match"` power-connectivity result; the digital one carries no
+  body verdict at all; both are disclosed above rather than folded into the
+  word "match".
 
 ## Evidence this repo has but cannot cite
 
@@ -1227,8 +1320,11 @@ In dependency order, not effort order:
    count did not move — item 4 was already `met` on both partitions — but
    every citation in the manifest is now pinned, and the analog compare's
    `power_connectivity`/`body_verification` are real verdicts
-   (`"unchecked"`/`"unverified"`) instead of `null`. Neither is a pass, and
-   neither advances item 11.
+   (`"unchecked"`/`"unverified"`) instead of `null` — the state at that
+   re-pin, over the untapped layout; since #705/PR #826 the taps made
+   `body_verification` read `"verified"` with `device_count: 0` (see "What
+   each compare did and did not verify"). Neither was a pass, and neither
+   advanced item 11.
 3. ~~**Emit corner evidence as a `klt sta`/`klt functional-verification`
    envelope** for the digital half~~ — done in
    [#699](https://github.com/2AMLogic/gf180-trng/issues/699): see "Item 5
@@ -1243,15 +1339,14 @@ In dependency order, not effort order:
    exists (item 7).~~ **Done for ring1 only** —
    [#326](https://github.com/2AMLogic/gf180-trng/issues/326) cites a native
    `klt pex` report as `7.analog` and moved the verdict of record from 7 to
-   8 of 22. Its `body_bias.status` is `"unbiased"`, so the number that would
-   actually move the needle is a re-run on a layout with drawn well ties
-   (see "Item 7 analog"). Item 6's `klt yield` report is
-   committed and cited as `6.analog` (#656, limits from DR-0033), and grades
-   `unmet` / `undersized_sample`: the 8- and 30-seed campaign is below the
-   default sample-size target and declares no `klt yield` negative control.
-   What would move it is a sized campaign (a `klt sim` request with
-   `monte_carlo`, batch fleet) plus a seeded known-bad variant, see "Item 6:
-   install route and statistical rows".
+   8 of 22. Its `body_bias.status` is `"biased"` since #705 drew well ties into the
+   cells (see "Item 7 analog"). Item 6's `klt yield` report is
+   committed and cited as `6.analog` (#656, limits from DR-0033), and since
+   #1025's sized campaign (220 seeded draws per measurement, seeded known-bad
+   controls detected 30/30) it grades `met`: `sample_size.verdict`
+   `sufficient` and `negative_control: detected` on all four measurements,
+   with no `target_yield` ratified so the estimates stay `reported`. See
+   "Item 6: install route and statistical rows".
 5. ~~**A `klt erc` supply spec and run**~~ **Done, in two steps** — the spec
    and report first landed via [#268](https://github.com/2AMLogic/gf180-trng/issues/268),
    and [#276](https://github.com/2AMLogic/gf180-trng/issues/276) declared
@@ -1289,13 +1384,24 @@ to `evidence/post-layout/ring2/` with a recomputed, never-passing-when-incomplet
 verdict; `check.py` checks the fixture and any such publication in step 1c',
 independently of ring1, and fails if the manifest cites it.
 
-**Currently unrun.** The batch fleet first refused the 27-corner submission for
-capacity. A second attempt (#476) ran on the fleet, but every corner on both
-sides errored unmeasured, because the pinned 0.6.0 client does not ship the
-`.include`d DUT and the fleet runner is klt 0.5.0
-(`sim/records/2026-10-10-ro-ring11-ring2-pex-attempt-01.md`). The grid was
-not run locally, so no ring2 result is committed. The README in that directory
-has the reproduction commands. Whatever it eventually
-reports describes a layout with floating PMOS wells (#339/#411) and is a
-diagnostic under that limitation: no entropy, full-chip timing or
-silicon-performance claim.
+**Measured and published** (attempt 03, 2026-11-15) under
+`evidence/post-layout/ring2/`: the paired 27x2 grid ran on the batch fleet
+under a tagged klt 0.9.2 client against the fleet's 0.9.0 runner, every row
+measured, and the envelope, extracted netlist and `publication.json`
+(`producer_build` "0.9.2", `body_bias_status` "biased") are committed; the
+recorded verdict is recomputed here on every run. The extracted period sits
+113.7-130.8 % above the schematic's across the grid (average supply current
+magnitude 12.2-14.8 % lower, output swing -6.1 to -4.9 %). Earlier attempts
+are append-only history: the first (#476) errored on the fleet because the
+pinned 0.6.0 client did not ship the `.include`d DUT and the fleet runner was
+klt 0.5.0 (`sim/records/2026-10-10-ro-ring11-ring2-pex-attempt-01.md`); the
+second (2026-11-05, klt 0.9.0 both ends) measured the whole grid but stayed
+unpublished on the then-open producer-pin question, and described the
+pre-#826 floating-well layout
+(`sim/records/2026-11-05-ro-ring11-ring2-pex-attempt-02.md`). It stays a diagnostic: no entropy, full-chip timing
+or silicon-performance claim, and still not a citation — the manifest does
+not cite ring2. The fixture README in that directory has the reproduction
+commands and the body-bias reading: ring2's stream draws the Nplus (32/0) and
+Pplus (31/0) ties #705/PR #826 added and its netlist ties every PMOS bulk to
+`vddr` through its tap, so the floating-PMOS-well limitation under which
+#339/#411 framed the counterfactual does not apply to it.

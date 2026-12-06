@@ -111,12 +111,13 @@ import argparse
 import re
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import digital_corner_characterization as dcc  # noqa: E402
-from _record_parsing import format_corner, parse_corner, parse_result_values, parse_status  # noqa: E402
+from _record_parsing import CornerRecord  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RECORDS = REPO_ROOT / "sim" / "records"
@@ -201,27 +202,19 @@ HISTORICAL_TAP_LIVENESS_W = 81.3e-6
 _NETLIST = re.compile(r"^netlist:\s*\n(?:^[ \t]+.*\n)*?^[ \t]+sha:\s*([0-9a-f]+)", re.M)
 
 
-class Record:
+class Record(CornerRecord):
+    """A plain-bullet record, plus its netlist blob SHA (``netlist_sha``)."""
+
     def __init__(self, path: Path) -> None:
-        text = path.read_text()
-        self.stem = path.stem
-        self.values = parse_result_values(text, label=self.stem, error_cls=RuntimeError)
-        self.process, self.temp_c, self.vdd = parse_corner(text, label=self.stem)
-        #: ``valid`` or ``superseded`` (``sim/README.md``); a record with any
-        #: other lifecycle raises here, naming the record.
-        self.status = parse_status(text, label=self.stem)
+        super().__init__(path)
         #: Blob SHA of the netlist this record's numbers were measured
         #: against, or ``None`` for a record whose deck names no netlist.
         #: This is what identifies the DUT *revision*: two records of the same
         #: family and the same corner that carry different netlist SHAs
         #: measured two different designs, and a tool that means one of them
         #: specifically (rather than "the newest") has to say which.
-        m = _NETLIST.search(text)
+        m = _NETLIST.search(self._text)
         self.netlist_sha = m.group(1) if m else None
-
-    @property
-    def corner(self) -> str:
-        return format_corner(self.process, self.temp_c, self.vdd)
 
 
 def load(globs, *, include_superseded: bool = False) -> list[Record]:
@@ -442,21 +435,22 @@ def liveness_active(rec: Record, f_clk: float, q_clk_c: float) -> dict:
             "p_total_w": p_flops + rec.values["dp_load_w"]}
 
 
+def _si(x: float, unit: str) -> str:
+    for prefix, scale in (("", 1.0), ("m", 1e-3), ("u", 1e-6), ("n", 1e-9)):
+        if abs(x) >= scale:
+            return f"{x / scale:.4g} {prefix}{unit}"
+    return f"{x / 1e-12:.4g} p{unit}"
+
+
 def _w(x: float) -> str:
-    for unit, scale in (("W", 1.0), ("mW", 1e-3), ("uW", 1e-6), ("nW", 1e-9), ("pW", 1e-12)):
-        if abs(x) >= scale or scale == 1e-12:
-            return f"{x / scale:.4g} {unit}"
-    return f"{x:g} W"
+    return _si(x, "W")
 
 
 def _a(x: float) -> str:
-    for unit, scale in (("A", 1.0), ("mA", 1e-3), ("uA", 1e-6), ("nA", 1e-9), ("pA", 1e-12)):
-        if abs(x) >= scale or scale == 1e-12:
-            return f"{x / scale:.4g} {unit}"
-    return f"{x:g} A"
+    return _si(x, "A")
 
 
-def main(argv=None) -> int:
+def _parse_args(argv) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -479,51 +473,59 @@ def main(argv=None) -> int:
                         "measured term contradicts the record it came from. Does NOT "
                         "fail on a README row being missed -- a missed row is a spec "
                         "question, routed through spec/, not a tool failure.")
-    args = p.parse_args(argv)
+    return p.parse_args(argv)
 
-    try:
-        arrays = by_corner(load(ARRAY_GLOBS), prefer="pvt-q")
-        samplers = by_corner(load(SAMPLER_ACTIVE_GLOB))
-        idles = by_corner(load(IDLE_GLOB))
-        lives = by_corner(load(LIVENESS_GLOB))
-    except RuntimeError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
-    inv = inventory_check(shipped_instances())
 
+def _load_records():
+    arrays = by_corner(load(ARRAY_GLOBS), prefer="pvt-q")
+    samplers = by_corner(load(SAMPLER_ACTIVE_GLOB))
+    idles = by_corner(load(IDLE_GLOB))
+    lives = by_corner(load(LIVENESS_GLOB))
     missing = [name for name, d in
                (("array", arrays), ("sampler-active", samplers), ("idle", idles)) if not d]
     if missing:
-        print(f"ERROR: no records for: {', '.join(missing)}", file=sys.stderr)
-        return 2
+        raise RuntimeError(f"no records for: {', '.join(missing)}")
+    return arrays, samplers, idles, lives
 
-    dig = None
-    dig_note = ""
-    if not args.no_digital:
-        # The MEASURED-at-gate-level term (DR-0023) reads committed records
-        # and needs no PDK. It is the one that feeds the totals below.
-        try:
-            dig = digital_measured(args.rate)
-        except dcc.RecordError as exc:
-            if args.require_digital:
-                print(f"ERROR: {exc}", file=sys.stderr)
-                return 2
-            dig_note = str(exc)
+
+@dataclass
+class _DigitalTerms:
+    measured: dict | None = None
+    measured_note: str = ""
+    estimate_active: dict | None = None
+    estimate_idle: dict | None = None
+    estimate_note: str = ""
+
+
+def _load_digital_terms(rate, *, no_digital, require_digital) -> _DigitalTerms:
+    digital = _DigitalTerms()
+    if no_digital:
+        return digital
+
+    # The MEASURED-at-gate-level term (DR-0023) reads committed records
+    # and needs no PDK. It is the one that feeds the totals below.
+    try:
+        digital.measured = digital_measured(rate)
+    except dcc.RecordError as exc:
+        if require_digital:
+            raise
+        digital.measured_note = str(exc)
 
     # The pre-synthesis ESTIMATE (DR-0004 Tier 2) is CONTEXT ONLY as of
     # DR-0023 -- it no longer feeds the totals below, and its own absence
     # (no PDK Liberty library on this host) never fails `--check` or
     # `--require-digital`, both of which are about the measured term.
-    dig_est_active = dig_est_idle = None
-    dig_est_note = ""
-    if not args.no_digital:
-        try:
-            dig_est_active = digital_estimate(DIGITAL_CORNER_ACTIVE, args.rate)
-            dig_est_idle = digital_estimate(DIGITAL_CORNER_IDLE, args.rate)
-        except RuntimeError as exc:
-            dig_est_note = str(exc).splitlines()[-1] if str(exc).strip() else "unavailable"
+    try:
+        digital.estimate_active = digital_estimate(DIGITAL_CORNER_ACTIVE, rate)
+        digital.estimate_idle = digital_estimate(DIGITAL_CORNER_IDLE, rate)
+    except RuntimeError as exc:
+        digital.estimate_note = str(exc).splitlines()[-1] if str(exc).strip() else "unavailable"
+    return digital
 
-    print(f"sample clock     : {args.rate:g} Hz")
+
+def _print_header(rate, arrays, samplers, idles, lives, digital):
+    dig = digital.measured
+    print(f"sample clock     : {rate:g} Hz")
     print(f"array records    : {len(arrays)} corners  {', '.join(ARRAY_GLOBS)}")
     print(f"sampler records  : {len(samplers)} corners  {SAMPLER_ACTIVE_GLOB}")
     print(f"idle records     : {len(idles)} corners  {IDLE_GLOB}")
@@ -532,24 +534,26 @@ def main(argv=None) -> int:
         print(f"digital term     : MEASURED-at-gate-level ({dig['n_corners']} corners, "
               f"active binds {dig['active_corner']}, leakage binds "
               f"{dig['leakage_corner']}) -- DR-0021/DR-0023, feeds the totals below")
-    elif dig_note:
+    elif digital.measured_note:
         print("digital term     : UNAVAILABLE -- no gate-level power records on this host.")
-        print(f"                   ({dig_note})")
+        print(f"                   ({digital.measured_note})")
         print("                   Totals below are MEASURED SILICON ONLY and are a "
               "lower bound.")
     else:
         print("digital term     : EXCLUDED (--no-digital)")
-    if dig_est_active:
+    if digital.estimate_active:
         print(f"digital estimate : {DIGITAL_CORNER_ACTIVE} (active) / "
               f"{DIGITAL_CORNER_IDLE} (idle)  -- DR-0004 Tier 2 ESTIMATE, "
               "pre-synthesis prediction, CONTEXT ONLY (does not feed the totals)")
-    elif dig_est_note and not args.no_digital:
-        print(f"digital estimate : UNAVAILABLE ({dig_est_note}) -- context comparison skipped")
+    elif digital.estimate_note:
+        print(f"digital estimate : UNAVAILABLE ({digital.estimate_note}) -- context comparison skipped")
     print()
+
+
+def _print_inventory(instances, inv, arrays, samplers, lives):
     print("LEDGER INVENTORY  (design/sampler_core.spice instances -> active-power term)")
-    insts = shipped_instances()
     for inst, terms_ in inv["mapping"].items():
-        print(f"  {inst:<5} {insts[inst]:<14} -> {', '.join(terms_) if terms_ else 'NO TERM'}")
+        print(f"  {inst:<5} {instances[inst]:<14} -> {', '.join(terms_) if terms_ else 'NO TERM'}")
     for term in LEDGER_TERMS:
         print(f"  term {term['name']:<12} covers {', '.join(term['covers']):<10} evidence: {term['evidence']}")
     print(f"  idle scope: one whole-{IDLE_SCOPE} measurement (xsr1/xsr2 leakage already inside; "
@@ -562,9 +566,28 @@ def main(argv=None) -> int:
               "and is not used).")
     print()
 
-    # ------------------------------------------------------------------ ACTIVE
+
+def active_rollup(arrays, samplers, lives, rate, p_dig):
+    """Aggregate active power at corners with both array and sampler records, worst first."""
+    active_rows = []
+    for corner, arec in arrays.items():
+        srec = samplers.get(corner)
+        if srec is None:
+            continue
+        r_xo = abs(arec.values["xo_trans_per_s"])
+        s = sampler_active(srec, r_xo, rate)
+        p_array = abs(arec.values["p_total_w"])
+        lrec = lives.get(corner)
+        live = liveness_active(lrec, rate, s["q_clk_c"]) if lrec else None
+        total = p_array + s["p_total_w"] + p_dig + (live["p_total_w"] if live else 0.0)
+        active_rows.append((total, corner, r_xo, p_array, s, live))
+    active_rows.sort(key=lambda r: r[0], reverse=True)
+    return active_rows
+
+
+def _print_active_section(active_rows, p_dig, digital, *, live_col):
+    dig = digital.measured
     print("ACTIVE POWER  (rings + XOR + sampler measured; digital MEASURED-at-gate-level)")
-    live_col = bool(lives)
     hdr = (f"| {'corner':<16} | {'R_xo':>10} | {'P_array':>9} | {'P_sampler':>9} |"
            + (f" {'P_liveness':>10} |" if live_col else "")
            + f" {'P_digital':>9} | {'TOTAL':>9} | {'vs 500uW':>8} |")
@@ -573,24 +596,6 @@ def main(argv=None) -> int:
             + "|" + "-" * 11 + "|" + "-" * 11 + "|" + "-" * 10 + "|")
     print(hdr)
     print(rule)
-
-    p_dig = dig["active_w"] if dig else 0.0
-    if args.with_taps:
-        p_dig += TAP_META_W
-
-    active_rows = []
-    for corner, arec in arrays.items():
-        srec = samplers.get(corner)
-        if srec is None:
-            continue
-        r_xo = abs(arec.values["xo_trans_per_s"])
-        s = sampler_active(srec, r_xo, args.rate)
-        p_array = abs(arec.values["p_total_w"])
-        lrec = lives.get(corner)
-        live = liveness_active(lrec, args.rate, s["q_clk_c"]) if lrec else None
-        total = p_array + s["p_total_w"] + p_dig + (live["p_total_w"] if live else 0.0)
-        active_rows.append((total, corner, r_xo, p_array, s, live))
-    active_rows.sort(key=lambda r: r[0], reverse=True)
     for total, corner, r_xo, p_array, s, live in active_rows:
         cell = ""
         if live_col:
@@ -602,34 +607,33 @@ def main(argv=None) -> int:
     print(rule)
     print()
 
-    worst_active = active_rows[0]
-    print(f"Worst active corner: {worst_active[1]}  -> {_w(worst_active[0])}"
-          f"  = {worst_active[0] / ACTIVE_BUDGET_W:.1%} of the < 500 uW row")
-    s = worst_active[4]
-    print(f"  entropy source (measured)   : {_w(worst_active[3]):>10}"
-          f"   {worst_active[3] / ACTIVE_BUDGET_W:6.1%}")
+    total, corner, r_xo, p_array, s, live = active_rows[0]
+    print(f"Worst active corner: {corner}  -> {_w(total)}"
+          f"  = {total / ACTIVE_BUDGET_W:.1%} of the < 500 uW row")
+    print(f"  entropy source (measured)   : {_w(p_array):>10}"
+          f"   {p_array / ACTIVE_BUDGET_W:6.1%}")
     print(f"  sampler, data term (measured): {_w(s['i_data_a'] * s['vdd']):>10}"
           f"   {s['i_data_a'] * s['vdd'] / ACTIVE_BUDGET_W:6.1%}"
-          f"   ({s['q_open_c']:.3e} C/transition x {worst_active[2]:.3e} /s x {DUTY_OPEN})")
+          f"   ({s['q_open_c']:.3e} C/transition x {r_xo:.3e} /s x {DUTY_OPEN})")
     print(f"  sampler, clock term (measured): {_w(s['i_clk_a'] * s['vdd']):>9}"
           f"   {s['i_clk_a'] * s['vdd'] / ACTIVE_BUDGET_W:6.1%}")
     if dig:
         print(f"  digital (MEASURED-at-gate-level): {_w(p_dig):>7}"
               f"   {p_dig / ACTIVE_BUDGET_W:6.1%}"
               f"   [{dig['active_corner']}, rate-scaled from {_w(dig['active_w_at_1mhz'])} @ 1 MHz]")
-        if dig_est_active:
-            est_w = dig_est_active["shipped_total"]["active_w"]
+        if digital.estimate_active:
+            est_w = digital.estimate_active["shipped_total"]["active_w"]
             print(f"    cf. pre-synthesis ESTIMATE (context, DR-0004 Tier 2, "
                   f"does not feed this total): {_w(est_w)}"
                   f"   ({p_dig / est_w:.1f}x)")
-    headroom = ACTIVE_BUDGET_W - worst_active[3]
-    wl = worst_active[5]
-    if wl:
-        print(f"  liveness samplers xsr1/xsr2 (measured): {_w(wl['p_flops_w']):>8}"
-              f"   {wl['p_flops_w'] / ACTIVE_BUDGET_W:6.1%}"
-              f"   (flops) + {_w(wl['dp_load_w'])} loading of the array")
+    headroom = ACTIVE_BUDGET_W - p_array
+    if live:
+        print(f"  liveness samplers xsr1/xsr2 (measured): {_w(live['p_flops_w']):>8}"
+              f"   {live['p_flops_w'] / ACTIVE_BUDGET_W:6.1%}"
+              f"   (flops) + {_w(live['dp_load_w'])} loading of the array")
     else:
         print("  liveness samplers xsr1/xsr2: GAP at the worst corner -- total is a lower bound")
+    non_array = total - p_array
     measured_rows = [r for r in active_rows if r[5]]
     if measured_rows:
         print("  liveness reconciliation (like-for-like, same corner, same rate; measured corners only):")
@@ -638,12 +642,23 @@ def main(argv=None) -> int:
                   f" -> with {_w(total):>9}  (+{_w(live['p_total_w'])} = flops {_w(live['p_flops_w'])}"
                   f" + array loading {_w(live['dp_load_w'])};"
                   f" {live['p_total_w'] / ACTIVE_BUDGET_W:.1%} of the row)")
-    non_array = worst_active[0] - worst_active[3]
     print(f"  headroom left by the entropy source: {_w(headroom)}; "
           f"everything else needs {_w(non_array)} ({non_array / headroom:.1%} of it)")
     print()
 
-    # -------------------------------------------------------------------- IDLE
+
+def idle_rollup(idles, i_dig):
+    """Aggregate idle current using the worse clock-park state at each corner, worst first."""
+    idle_rows = []
+    for corner, rec in idles.items():
+        i_analog = max(abs(rec.values["i_idle_clklo_a"]), abs(rec.values["i_idle_clkhi_a"]))
+        idle_rows.append((i_analog + i_dig, corner, i_analog))
+    idle_rows.sort(reverse=True)
+    return idle_rows
+
+
+def _print_idle_section(idle_rows, i_dig, digital):
+    dig = digital.measured
     print("IDLE CURRENT  (rings clamped, reset released, clock parked)")
     hdr = (f"| {'corner':<16} | {'I_analog':>10} | {'I_digital':>10} | {'TOTAL':>10} |"
            f" {'vs 1uA':>8} |")
@@ -651,12 +666,6 @@ def main(argv=None) -> int:
             + "|" + "-" * 10 + "|")
     print(hdr)
     print(rule)
-    i_dig = dig["leakage_a"] if dig else 0.0
-    idle_rows = []
-    for corner, rec in idles.items():
-        i_analog = max(abs(rec.values["i_idle_clklo_a"]), abs(rec.values["i_idle_clkhi_a"]))
-        idle_rows.append((i_analog + i_dig, corner, i_analog))
-    idle_rows.sort(reverse=True)
     for total, corner, i_analog in idle_rows[:6]:
         print(f"| {corner:<16} | {_a(i_analog):>10} | {_a(i_dig):>10} | {_a(total):>10} |"
               f" {total / IDLE_BUDGET_A:>7.0%} |")
@@ -665,58 +674,92 @@ def main(argv=None) -> int:
               f" {'':>10} | {'':>10} | {'':>10} | {'':>8} |")
     print(rule)
     print()
-    worst_idle = idle_rows[0]
-    print(f"Worst idle corner: {worst_idle[1]}  -> {_a(worst_idle[0])}"
-          f"  = {worst_idle[0] / IDLE_BUDGET_A:.0%} of the < 1 uA row")
-    print(f"  analog, whole sampler_core (measured): {_a(worst_idle[2]):>10}"
-          f"   {worst_idle[2] / IDLE_BUDGET_A:6.1%}")
+    total, corner, i_analog = idle_rows[0]
+    print(f"Worst idle corner: {corner}  -> {_a(total)}"
+          f"  = {total / IDLE_BUDGET_A:.0%} of the < 1 uA row")
+    print(f"  analog, whole sampler_core (measured): {_a(i_analog):>10}"
+          f"   {i_analog / IDLE_BUDGET_A:6.1%}")
     if dig:
         print(f"  digital leakage (MEASURED-at-gate-level): {_a(i_dig):>6}"
               f"   {i_dig / IDLE_BUDGET_A:6.1%}"
               f"   [{dig['leakage_corner']}, {dig['n_corners']} corners swept]")
-        if dig_est_idle:
-            t = dig_est_idle["shipped_total"]
+        if digital.estimate_idle:
+            t = digital.estimate_idle["shipped_total"]
             print(f"    cf. pre-synthesis ESTIMATE (context, DR-0004 Tier 2, "
                   f"does not feed this total): {_a(t['leakage_a'])}"
                   f"   ({i_dig / t['leakage_a']:.2f}x)"
                   f"   [{t['flops']} flops, {t['cells']} cells, no power gating]")
     print()
 
+
+def check_problems(arrays, samplers, idles, inv, dig, dig_note, *, no_digital) -> list[str]:
+    """Return the record coverage, inventory, stability and capture failures for --check."""
+    problems = []
+    if len(arrays) < 27:
+        problems.append(f"only {len(arrays)} array corners (expected >= 27)")
+    if len(samplers) < 45:
+        problems.append(f"only {len(samplers)} sampler-active corners (expected >= 45)")
+    if len(idles) < 45:
+        problems.append(f"only {len(idles)} idle corners (expected >= 45)")
+    problems += inventory_problems(inv)
+    if not no_digital:
+        if dig is None:
+            problems.append(
+                "digital gate-level power records unavailable "
+                f"({dig_note or 'unknown reason'}) -- since DR-0023 these feed the "
+                "totals and, unlike the estimate, need no PDK, so this should not "
+                "happen on a committed checkout"
+            )
+        elif dig["n_corners"] < 15:
+            problems.append(
+                f"only {dig['n_corners']} digital-sta-power corners (expected >= 15, "
+                "DR-0021's 5-liberty x 3-interconnect grid)"
+            )
+    for rec in idles.values():
+        a = abs(rec.values["i_idle_clklo_a"])
+        b = abs(rec.values["i_idle_clklo_prev_a"])
+        if a > 0 and abs(a - b) / a > 0.05:
+            problems.append(
+                f"{rec.stem}: idle self-check failed, the two windows disagree "
+                f"({a:.4g} vs {b:.4g} A) -- that state was not static"
+            )
+    for rec in samplers.values():
+        if rec.values.get("qv_post_v", 0) < 0.5 * rec.vdd:
+            problems.append(f"{rec.stem}: xsv never captured (qv_post_v too low)")
+        if rec.values.get("qb_post_v", 0) < 0.5 * rec.vdd:
+            problems.append(f"{rec.stem}: xsb never captured (qb_post_v too low)")
+    return problems
+
+
+def main(argv=None) -> int:
+    args = _parse_args(argv)
+    try:
+        arrays, samplers, idles, lives = _load_records()
+    except RuntimeError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    instances = shipped_instances()
+    inv = inventory_check(instances)
+    try:
+        digital = _load_digital_terms(args.rate, no_digital=args.no_digital,
+                                      require_digital=args.require_digital)
+    except dcc.RecordError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    _print_header(args.rate, arrays, samplers, idles, lives, digital)
+    _print_inventory(instances, inv, arrays, samplers, lives)
+    p_dig = digital.measured["active_w"] if digital.measured else 0.0
+    if args.with_taps:
+        p_dig += TAP_META_W
+    active_rows = active_rollup(arrays, samplers, lives, args.rate, p_dig)
+    _print_active_section(active_rows, p_dig, digital, live_col=bool(lives))
+    i_dig = digital.measured["leakage_a"] if digital.measured else 0.0
+    _print_idle_section(idle_rollup(idles, i_dig), i_dig, digital)
+
     if args.check:
-        problems = []
-        if len(arrays) < 27:
-            problems.append(f"only {len(arrays)} array corners (expected >= 27)")
-        if len(samplers) < 45:
-            problems.append(f"only {len(samplers)} sampler-active corners (expected >= 45)")
-        if len(idles) < 45:
-            problems.append(f"only {len(idles)} idle corners (expected >= 45)")
-        problems += inventory_problems(inv)
-        if not args.no_digital:
-            if dig is None:
-                problems.append(
-                    "digital gate-level power records unavailable "
-                    f"({dig_note or 'unknown reason'}) -- since DR-0023 these feed the "
-                    "totals and, unlike the estimate, need no PDK, so this should not "
-                    "happen on a committed checkout"
-                )
-            elif dig["n_corners"] < 15:
-                problems.append(
-                    f"only {dig['n_corners']} digital-sta-power corners (expected >= 15, "
-                    "DR-0021's 5-liberty x 3-interconnect grid)"
-                )
-        for corner, rec in idles.items():
-            a = abs(rec.values["i_idle_clklo_a"])
-            b = abs(rec.values["i_idle_clklo_prev_a"])
-            if a > 0 and abs(a - b) / a > 0.05:
-                problems.append(
-                    f"{rec.stem}: idle self-check failed, the two windows disagree "
-                    f"({a:.4g} vs {b:.4g} A) -- that state was not static"
-                )
-        for corner, rec in samplers.items():
-            if rec.values.get("qv_post_v", 0) < 0.5 * rec.vdd:
-                problems.append(f"{rec.stem}: xsv never captured (qv_post_v too low)")
-            if rec.values.get("qb_post_v", 0) < 0.5 * rec.vdd:
-                problems.append(f"{rec.stem}: xsb never captured (qb_post_v too low)")
+        problems = check_problems(arrays, samplers, idles, inv, digital.measured,
+                                  digital.measured_note, no_digital=args.no_digital)
         if problems:
             print("FAIL:", file=sys.stderr)
             for prob in problems:

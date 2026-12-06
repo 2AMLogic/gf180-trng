@@ -105,6 +105,17 @@ RECORDS = REPO_ROOT / "sim" / "records"
 
 #: The long-window starved-cell family this script reads.
 JITTER_GLOB = "*-ro-ring5-starved-jitter-long-*.md"
+#: The reduced-supply family (issue #831): the same bench at 3.30 / 2.97 V. It is a
+#: DISTINCT family -- ``JITTER_GLOB`` does not match it -- so the corner mean above
+#: (the published 10.932 / 23.255) and :func:`sizing_constant` never see these records.
+REDSUP_GLOB = "*-ro-ring5-starved-jitter-redsup-*.md"
+#: Same-corner comparator for each reduced-supply point: the committed record at the
+#: nearest higher supply the long-window family measures there.
+REDSUP_COMPARATOR = {
+    "ss/125/3.30": "ss/125/3.63", "ss/125/2.97": "ss/125/3.63",
+    "ff/-40/3.30": "ff/-40/3.63", "ff/-40/2.97": "ff/-40/3.63",
+    "tt/27/2.97": "tt/27/3.30",
+}
 #: The per-corner device-noise record that scales the fixed injection to a
 #: physical one, exactly as jitter_energy_law.py does for the plain cell.
 NOISE_GLOB = "*-rostage-noise-*.md"
@@ -528,6 +539,42 @@ def load_points(*, include_superseded: bool = False) -> tuple[list[Point], list[
     return points, skipped
 
 
+def load_reduced_supply_points(*, include_superseded: bool = False) -> list[Point]:
+    """One Point per reduced-supply record (issue #831), scaled with the device-noise
+    record at the same corner exactly as :func:`load_points` does. Raises
+    :class:`RecordError` for a record without a same-corner noise record."""
+    noise = {r.corner: r for r in load_family(NOISE_GLOB, include_superseded=include_superseded)}
+    discarded, n_periods = window_geometry()
+    points = []
+    for rec in load_family(REDSUP_GLOB, include_superseded=include_superseded):
+        n = noise.get(rec.corner)
+        if n is None:
+            raise RecordError(f"{rec.stem}: no {NOISE_GLOB} record at {rec.corner}")
+        points.append(Point(rec, n, discarded, n_periods))
+    return points
+
+
+def report_reduced_supply(points: list[Point], reduced: list[Point], ref_1: float) -> None:
+    """Print each reduced-supply ``a`` beside the stated mean and the same-corner comparator."""
+    stated_asym = sum(p.a(p.kappa2_asym) for p in points) / len(points)
+    stated_lag1 = sum(p.a(p.kappa2_lag1) for p in points) / len(points)
+    by_corner = {p.rec.corner: p for p in points}
+    print(f"\nreduced-supply records (issue #831; NOT in the corner mean): stated "
+          f"a_asym {stated_asym:.3f}, a_lag1 {stated_lag1:.3f}")
+    hdr = (f"  {'corner':<12} {'a_asym':>8} {'a_lag1':>8} {'/stated':>8} {'comparator':<12} "
+           f"{'cmp a_asym':>10} {'ratio':>6} {'spread_1':>9} {'ref':>7} {'drift win':>10}")
+    print(hdr)
+    for r in reduced:
+        cmp_corner = REDSUP_COMPARATOR.get(r.rec.corner)
+        c = by_corner.get(cmp_corner) if cmp_corner else None
+        a_as, a_l1 = r.a(r.kappa2_asym), r.a(r.kappa2_lag1)
+        got = r.measured_spread_1
+        print(f"  {r.rec.corner:<12} {a_as:8.3f} {a_l1:8.3f} {a_as / stated_asym:8.3f} "
+              f"{(cmp_corner or 'n/a'):<12} "
+              + (f"{c.a(c.kappa2_asym):10.3f} {a_as / c.a(c.kappa2_asym):6.3f}" if c else f"{'n/a':>10} {'n/a':>6}")
+              + f" {100 * (got or 0):8.2f}% {100 * ref_1:6.2f}% {r.drift_window_ppm:9.0f}p")
+
+
 class SizingConstant:
     """The array-sizing jitter-energy constant, with its provenance.
 
@@ -616,27 +663,18 @@ def sizing_constant(points: list[Point] | None = None,
                           binding.rec.stem)
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="starved_cell_jitter_energy.py",
-        description="Derive a = kappa^2 P / (kB T) for the shipped starved delay cell.",
-    )
-    parser.add_argument(
-        "--check",
-        action="store_true",
-        help="exit non-zero if any record's seed spread is inconsistent with its "
-        "window length (the settling-drift signature this family exists to avoid)",
-    )
-    args = parser.parse_args(argv)
+def spread_within_tolerance(point: Point, ref_1: float) -> bool:
+    """Whether the measured lag-1 spread falls within the reference tolerance."""
+    spread = point.measured_spread_1
+    if not spread:
+        return False
+    return 1 / SPREAD_TOLERANCE <= spread / ref_1 <= SPREAD_TOLERANCE
 
-    try:
-        points, skipped = load_points()
-        a_plain, a_lo, a_hi = derive_a()
-    except Exception as exc:  # noqa: BLE001 - reported, never swallowed
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
 
-    discarded, n_periods = window_geometry()
+def _report_tables(
+    points: list[Point], skipped: list[str], a_plain: float, a_lo: float, a_hi: float,
+    discarded: int, n_periods: int,
+) -> None:
     print(
         f"shipped starved cell, 5-stage ring, window = {n_periods} periods opened "
         f"{discarded} periods after start-up\n"
@@ -669,6 +707,9 @@ def main(argv: list[str] | None = None) -> int:
         f"{points[0].sigma[1] * math.sqrt(L):11.4e}" for L in lags
     ))
 
+
+def _report_method_diagnostics(points: list[Point], n_periods: int) -> float:
+    """Print the diagnostics and return the lag-1 reference used in the report."""
     print("\nmethod diagnostics (issue #46)")
     ref_1, ref_n, ref_periods = reference_spread(1, n_periods)
     ana_1 = analytic_spread(1, n_periods)
@@ -682,12 +723,9 @@ def main(argv: list[str] | None = None) -> int:
         f"  {'corner':<15} {'drift pre':>11} {'drift win':>11} {'spread_1':>9} {'ref':>9} "
         f"{'ratio':>7} {'16-per a':>9} {'16-per expon':>13}"
     )
-    ok = True
     for p in points:
         got = p.measured_spread_1
         ratio = (got / ref_1) if got else float("nan")
-        if got is None or not (1 / SPREAD_TOLERANCE <= ratio <= SPREAD_TOLERANCE):
-            ok = False
         print(
             f"  {p.rec.corner:<15} {p.drift_startup_ppm:10.0f}p {p.drift_window_ppm:10.0f}p "
             f"{100 * (got or 0):8.2f}% {100 * ref_1:8.2f}% {ratio:7.2f} "
@@ -701,7 +739,10 @@ def main(argv: list[str] | None = None) -> int:
         "  '16-per' columns are the SAME run measured the way the sanity run measured\n"
         "  it: 16 periods, window opened at the second edge."
     )
+    return ref_1
 
+
+def _report_summary(points: list[Point], a_plain: float) -> None:
     mean_lag1 = sum(p.a(p.kappa2_lag1) for p in points) / len(points)
     mean_asym = sum(p.a(p.kappa2_asym) for p in points) / len(points)
     print(
@@ -733,8 +774,52 @@ def main(argv: list[str] | None = None) -> int:
                 f"ceiling are not raised from it (issue #628)."
             )
 
+
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="starved_cell_jitter_energy.py",
+        description="Derive a = kappa^2 P / (kB T) for the shipped starved delay cell.",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="exit non-zero if any record's seed spread is inconsistent with its "
+        "window length (the settling-drift signature this family exists to avoid)",
+    )
+    parser.add_argument(
+        "--reduced-supply",
+        action="store_true",
+        help="also print the reduced-supply records (issue #831) beside the stated "
+        "constant and the same-corner comparator; with --check they are gated too",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    try:
+        points, skipped = load_points()
+        a_plain, a_lo, a_hi = derive_a()
+    except Exception as exc:  # noqa: BLE001 - reported, never swallowed
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    discarded, n_periods = window_geometry()
+    _report_tables(points, skipped, a_plain, a_lo, a_hi, discarded, n_periods)
+    ref_1 = _report_method_diagnostics(points, n_periods)
+
+    reduced: list[Point] = []
+    if args.reduced_supply:
+        try:
+            reduced = load_reduced_supply_points()
+        except RecordError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
+        report_reduced_supply(points, reduced, ref_1)
+    _report_summary(points, a_plain)
+
     if args.check:
-        if not ok:
+        if not all(spread_within_tolerance(p, ref_1) for p in (*points, *reduced)):
             print(
                 f"\nFAIL: at least one record's lag-1 seed spread is more than "
                 f"{SPREAD_TOLERANCE:g}x away from the {100 * ref_1:.2f}% a genuine "

@@ -103,25 +103,17 @@ def _gap(a: list[float], b: list[float]) -> float:
 
 
 class DrawnNetsMatchTheDeclaration(unittest.TestCase):
-    def test_every_declared_net_with_endpoints_is_drawn(self):
-        declared = {
-            net["name"] for net in floorplan_netlist.INTER_REGION_NETS
-            if net.get("endpoints") and net["layer_role"] != "guard_ring_tap"
-        }
+    def test_every_declared_net_is_drawn(self):
+        """No declared net is silently dropped. `drawn_nets()` filters
+        nothing, so the two name sets match by construction; what this
+        guards is that they keep matching -- the equality fails if a filter
+        is ever reintroduced there, and a net phase 1 declares but this
+        module cannot wire (no `endpoints`, or an endpoint with no anchor)
+        makes `wiring_plan()` raise here instead of quietly shipping a
+        floorplan missing that net."""
+        declared = {net["name"] for net in floorplan_netlist.INTER_REGION_NETS}
         drawn = {route["net"] for route in _plan()["routes"]}
         self.assertEqual(declared, drawn)
-
-    def test_vsubs_is_not_drawn(self):
-        """`vsubs` is declared by phase 1 but deliberately carries no drawn
-        wire: it is the guard rings' own substrate tap, not a metal route at
-        all. `vddd` used to be excluded here too (its only connection was
-        into `digital`'s SPECIALNETS-only PDN, which the phase-1 reference
-        this layout was LVS'd against could not express) -- gf180-trng#224
-        promoted `vddd`/`vss` to real `.SUBCKT trng_top` pins on `digital`'s
-        own reference, so both are ordinary drawn endpoints now (see
-        `test_every_declared_net_with_endpoints_is_drawn` above)."""
-        drawn = {route["net"] for route in _plan()["routes"]}
-        self.assertNotIn("vsubs", drawn)
 
     def test_every_declared_endpoint_gets_a_riser(self):
         for route in _plan()["routes"]:
@@ -224,19 +216,30 @@ class StackedDigitalSupplyTie(unittest.TestCase):
         self.assertGreaterEqual(
             origins["digital"]["y"] - strip_top, floorplan.ISOLATION_CHANNEL_UM - 1e-6)
 
-    def test_pdn_risers_are_east_of_the_whole_strip_and_every_wrap_column(self):
-        wraps = [
-            e["legs"] for r in self.routes.values() for e in r["endpoints"]
-            if e["region"] == "digital" and e.get("legs")
-        ]
-        self.assertTrue(wraps)
-        last_wrap = max(
-            e["riser_x_um"] for r in self.routes.values() for e in r["endpoints"]
-            if e["region"] == "digital" and e["anchor"] == "digital_pin_top"
-        )
+    def test_pdn_risers_are_east_of_the_whole_strip(self):
+        """Unconditional: the `vddd`/`vss` ties dock on the stack's east
+        flank whatever the signal pins do (gf180-trng#803)."""
         for net in ("vddd", "vss"):
             x = self._pdn_endpoint(net)["riser_x_um"]
             self.assertGreater(x, self.cs_east, f"{net} PDN riser is not east of the strip")
+
+    def test_pdn_risers_clear_every_wrap_column(self):
+        """Conditional on there being wrap columns at all: only a *top*-edge
+        signal pin wraps around the east flank, and which edge the committed
+        DEF places those six on is the P&R run's business
+        (`_committed_pin_edges`). With bottom-edge pins no wrap column
+        exists, so there is nothing for the PDN riser to clear -- asserted
+        as the two possibilities, never skipped silently."""
+        wrap_x = [
+            e["riser_x_um"] for r in self.routes.values() for e in r["endpoints"]
+            if e["region"] == "digital" and e["anchor"] == "digital_pin_top"
+        ]
+        self.assertEqual(bool(wrap_x), bool(_committed_top_edge_nets()))
+        if not wrap_x:
+            return
+        last_wrap = max(wrap_x)
+        for net in ("vddd", "vss"):
+            x = self._pdn_endpoint(net)["riser_x_um"]
             self.assertGreaterEqual(
                 x - interregion.PDN_RISER_W_UM / 2 - (last_wrap + interregion.WIRE_W / 2),
                 interregion.MIN_SPACE, f"{net} PDN riser is too close to a wrap column")
@@ -275,14 +278,32 @@ class StackedDigitalSupplyTie(unittest.TestCase):
                     continue                       # the dock reaches into digital's own strap
                 self.assertGreater(sh["rect_um"][0], self.cs_east, (net, sh))
 
-    def test_clk_and_rst_n_stay_east_of_the_strip(self):
-        """DR-0012-clock's rationale for the row-ordering guard, restated for the
-        stack: the sample clock and reset reach the samplers from the digital
-        side, east of every region of the strip, never over a ring channel."""
+    def test_clk_and_rst_n_stay_clear_of_both_ring_channels(self):
+        """DR-0012-clock's rationale for the row-ordering guard, restated for
+        the stack: the sample clock and reset reach the samplers from the
+        `digital` side, never over a ring's guarded area or isolation
+        channel.
+
+        The bound is `combiner_sampler`'s own **west** edge, which is what
+        `layout/floorplan/README.md` states ("both trunks are pinned east of
+        `combiner_sampler`'s own west edge and never enter a ring's isolation
+        channel") and what `TrunkLanes` asserts for the trunks. This test
+        extends it to the `digital`-side riser, which the trunk reaches.
+
+        Until #866 this asserted the strictly stronger "east of
+        combiner_sampler's own *east* edge". That held only because the
+        committed DEF then placed these pins on the top edge, so they wrapped
+        around the east flank -- a property of that P&R run, not of the
+        floorplan (`_committed_pin_edges`). A bottom-edge pin drops straight
+        into the `combiner_sampler | digital` channel instead, which is east
+        of both ring channels and is the case `interregion.py` has routed
+        since gf180-trng#315. Asserting the east edge would have made the
+        documented constraint unsatisfiable for an equally valid placement."""
+        west_limit = self.origins["combiner_sampler"]["x"]
         for net in ("clk", "rst_n"):
-            self.assertGreater(
+            self.assertGreaterEqual(
                 min(e["riser_x_um"] for e in self.routes[net]["endpoints"]
-                    if e["region"] == "digital"), self.cs_east)
+                    if e["region"] == "digital"), west_limit, net)
 
     def test_derived_east_edge_clears_the_combiner_sampler_columns(self):
         east = interregion.stack_digital_east_um(self.cs_east)
@@ -295,8 +316,48 @@ class StackedDigitalSupplyTie(unittest.TestCase):
 # Metal stack the connectivity check below walks: a via layer joins the two
 # metals it sits between.
 _VIA_JOINS = {(40, 0): ((42, 0), (46, 0)), (41, 0): ((46, 0), (81, 0))}
-_TOP_EDGE_ENDPOINTS = ("clk", "rst_n", "raw_bit", "raw_valid", "ring_bit[0]", "ring_bit[1]")
-_TOP_EDGE_NETS = ("clk", "rst_n", "raw_bit", "raw_valid", "ring_bit1", "ring_bit2")
+#: The six inter-region signal endpoints on the `digital` region, by their
+#: DEF pin name and by the net each carries. Which block edge they sit on is
+#: NOT part of this list -- see `_committed_pin_edges()`.
+_SIGNAL_ENDPOINTS = ("clk", "rst_n", "raw_bit", "raw_valid", "ring_bit[0]", "ring_bit[1]")
+_SIGNAL_NETS = ("clk", "rst_n", "raw_bit", "raw_valid", "ring_bit1", "ring_bit2")
+
+#: Net carried by each signal endpoint, in the same order.
+_NET_OF_ENDPOINT = dict(zip(_SIGNAL_ENDPOINTS, _SIGNAL_NETS))
+
+
+def _committed_pin_edges() -> dict[str, str]:
+    """Which block edge the committed DEF places each signal pin on.
+
+    **This is read, never assumed.** `layout/digital/build.py` does not ask
+    for a pin edge, and `layout/digital/README.md`'s own "The one command"
+    section says placement and routing are "seeded but not byte-reproducible
+    across `openroad` builds, thread counts or host architectures" -- so
+    which edge `place_pins` lands these six on is a property of the
+    *committed artefact*, not a design input. It has already flipped twice:
+    bottom when gf180-trng#315 was filed, top after that issue's own
+    re-place-and-route (commit `4fc111b0`), and bottom again when #866
+    re-ran the chain under the nightly's pinned toolchain.
+
+    `interregion.py` routes both edges by design (`digital_pin_edge`, and
+    its "Bottom-edge pins keep the existing stub" path), so a flip is not a
+    regression -- it is the supported case changing. What *is* asserted
+    below is the invariant that survives a flip: every pin sits on an edge
+    this module can route (`digital_pin_edge` raises otherwise), the drawn
+    stub reaches it, DR-0012-clock's channel constraint still holds, and the
+    committed report states exactly the legs the rules produce for that edge.
+    """
+    bbox = interregion.digital_die_bbox()
+    positions = interregion.digital_pin_positions()
+    return {pin: interregion.digital_pin_edge(positions[pin][1], bbox)
+            for pin in _SIGNAL_ENDPOINTS}
+
+
+def _committed_top_edge_nets() -> set[str]:
+    """The signal nets whose committed `digital` pin is on the top edge --
+    exactly the endpoints that get a stub/track/riser leg triple."""
+    return {_NET_OF_ENDPOINT[pin] for pin, edge in _committed_pin_edges().items()
+            if edge == "top"}
 
 
 def _overlap_area(a: list[float], b: list[float]) -> float:
@@ -349,9 +410,9 @@ def _connected(shapes: list[dict], pin_rect: list[float], trunk: dict) -> bool:
 
 
 class DigitalEndpointsFollowThePlacedPin(unittest.TestCase):
-    """gf180-trng#315: the six `digital` signal pins sit on the block's top
-    edge after the re-place-and-route; the drawn stub must reach that metal,
-    wherever the block is placed."""
+    """gf180-trng#315: the drawn stub must reach whichever block edge the
+    committed DEF places each of the six `digital` signal pins on, wherever
+    the block itself is placed."""
 
     def _plan_at(self, dx: float, dy: float) -> tuple[dict, dict]:
         origins = {rid: dict(o) for rid, o in _content_origins().items()}
@@ -365,7 +426,7 @@ class DigitalEndpointsFollowThePlacedPin(unittest.TestCase):
         plan, origin = self._plan_at(dx, dy)
         for net in floorplan_netlist.INTER_REGION_NETS:
             for rid, pin in net.get("endpoints", ()):
-                if rid != "digital" or pin not in _TOP_EDGE_ENDPOINTS:
+                if rid != "digital" or pin not in _SIGNAL_ENDPOINTS:
                     continue
                 shapes = [sh for sh in plan["shapes"] if sh["_net"] == net["name"]]
                 trunk = next(sh for sh in shapes
@@ -375,11 +436,24 @@ class DigitalEndpointsFollowThePlacedPin(unittest.TestCase):
                 self.assertTrue(_connected(shapes, _pin_rect(pin, origin), trunk),
                                 f"{net['name']}/{pin} is not joined to its trunk")
 
-    def test_the_committed_def_places_the_signal_pins_on_the_top_edge(self):
-        bbox = interregion.digital_die_bbox()
-        for pin in _TOP_EDGE_ENDPOINTS:
-            _, ly = interregion.digital_pin_positions()[pin]
-            self.assertEqual(interregion.digital_pin_edge(ly, bbox), "top", pin)
+    def test_the_committed_def_places_the_signal_pins_on_a_routable_edge(self):
+        """`digital_pin_edge` raises on anything but the two edges this
+        module routes, so resolving all six is the assertion -- which edge
+        they landed on is the P&R run's business (`_committed_pin_edges`),
+        not this file's."""
+        edges = _committed_pin_edges()
+        self.assertEqual(set(edges), set(_SIGNAL_ENDPOINTS))
+        for pin, edge in edges.items():
+            self.assertIn(edge, ("top", "bottom"), pin)
+
+    def test_the_six_signal_pins_share_one_edge(self):
+        """They are placed as one group by `place_pins`, and the stacked
+        arrangement's wiring argument (`layout/floorplan/README.md`) reasons
+        about them together. A split would mean half the nets take the
+        east-flank wrap and half drop into the channel -- routable, but a
+        topology nobody has reviewed."""
+        self.assertEqual(len(set(_committed_pin_edges().values())), 1,
+                         _committed_pin_edges())
 
     def test_every_top_edge_pin_is_joined_to_its_trunk(self):
         self._check_all_joined(0.0, 0.0)
@@ -389,7 +463,7 @@ class DigitalEndpointsFollowThePlacedPin(unittest.TestCase):
 
     def test_the_stub_overlaps_the_pin_with_positive_area(self):
         plan, origin = self._plan_at(0.0, 0.0)
-        for pin in _TOP_EDGE_ENDPOINTS:
+        for pin in _SIGNAL_ENDPOINTS:
             rect = _pin_rect(pin, origin)
             hits = [sh for sh in plan["shapes"] if tuple(sh["layer"]) == (46, 0)
                     and _overlap_area(sh["rect_um"], rect) > 0]
@@ -416,13 +490,13 @@ class DigitalEndpointsFollowThePlacedPin(unittest.TestCase):
         self.assertEqual(interregion.digital_pin_edge(0.26, bbox), "bottom")
         with mock.patch.object(interregion, "digital_pin_positions",
                                return_value={p: (10.0 + i * 3, 0.26)
-                                             for i, p in enumerate(_TOP_EDGE_ENDPOINTS)}):
+                                             for i, p in enumerate(_SIGNAL_ENDPOINTS)}):
             plan = interregion.wiring_plan(
                 _content_origins(),
                 {"combiner_sampler": {"x0": -0.5, "y0": -0.3, "x1": 50.0, "y1": 0.0},
                  "digital": bbox})
         anchors = {e["anchor"] for r in plan["routes"] for e in r["endpoints"]
-                   if e["region"] == "digital" and e["pin"] in _TOP_EDGE_ENDPOINTS}
+                   if e["region"] == "digital" and e["pin"] in _SIGNAL_ENDPOINTS}
         self.assertEqual(anchors, {"digital_pin"})
 
     def test_a_mid_block_pin_is_rejected_before_any_geometry(self):
@@ -445,7 +519,7 @@ class TopEdgeLegsAreReported(unittest.TestCase):
         plan = _plan()
         legged = {(r["net"], e["pin"]) for r in plan["routes"]
                   for e in r["endpoints"] if "legs" in e}
-        self.assertEqual({net for net, _ in legged}, set(_TOP_EDGE_NETS))
+        self.assertEqual({net for net, _ in legged}, _committed_top_edge_nets())
         for r in plan["routes"]:
             for e in r["endpoints"]:
                 self.assertEqual("legs" in e, e["anchor"] == "digital_pin_top")
@@ -456,9 +530,14 @@ class TopEdgeLegsAreReported(unittest.TestCase):
         one Metal5 rectangle wider than tall, the riser the Metal3 rectangle
         taller than wide, on that net."""
         plan = _plan()
+        legs_by_net = self._legs(plan)
+        if not legs_by_net:
+            self.skipTest("the committed DEF places no signal pin on the top "
+                          "edge, so no endpoint draws a stub/track/riser "
+                          "triple to measure")
         riser_x = {r["net"]: e["riser_x_um"] for r in plan["routes"]
                    for e in r["endpoints"] if "legs" in e}
-        for net, legs in self._legs(plan).items():
+        for net, legs in legs_by_net.items():
             by_layer = {leg["layer"]: leg for leg in legs}
             self.assertEqual(set(by_layer), {"metal4", "metal5", "metal3"})
             shapes = [sh for sh in plan["shapes"] if sh["_net"] == net]
@@ -496,18 +575,80 @@ class TopEdgeLegsAreReported(unittest.TestCase):
         got = {r["net"]: e["legs"] for r in committed["routes"]
                for e in r["endpoints"] if "legs" in e}
         self.assertEqual(got, self._legs(_plan()))
-        self.assertEqual(set(got), set(_TOP_EDGE_NETS))
+        self.assertEqual(set(got), _committed_top_edge_nets())
 
     def test_bottom_edge_endpoints_report_no_legs(self):
         bbox = {"x0": 0.0, "y0": 0.0, "x1": 100.0, "y1": 100.0}
         with mock.patch.object(interregion, "digital_pin_positions",
                                return_value={p: (10.0 + i * 3, 0.26)
-                                             for i, p in enumerate(_TOP_EDGE_ENDPOINTS)}):
+                                             for i, p in enumerate(_SIGNAL_ENDPOINTS)}):
             plan = interregion.wiring_plan(
                 _content_origins(),
                 {"combiner_sampler": {"x0": -0.5, "y0": -0.3, "x1": 50.0, "y1": 0.0},
                  "digital": bbox})
         self.assertEqual(self._legs(plan), {})
+
+
+class TopEdgeSlotsAreAllocatedAcrossNets(unittest.TestCase):
+    """gf180-trng#1151: which east-flank wrap column a top-edge `digital`
+    endpoint takes is settled net by net in encounter order, and each PDN
+    riser is placed east of the *last* of those columns -- including one
+    routed after it. The committed DEF places all six signal pins on one
+    edge (`_committed_pin_edges`), and in declaration order every supply net
+    follows every signal net, so nothing else in this file routes a top-edge
+    endpoint past a supply: a slot counter that restarted on every net, or a
+    supply riser that counted only the top pins already visited, would pass
+    every other test. This one forces the order top, bottom, supply, top
+    through the same `_plan()` fixture."""
+
+    _LEGS = [("metal4", "stub"), ("metal5", "track"), ("metal3", "riser")]
+
+    def test_a_bottom_pin_and_a_supply_between_two_top_pins_consume_no_slot(self):
+        bbox = interregion.digital_die_bbox()
+        placed = interregion.digital_pin_positions()
+        top_y = bbox["y1"] - interregion.DIGITAL_PIN_H / 2
+        bottom_y = bbox["y0"] + interregion.DIGITAL_PIN_H / 2
+        mixed = dict(placed)
+        mixed.update({pin: (placed[pin][0], top_y if pin in ("clk", "raw_bit") else bottom_y)
+                      for pin in _SIGNAL_ENDPOINTS})
+        nets = interregion.drawn_nets()
+        reordered = [net for net in nets if net["name"] != "vss"]
+        at = next(i for i, net in enumerate(reordered) if net["name"] == "raw_bit")
+        reordered.insert(at, next(net for net in nets if net["name"] == "vss"))
+        with mock.patch.object(interregion, "digital_pin_positions", return_value=mixed), \
+                mock.patch.object(interregion, "drawn_nets", return_value=reordered):
+            plan = _plan()
+
+        visited = [(e["pin"], e["anchor"]) for r in plan["routes"] for e in r["endpoints"]
+                   if e["region"] == "digital"]
+        self.assertEqual(visited, [
+            ("clk", "digital_pin_top"), ("rst_n", "digital_pin"),
+            ("vss", "digital_pdn_strap"), ("raw_bit", "digital_pin_top"),
+            ("raw_valid", "digital_pin"), ("ring_bit[0]", "digital_pin"),
+            ("ring_bit[1]", "digital_pin"), ("vddd", "digital_pdn_strap"),
+        ])
+
+        endpoints = {(r["net"], e["pin"]): e for r in plan["routes"] for e in r["endpoints"]
+                     if e["region"] == "digital"}
+        first_wrap = (_content_origins()["digital"]["x"] + bbox["x1"]
+                      + interregion.EAST_RISER_CLEAR_UM)
+        clk = endpoints[("clk", "clk")]
+        self.assertAlmostEqual(clk["riser_x_um"], first_wrap, places=4)
+        raw_bit = endpoints[("raw_bit", "raw_bit")]
+        self.assertAlmostEqual(raw_bit["riser_x_um"],
+                               first_wrap + interregion.EAST_RISER_PITCH_UM, places=4)
+        for endpoint in (clk, raw_bit):
+            self.assertEqual([(leg["layer"], leg["role"]) for leg in endpoint["legs"]],
+                             self._LEGS)
+        rst_n, vss = endpoints[("rst_n", "rst_n")], endpoints[("vss", "vss")]
+        for endpoint in (rst_n, vss):
+            self.assertNotIn("legs", endpoint)
+
+        self.assertLess(vss["riser_x_um"], endpoints[("vddd", "vddd")]["riser_x_um"],
+                        "vss is not the supply riser nearer the last wrap column")
+        gap = ((vss["riser_x_um"] - interregion.PDN_RISER_W_UM / 2)
+               - (raw_bit["riser_x_um"] + interregion.WIRE_W / 2))
+        self.assertAlmostEqual(gap, interregion.PDN_RISER_GAP_UM, places=4)
 
 
 class CompositionCarriesTheWiring(unittest.TestCase):
@@ -737,12 +878,222 @@ class ComposedInterfaceExpectation(unittest.TestCase):
             _fake_extraction(self.declared, self.plan), lvs)["problems"])
         self.assertIn("composed LVS", text)
 
+    def test_the_verdicts_are_reported_in_their_documented_order(self):
+        # one extraction failing every verdict at once: an extra `clk`, a
+        # wrong `en1` label set and a `vdd`/`vddd` shared strap (which the
+        # connectivity and label-table checks each see too), plus an LVS
+        # mismatch. Each line is led by the verdict that reports it, in the
+        # order the docstring numbers them.
+        extraction = _fake_extraction(self.declared, self.plan, extra=[("clk", True)])
+        renames = {"en|en1": "en|en1|zz", "vddd": "vdd|vddd"}
+        for net in extraction["nets"]:
+            net["name"] = renames.get(net["name"], net["name"])
+        lvs = {"status": "mismatch", "mismatch_count": 1,
+               "category_counts": {"net.split": 1}}
+        problems = self._check(extraction, lvs)["problems"]
+        leads = [
+            "drawn net 'clk' is carried by 2",      # 1. connectivity
+            "drawn net 'vdd' is carried by 2",
+            "chip-pin net 'en1' came back labelled",  # 2. chip-pin label table
+            "chip-pin net 'vdd' came back labelled",
+            "chip-pin net 'vddd' came back labelled",
+            "extracted net(s) carrying two supply-branch labels",  # 3. supply separation
+            "klt extract promoted top-level pin(s)",  # derived interface
+            "klt extract did not promote declared pin(s)",
+            "klt extract --top trng_floorplan reports",
+            "composed LVS is mismatch",             # 4. LVS
+        ]
+        self.assertEqual(
+            [next(lead for lead in leads if problem.startswith(lead)) for problem in problems],
+            leads)
+
     def test_compare_interface_reports_extras_and_omissions_together(self):
         expected = Counter({"a": 1, "b": 1})
         report = {"nets": [{"name": "a", "pin": True}, {"name": "c", "pin": True}]}
         text = "\n".join(floorplan.compare_interface(report, expected, 2))
         self.assertIn("{'c': 1}", text)
         self.assertIn("{'b': 1}", text)
+
+
+# --------------------------------------------------------------------------- #
+# The four verdicts, each driven through the helper that owns it (gf180-trng#1154)
+# --------------------------------------------------------------------------- #
+
+class InterregionCheckHelpers(unittest.TestCase):
+    """Each verdict `check_interregion` reports, called directly on the
+    module-private helper that owns it -- a handful of net names and route
+    records, no extraction report or LVS reply fixture. The class above
+    stays the end-to-end oracle for the assembled coordinator, problem order
+    included; what is asserted here is the rule each helper applies."""
+
+    #: a `wiring_plan()` route record for a net reaching `digital`, reduced
+    #: to the two keys `interregion.route_net_labels` reads
+    RING_BIT2 = {"net": "ring_bit2",
+                 "endpoints": [{"region": "digital", "pin": "ring_bit[1]"}]}
+
+    NOT_JOINED = ("drawn net 'ring_bit2' is carried by 2 extracted net(s) "
+                  "['ring_bit[1]', 'q|ring_bit2'] -- expected 1; more than "
+                  "that means its declared endpoints are not electrically joined")
+
+    def _connectivity(self, net_names, promotions=()):
+        return floorplan._check_drawn_connectivity(
+            [self.RING_BIT2], net_names, promotions)
+
+    def test_nets_by_label_splits_a_joined_name_into_its_label_set(self):
+        self.assertEqual(
+            floorplan._nets_by_label(["en|en1", "clk", "q|raw_bit", "en|en2"]),
+            {"en": ["en|en1", "en|en2"], "en1": ["en|en1"], "en2": ["en|en2"],
+             "clk": ["clk"], "q": ["q|raw_bit"], "raw_bit": ["q|raw_bit"]})
+
+    def test_nets_by_label_lists_every_carrier_of_a_label_in_extraction_order(self):
+        self.assertEqual(floorplan._nets_by_label(["q|ro1", "ro1"]),
+                         {"q": ["q|ro1"], "ro1": ["q|ro1", "ro1"]})
+
+    def test_nets_by_label_of_no_nets_is_empty(self):
+        self.assertEqual(floorplan._nets_by_label([]), {})
+
+    def test_a_joined_digital_endpoint_under_its_def_name_is_one_carrier(self):
+        self.assertEqual(self._connectivity(["ring_bit[1]"]), [])
+
+    def test_an_unjoined_digital_endpoint_under_its_def_name_is_two_carriers(self):
+        self.assertEqual(self._connectivity(["ring_bit[1]", "q|ring_bit2"]),
+                         [self.NOT_JOINED])
+
+    def test_a_label_on_no_conductor_is_zero_carriers(self):
+        self.assertEqual(
+            self._connectivity([]),
+            ["drawn net 'ring_bit2' is carried by 0 extracted net(s) [] -- expected 1; "
+             "more than that means its declared endpoints are not electrically joined"])
+
+    def test_without_a_promotion_a_second_carrier_of_one_label_is_a_failure(self):
+        problems = floorplan._check_drawn_connectivity(
+            [{"net": "vss", "endpoints": []}], ["vss", "vss"], ())
+        self.assertEqual(problems, [
+            "drawn net 'vss' is carried by 2 extracted net(s) ['vss', 'vss'] -- "
+            "expected 1; more than that means its declared endpoints are not "
+            "electrically joined"])
+
+    def test_a_promotion_expects_exactly_two_carriers(self):
+        vss = [{"net": "vss", "endpoints": []}]
+        self.assertEqual(floorplan._check_drawn_connectivity(vss, ["vss", "vss"], ("vss",)), [])
+        self.assertEqual(floorplan._check_drawn_connectivity(vss, ["vss"], ("vss",)), [
+            "drawn net 'vss' is carried by 1 extracted net(s) ['vss'] -- expected 2; "
+            "more than that means its declared endpoints are not electrically joined"])
+        self.assertEqual(
+            floorplan._check_drawn_connectivity(vss, ["vss", "vss", "vss"], ("vss",)), [
+                "drawn net 'vss' is carried by 3 extracted net(s) ['vss', 'vss', 'vss'] "
+                "-- expected 2; more than that means its declared endpoints are not "
+                "electrically joined"])
+
+    def test_problems_follow_the_route_order_and_name_the_net(self):
+        # ro2 has no carrier and ro1 has two; both are reported, in the
+        # order the plan lists them
+        problems = floorplan._check_drawn_connectivity(
+            [{"net": "ro2", "endpoints": []}, {"net": "ro1", "endpoints": []}],
+            ["q|ro1", "ro1"], ())
+        self.assertEqual([problem.split("'")[1] for problem in problems], ["ro2", "ro1"])
+
+    def test_a_chip_pin_under_its_predicted_label_set_passes(self):
+        routes = [{"net": "en1", "chip_pin": True}, {"net": "ro1", "chip_pin": False}]
+        self.assertEqual(
+            floorplan._check_chip_pin_labels(routes, floorplan._nets_by_label(["en|en1", "q|ro1"])),
+            [])
+
+    def test_a_wrong_chip_pin_label_set_fails_naming_both_sets(self):
+        problems = floorplan._check_chip_pin_labels(
+            [{"net": "en1", "chip_pin": True}], floorplan._nets_by_label(["en|en1|zz"]))
+        self.assertEqual(problems, [
+            "chip-pin net 'en1' came back labelled ['en', 'en1', 'zz']; "
+            "interregion.REGION_CELL_LABELS predicts ['en', 'en1'] -- the predicted "
+            "set is what the expected pin count is derived from, so it has to be "
+            "corrected rather than ignored"])
+
+    def test_every_carrier_of_a_chip_pin_label_is_held_to_the_table(self):
+        problems = floorplan._check_chip_pin_labels(
+            [{"net": "en1", "chip_pin": True}], floorplan._nets_by_label(["en|en1", "en1|zz"]))
+        self.assertEqual(problems, [
+            "chip-pin net 'en1' came back labelled ['en1', 'zz']; "
+            "interregion.REGION_CELL_LABELS predicts ['en', 'en1'] -- the predicted "
+            "set is what the expected pin count is derived from, so it has to be "
+            "corrected rather than ignored"])
+
+    def test_a_chip_pin_with_no_carrier_is_left_to_the_interface_comparison(self):
+        # an absent net is `compare_interface`'s own report ("did not
+        # promote"), not a disagreement with the label table
+        self.assertEqual(
+            floorplan._check_chip_pin_labels(
+                [{"net": "en1", "chip_pin": True}], floorplan._nets_by_label(["clk"])),
+            [])
+
+    SUPPLIES = ("vddr|vddr1", "vddr|vddr2", "d|vdd", "vddd")
+    RESOLVED = {"vddr1": "vddr|vddr1", "vddr2": "vddr|vddr2", "vdd": "d|vdd", "vddd": "vddd"}
+
+    def _supplies(self, net_names):
+        return floorplan._check_supply_separation(
+            list(net_names), floorplan._nets_by_label(list(net_names)))
+
+    def test_four_distinct_supply_nets_pass_and_resolve_by_label(self):
+        self.assertEqual(self._supplies(self.SUPPLIES), (self.RESOLVED, []))
+
+    def test_a_shared_strap_is_reported_as_a_merged_net_and_as_two_branches_on_one_net(self):
+        names = ("vdd|vddd", "d|vdd", "vddr|vddr1", "vddr|vddr2")
+        self.assertEqual(self._supplies(names), (
+            {**self.RESOLVED, "vdd": "vdd|vddd", "vddd": "vdd|vddd"},
+            ["extracted net(s) carrying two supply-branch labels at once (a shared "
+             "strap before the star point): ['vdd|vddd']",
+             "two supply branches resolve to the same extracted net: {'vddr1': "
+             "'vddr|vddr1', 'vddr2': 'vddr|vddr2', 'vdd': 'vdd|vddd', "
+             "'vddd': 'vdd|vddd'}"]))
+
+    def test_supply_labels_are_whole_labels_not_substrings(self):
+        # `vddr` is not a supply branch and `vddr1` contains `vdd`: only the
+        # net carrying both `vddr1` and `vddr2` is a merged strap
+        names = ("vddr|vddr1", "vddr1|vddr2", "vddr|vddr2", "d|vdd", "vddd")
+        self.assertEqual(self._supplies(names), (
+            {**self.RESOLVED, "vddr2": "vddr1|vddr2"},
+            ["extracted net(s) carrying two supply-branch labels at once (a shared "
+             "strap before the star point): ['vddr1|vddr2']"]))
+
+    def test_an_absent_supply_resolves_to_none_without_being_a_merge(self):
+        names = ("vddr|vddr1", "vddr|vddr2", "d|vdd")
+        self.assertEqual(self._supplies(names), ({**self.RESOLVED, "vddd": None}, []))
+
+    def _lvs(self, reply: dict):
+        with mock.patch.object(floorplan, "run_lvs", return_value=reply) as run:
+            verdict = floorplan._check_composed_lvs(
+                floorplan_netlist.LVS_REFERENCE_PATH, floorplan_netlist.TOP_CELL)
+        return verdict, run
+
+    def test_lvs_compares_the_composed_extraction_flat_against_the_reference(self):
+        verdict, run = self._lvs(_MATCH)
+        self.assertEqual(verdict, (_MATCH, [], []))
+        run.assert_called_once_with(
+            None, "trng_floorplan",
+            floorplan_netlist.LVS_REFERENCE_PATH, floorplan_netlist.TOP_CELL, "trng_floorplan",
+            layout_netlist=floorplan.WORK_DIR / "trng_floorplan.extracted.spice",
+            options={"flatten_layout": True, "flatten_reference": True})
+
+    def test_disclosed_categories_do_not_fail_lvs(self):
+        (_, bad, problems), _ = self._lvs({
+            "status": "match", "mismatch_count": 3,
+            "category_counts": {"topology.flattened": 1, "topology": 1,
+                                "device.body_unverified": 1}})
+        self.assertEqual((bad, problems), ([], []))
+
+    def test_an_unexpected_category_fails_lvs_sorted_even_on_a_match(self):
+        (_, bad, problems), _ = self._lvs({
+            "status": "match", "mismatch_count": 3,
+            "category_counts": {"net.split": 1, "device.unmatched": 2}})
+        self.assertEqual((bad, problems), (
+            ["device.unmatched", "net.split"],
+            ["composed LVS is match with 3 mismatch(es); unexpected categories "
+             "['device.unmatched', 'net.split']"]))
+
+    def test_a_non_match_status_fails_lvs_with_no_unexpected_category(self):
+        (_, bad, problems), _ = self._lvs(
+            {"status": "mismatch", "mismatch_count": 1, "category_counts": {}})
+        self.assertEqual((bad, problems), (
+            [], ["composed LVS is mismatch with 1 mismatch(es); unexpected categories []"]))
 
 
 if __name__ == "__main__":

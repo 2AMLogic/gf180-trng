@@ -63,9 +63,12 @@ import build as testcells  # noqa: E402  (layout/testcells/build.py)
 from sim.tools.pathload import load_module_from_path  # noqa: E402  (#553)
 from layout._klt import (  # noqa: E402
     FlowError,
+    committed_pdk_provenance,
     _run_klt,
     klt_origin,
     klt_version,
+    missing_tools,
+    report_missing,
     resolve_pdk,
 )
 
@@ -162,43 +165,19 @@ EXIT_FAIL = 1
 #
 # `lvs.error_count` is how many of the reported mismatches carry
 # `severity: "error"`. It exists because `category_counts` alone cannot say
-# whether a category is a finding or a disclosure, and this table has to
-# carry two `severity: "warning"` categories on *every* fixture:
+# whether a category is a finding or a disclosure. Every fixture carries one
+# `severity: "warning"` category, `topology` x1 (below). Until the taps were
+# drawn (#705) it carried a second,
+# `device.body_unverified` x2 (one entry per MOS class: nfet bodies compared
+# against the deck's synthesized `vsubs`, pfet bodies against an anonymous
+# well net, because no cell drew a substrate or well tap -- the deck
+# limitation layout/README.md documents under "Bulk terminals are
+# tapped"). Every cell, ring and block now draws an Nwell tap tied to
+# its supply and a substrate tap tied to its ground, `klt lvs` reports
+# `body_verification.status: verified`, and the warning is gone. The
+# per-class `body_unverified` key below is therefore `{}` on every fixture,
+# and the check that reads it fails if a body ever stops reaching a tap.
 #
-#   device.body_unverified x2   one entry per MOS device class, each
-#                               counting that class's devices whose body
-#                               terminal reached no real net:
-#                               - nfet: compared against `vsubs`, a net the
-#                                 deck synthesized, because no fixture here
-#                                 draws a substrate tap;
-#                               - pfet: compared against an anonymous,
-#                                 KLayout-synthesized well net, because no
-#                                 fixture here draws a well tap either.
-#                               This is the deck limitation layout/README.md
-#                               documents in prose under "Bulk terminals are
-#                               approximated"; klayout-tools #281 made the
-#                               tool state it per run. History of the count,
-#                               none of which changed what is verified:
-#                               x2 before #170; x1 from #170's re-pin
-#                               (klayout-tools#1113: the PMOS arm became
-#                               deck-structural, silent whenever the deck
-#                               merely *declared* a well-tap mechanism);
-#                               x2 again from #281's re-pin to the 0.6.0
-#                               release (klayout-tools#2048: the PMOS arm is
-#                               per-device again, so a PMOS whose body landed
-#                               on an anonymous net is disclosed). The NMOS
-#                               entry's per-fixture device count did not move
-#                               across that re-pin on any fixture; the PMOS
-#                               entry's equals it on every fixture (each is
-#                               complementary CMOS), and nfet + pfet equals
-#                               the extracted device count -- i.e. no MOS
-#                               body in any fixture here is verified, which
-#                               is what the README already said. Each
-#                               fixture's `body_unverified` key below pins
-#                               the per-class counts from the report's own
-#                               `body_verification.findings`, so the next
-#                               time this disclosure moves it fails by class
-#                               and by count, not just as "2 != 1".
 #   topology x1                 a device class the deck declares (bjt,
 #                               cap_mim, resistor -- klayout-tools #219/#227)
 #                               has no counterpart on the reference side, and
@@ -218,9 +197,13 @@ EXIT_FAIL = 1
 # added (klayout-tools#1983 / #2048) and both checked for exact equality:
 #
 #   body_unverified       {device class: count} from
-#                         `body_verification.findings`, alongside
-#                         `body_verification.status` == "unverified". The
-#                         machine-checkable form of the warning above.
+#                         `body_verification.findings` -- the
+#                         machine-checkable form of the pre-#705 warning
+#                         above. With the taps drawn every report reads
+#                         `body_verification.status` == "verified" with
+#                         `device_count: 0` and no findings, so the key is
+#                         `{}` on every fixture, and the check fails if a
+#                         body ever stops reaching a tap.
 #   power_connectivity    `power_connectivity.status`. "unchecked" on every
 #                         fixture: the tool's own reason is that a
 #                         `plain-element` reference "carries its own
@@ -230,22 +213,34 @@ EXIT_FAIL = 1
 #                         does not apply". Pinned so the day it changes is
 #                         visible; "unchecked" is not "match", and nothing
 #                         here should be read as a power-delivery verdict.
+
+
+def _matching_lvs(reference: str) -> dict:
+    """Common LVS expectation for a clean MOS cell or block.
+
+    Returns fresh outer and nested dicts pinning the shared deck verdict
+    documented above: match, the single deck-level `topology` warning,
+    verified bodies (`{}`), unchecked power connectivity, and zero errors.
+    """
+    return {
+        "reference": reference,
+        "status": "match",
+        "category_counts": {"topology": 1},
+        "body_unverified": {},
+        "power_connectivity": "unchecked",
+        # Nothing the tool calls an error. That, not `status: match`
+        # alone, is what "the flow accepts a correct cell" means now.
+        "error_count": 0,
+    }
+
+
 EXPECTATIONS: dict[str, dict] = {
     "trng_tc_inv": {
         "why": "known-good: the flow must pass a correct cell",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "trng_tc_inv.spice",
-            "status": "match",
-            # One inverter: 1 NMOS + 1 PMOS, neither body tied to a drawn
-            # tap, so one disclosure per class (see the comment above).
-            "category_counts": {"device.body_unverified": 2, "topology": 1},
-            "body_unverified": {"nfet": 1, "pfet": 1},
-            "power_connectivity": "unchecked",
-            # Nothing the tool calls an error. That, not `status: match`
-            # alone, is what "the flow accepts a correct cell" means now.
-            "error_count": 0,
-        },
+        # One inverter: 1 NMOS + 1 PMOS, both bodies tied to the drawn
+        # taps, so `body_verification` is `verified` (see above).
+        "lvs": _matching_lvs("trng_tc_inv.spice"),
     },
     "trng_tc_inv_drcbad": {
         "why": "known-bad geometry: DRC must flag these two rules and no others",
@@ -265,19 +260,17 @@ EXPECTATIONS: dict[str, dict] = {
             "status": "mismatch",
             # The two `severity: "error"` categories below are the defect
             # this fixture exists to catch, and they are what `error_count`
-            # counts. The two warning categories are the same deck
-            # disclosures the known-good fixture carries -- present here
-            # because they describe the deck, not the defect. The cut strap
-            # does not touch either body, so the per-class body counts are
-            # the known-good cell's: 1 NMOS + 1 PMOS. The two errors -- the
-            # defect -- are unchanged by the 0.6.0 re-pin.
+            # counts. The warning category is the same deck disclosure the
+            # known-good fixture carries -- present here because it
+            # describes the deck, not the defect. The cut strap does not
+            # touch either tap, so the bodies are verified exactly as in the
+            # known-good cell.
             "category_counts": {
                 "net.unmatched": 1,
                 "device.unmatched": 1,
-                "device.body_unverified": 2,
                 "topology": 1,
             },
-            "body_unverified": {"nfet": 1, "pfet": 1},
+            "body_unverified": {},
             "power_connectivity": "unchecked",
             "error_count": 2,
         },
@@ -297,19 +290,9 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/cells/ro_stage",
         "top": "ro_stage",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "ro_stage.spice",
-            "status": "match",
-            # Same two deck-level disclosures every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- this
-            # cell's four devices are all MOS, so nothing else is declared.
-            # Starved inverter: 2 NMOS + 2 PMOS, no drawn taps, so all four
-            # bodies are disclosed (2 per class).
-            "category_counts": {"device.body_unverified": 2, "topology": 1},
-            "body_unverified": {"nfet": 2, "pfet": 2},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Four devices, all MOS (starved inverter: 2 NMOS + 2 PMOS), all four
+        # bodies tied to the drawn taps.
+        "lvs": _matching_lvs("ro_stage.spice"),
     },
     "ro_stage_ring2": {
         # A real design cell, not a flow-bringup fixture -- see
@@ -327,19 +310,10 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/cells/ro_stage_ring2",
         "top": "ro_stage_ring2",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "ro_stage_ring2.spice",
-            "status": "match",
-            # Same two deck-level disclosures every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- this
-            # cell's four devices are all MOS, so nothing else is declared.
-            # Same topology as ro_stage at a different starve width: 2 NMOS
-            # + 2 PMOS, all four bodies untapped.
-            "category_counts": {"device.body_unverified": 2, "topology": 1},
-            "body_unverified": {"nfet": 2, "pfet": 2},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Four devices, all MOS (same topology as ro_stage at a different
+        # starve width: 2 NMOS + 2 PMOS), all four bodies tied to the drawn
+        # taps.
+        "lvs": _matching_lvs("ro_stage_ring2.spice"),
     },
     "ro_nand2": {
         # A real design cell, not a flow-bringup fixture -- see
@@ -355,18 +329,9 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/cells/ro_nand2",
         "top": "ro_nand2",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "ro_nand2.spice",
-            "status": "match",
-            # Same two deck-level disclosures every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- this
-            # cell's six devices are all MOS, so nothing else is declared.
-            # Starved NAND2: 3 NMOS + 3 PMOS as extracted, all untapped.
-            "category_counts": {"device.body_unverified": 2, "topology": 1},
-            "body_unverified": {"nfet": 3, "pfet": 3},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Six devices, all MOS (starved NAND2: 3 NMOS + 3 PMOS as extracted),
+        # all bodies tied to the drawn taps.
+        "lvs": _matching_lvs("ro_nand2.spice"),
     },
     "ro_nand2_ring2": {
         # A real design cell, not a flow-bringup fixture -- see
@@ -385,19 +350,9 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/cells/ro_nand2_ring2",
         "top": "ro_nand2_ring2",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "ro_nand2_ring2.spice",
-            "status": "match",
-            # Same two deck-level disclosures every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- this
-            # cell's six devices are all MOS, so nothing else is declared.
-            # Same topology as ro_nand2 at ring2's starve width: 3 NMOS + 3
-            # PMOS, all untapped.
-            "category_counts": {"device.body_unverified": 2, "topology": 1},
-            "body_unverified": {"nfet": 3, "pfet": 3},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Six devices, all MOS (same topology as ro_nand2 at ring2's starve
+        # width: 3 NMOS + 3 PMOS), all bodies tied to the drawn taps.
+        "lvs": _matching_lvs("ro_nand2_ring2.spice"),
     },
     "ro_buf": {
         # A real design cell, not a flow-bringup fixture -- see
@@ -418,23 +373,14 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/cells/ro_buf",
         "top": "ro_buf",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "ro_buf.spice",
-            "status": "match",
-            # Same two deck-level disclosures every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- this
-            # cell's two devices are both MOS, so nothing else is declared.
-            # One inverter stage: 1 NMOS + 1 PMOS, both untapped.
-            "category_counts": {"device.body_unverified": 2, "topology": 1},
-            "body_unverified": {"nfet": 1, "pfet": 1},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Two devices, both MOS (one inverter stage: 1 NMOS + 1 PMOS), both
+        # tied to the drawn taps.
+        "lvs": _matching_lvs("ro_buf.spice"),
     },
     "power_switch": {
         # A real design cell (issue #707): the PMOS header for the gated digital
         # supply -- see layout/cells/power_switch/build.py for the geometry and
-        # what it deliberately does not draw (no well tap, no implants).
+        # what it deliberately does not draw (no guard ring, no substrate tap).
         "why": (
             "design/power_switch.spice's power_switch (the PMOS header that "
             "gates the digital section's supply, 40 x 10um fingers) must be "
@@ -446,11 +392,12 @@ EXPECTATIONS: dict[str, dict] = {
         "lvs": {
             "reference": "power_switch.spice",
             "status": "match",
-            # 40 PMOS fingers, none with a drawn well tap. klt reports ONE
-            # body_unverified disclosure for the whole parallel group (the 40
-            # fingers share every terminal) and two topology warnings.
-            "category_counts": {"device.body_unverified": 1, "topology": 2},
-            "body_unverified": {"pfet": 40},
+            # 40 PMOS fingers over a well tapped to vdd (four Nplus taps), so
+            # the body connection is verified; klt reports two topology
+            # warnings for the parallel group (the 40 fingers share every
+            # terminal).
+            "category_counts": {"topology": 2},
+            "body_unverified": {},
             "power_connectivity": "unchecked",
             "error_count": 0,
         },
@@ -469,18 +416,9 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/cells/xor2",
         "top": "xor2",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "xor2.spice",
-            "status": "match",
-            # Same two deck-level disclosures every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- this
-            # cell's twelve devices are all MOS, so nothing else is
-            # declared. 6 NMOS + 6 PMOS, all untapped.
-            "category_counts": {"device.body_unverified": 2, "topology": 1},
-            "body_unverified": {"nfet": 6, "pfet": 6},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Twelve devices, all MOS (6 NMOS + 6 PMOS), all bodies tied to the
+        # drawn taps.
+        "lvs": _matching_lvs("xor2.spice"),
     },
     "sampler_dff": {
         # A real design cell, not a flow-bringup fixture -- see
@@ -498,19 +436,9 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/cells/sampler_dff",
         "top": "sampler_dff",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "sampler_dff.spice",
-            "status": "match",
-            # Same two deck-level disclosures every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- this
-            # cell's twenty-two devices are all MOS, so nothing else is
-            # declared. 11 NMOS + 11 PMOS (transmission gates count one of
-            # each), all untapped.
-            "category_counts": {"device.body_unverified": 2, "topology": 1},
-            "body_unverified": {"nfet": 11, "pfet": 11},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Twenty-two devices, all MOS (11 NMOS + 11 PMOS; transmission gates
+        # count one of each), all bodies tied to the drawn taps.
+        "lvs": _matching_lvs("sampler_dff.spice"),
     },
     "ro_ring11": {
         # An assembled block, not a hand-drawn single cell -- see
@@ -529,20 +457,11 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/rings/ro_ring11",
         "top": "ro_ring11",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "ro_ring11.spice",
-            "status": "match",
-            # Same two deck-level disclosures every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- all
-            # forty-six devices here are MOS, so nothing else is declared.
-            # 10 x ro_stage (2+2) + 1 x ro_nand2 (3+3) = 23 NMOS + 23 PMOS:
-            # exactly the leaf cells' counts summed -- the assembly adds no
-            # tap, so it resolves no body the leaves left unresolved.
-            "category_counts": {"device.body_unverified": 2, "topology": 1},
-            "body_unverified": {"nfet": 23, "pfet": 23},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Forty-six devices, all MOS: 10 x ro_stage (2+2) + 1 x ro_nand2
+        # (3+3) = 23 NMOS + 23 PMOS -- exactly the leaf cells' counts summed;
+        # the assembly adds no tap of its own, and the leaves' own drawn taps
+        # already resolve every body.
+        "lvs": _matching_lvs("ro_ring11.spice"),
     },
     "ro_ring11_ring2": {
         # An assembled block, not a hand-drawn single cell -- see
@@ -562,19 +481,10 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/rings/ro_ring11_ring2",
         "top": "ro_ring11_ring2",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "ro_ring11_ring2.spice",
-            "status": "match",
-            # Same two deck-level disclosures every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- all
-            # forty-six devices here are MOS, so nothing else is declared.
-            # 10 x ro_stage_ring2 (2+2) + 1 x ro_nand2_ring2 (3+3) = 23
-            # NMOS + 23 PMOS, the leaf counts summed, as for ro_ring11.
-            "category_counts": {"device.body_unverified": 2, "topology": 1},
-            "body_unverified": {"nfet": 23, "pfet": 23},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # Forty-six devices, all MOS: 10 x ro_stage_ring2 (2+2) + 1 x
+        # ro_nand2_ring2 (3+3) = 23 NMOS + 23 PMOS, the leaf counts summed,
+        # as for ro_ring11.
+        "lvs": _matching_lvs("ro_ring11_ring2.spice"),
     },
     "combiner_sampler": {
         # An assembled block, not a hand-drawn single cell -- see
@@ -600,22 +510,12 @@ EXPECTATIONS: dict[str, dict] = {
         "dir": "layout/blocks/combiner_sampler",
         "top": "combiner_sampler",
         "drc": {"status": "clean", "rule_counts": {}},
-        "lvs": {
-            "reference": "combiner_sampler.spice",
-            "status": "match",
-            # Same two deck-level disclosures every fixture above carries
-            # (see the module-level comment above `EXPECTATIONS`) -- all
-            # one hundred and four devices here are MOS, so nothing else is
-            # declared. 2 x ro_buf (1+1) + 1 x xor2 (6+6) + 4 x sampler_dff
-            # (11+11) = 52 NMOS + 52 PMOS, the leaf counts summed. This is
-            # the envelope signoff/block-manifest.json cites for T1 item 4
-            # (analog), so its `body_verification` and `power_connectivity`
-            # verdicts are quoted in signoff/README.md.
-            "category_counts": {"device.body_unverified": 2, "topology": 1},
-            "body_unverified": {"nfet": 52, "pfet": 52},
-            "power_connectivity": "unchecked",
-            "error_count": 0,
-        },
+        # One hundred and four devices, all MOS: 2 x ro_buf (1+1) + 1 x xor2
+        # (6+6) + 4 x sampler_dff (11+11) = 52 NMOS + 52 PMOS, the leaf
+        # counts summed. This is the envelope signoff/block-manifest.json
+        # cites for T1 item 4 (analog), so its `body_verification` and
+        # `power_connectivity` verdicts are quoted in signoff/README.md.
+        "lvs": _matching_lvs("combiner_sampler.spice"),
     },
 }
 
@@ -859,14 +759,19 @@ def _committed_view(stem: str, stage: str, payload: dict) -> dict:
     committed beside it in `layout/reports/`. So the committed copy names the
     committed netlist.
 
+    Every stage also drops `provenance.pdk.source` / `.ambiguous_sources`
+    (klt's record of how it found the PDK on this machine) through
+    `layout/_klt.py`'s `committed_pdk_provenance`, so the committed file
+    and the compared view agree (issue #897).
+
     This restatement cannot hide a difference: `netlist_sha256` sits directly
     beside it, is emitted by the tool, and IS compared, and the netlist itself
     is byte-compared by `compare_reports`. Write mode and check mode apply it
     identically, so every other field is still compared exactly.
     """
+    restated = committed_pdk_provenance(payload)
     if stage != "extract":
-        return payload
-    restated = dict(payload)
+        return restated
     restated["netlist_path"] = f"layout/reports/{stem}.extracted.spice"
     return restated
 
@@ -890,7 +795,7 @@ def write_reports(stem: str, spec: dict, results: dict) -> list[Path]:
 def _stable(payload: dict) -> dict:
     """Strip the fields that legitimately move between machines.
 
-    Four fields are dropped, each because it records *where this machine
+    Six fields are dropped, each because it records *where this machine
     happened to find something* or *how this run happened to number
     something*, not *what was verified*. Every field beside these four --
     including every content hash, every verdict, every count, and the PDK's
@@ -911,13 +816,6 @@ def _stable(payload: dict) -> dict:
       release mounted at different paths must compare equal; `pdk.variant`
       (which PDK) and `pdk.version` (which open_pdks commit) are what was
       actually verified against, and both stay.
-
-    - `provenance.pdk.source` (`klt extract` reports, nested one level under
-      `provenance.pdk`): the same idea one level down -- klt's own record of
-      *how* it resolved the PDK for this invocation (a search root, an env
-      var, an explicit `--pdk-root` flag), which describes the invocation's
-      environment, not the PDK. `provenance.pdk.name`/`.version` stay, for
-      the same reason `pdk.variant`/`.version` do above.
 
     - `nets[].net_id` (`klt extract` reports), but *only* for a `nets[]`
       entry whose `name` is not shared with any other entry in the same
@@ -954,6 +852,17 @@ def _stable(payload: dict) -> dict:
       break the one thing `layout/pex/build.py`'s routing-level composition
       path actually depends on it for, and this gate must still catch that.
 
+    - `timing` (`klt extract` reports from klayout-tools 0.9.0): per-stage
+      and total wall-clock seconds of this run. They differ between two runs
+      of the same command on the same machine, so a committed copy could
+      never match a fresh run; they record how long the run took, not what
+      it verified.
+
+    `provenance.pdk.source` / `.ambiguous_sources` (machine-local PDK
+    discovery) are NOT stripped here: `_committed_view` removes them at write
+    time via `layout/_klt.py`'s `committed_pdk_provenance` (issue #897), so a
+    report carrying either on disk is a real difference this gate reports.
+
     Verified empirically (issue #148): running `klt extract` twice over the
     same `.gds`, identical in every argument except `--pdk-root` pointed at
     two different filesystem locations for the same PDK release, produced
@@ -976,6 +885,7 @@ def _stable(payload: dict) -> dict:
     the "no-op gate" this fix exists to avoid.
     """
     trimmed = dict(payload)
+    trimmed.pop("timing", None)
 
     environment = trimmed.get("environment")
     if isinstance(environment, dict):
@@ -988,16 +898,6 @@ def _stable(payload: dict) -> dict:
         pdk = dict(pdk)
         pdk.pop("root", None)
         trimmed["pdk"] = pdk
-
-    provenance = trimmed.get("provenance")
-    if isinstance(provenance, dict):
-        provenance = dict(provenance)
-        provenance_pdk = provenance.get("pdk")
-        if isinstance(provenance_pdk, dict):
-            provenance_pdk = dict(provenance_pdk)
-            provenance_pdk.pop("source", None)
-            provenance["pdk"] = provenance_pdk
-        trimmed["provenance"] = provenance
 
     nets = trimmed.get("nets")
     if isinstance(nets, list):
@@ -1108,22 +1008,14 @@ def main(argv: list[str] | None = None) -> int:
 
     version = klt_version()
     pdk = resolve_pdk()
-    missing = []
-    if version is None:
-        missing.append("klayout-tools (`klt`) is not on PATH")
-    if pdk is None:
-        missing.append("no gf180mcu PDK install found (see sim/harness/pdk.py)")
-    if missing:
-        for line in missing:
-            print(f"  - {line}")
-        if args.require_tools:
-            print("FAIL: --require-tools was given and the flow cannot run")
-            return EXIT_FAIL
-        print(
-            "SKIP: layout verification -- the tools above are not available.\n"
-            "      Install them to run the DRC/LVS flow (see layout/README.md)."
-        )
-        return EXIT_OK
+    skip = report_missing(
+        missing_tools(klt_version=version, pdk=pdk),
+        require_tools=args.require_tools,
+        what="layout verification",
+        hint="Install them to run the DRC/LVS flow",
+    )
+    if skip is not None:
+        return skip
 
     origin = klt_origin()
     commit = (origin or {}).get("commit")

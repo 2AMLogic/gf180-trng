@@ -108,11 +108,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import shutil
 import sys
-import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -134,11 +132,19 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from layout._klt import (  # noqa: E402
     FlowError,
+    committed_pdk_provenance,
+    KLT_MISSING_REASON,
+    _ensure_openroad_reachable,
     _run_klt,
     klt_origin,
     klt_version,
+    missing_tools,
     normalise_gds,
     resolve_pdk,
+)
+from layout.digital._physical_only import (  # noqa: E402
+    component_rows,
+    physical_only_masters,
 )
 
 #: The already-committed, already-synthesized digital-section netlist
@@ -372,40 +378,8 @@ class PrError(RuntimeError):
     """A place-and-route run could not even be attempted."""
 
 
-def _openroad_on_path() -> bool:
-    return shutil.which("openroad") is not None
-
-
-def _ensure_openroad_reachable() -> list[str]:
-    """Return human-readable reasons `openroad` cannot be reached, or `[]`.
-
-    Mutates `os.environ["PATH"]` (this process only, inherited by every
-    subprocess it spawns -- including `klt`'s own `openroad` subprocess
-    call) to prepend a directory containing an `openroad` shim pointed at
-    `layout/openroad_docker.sh`, if and only if no native `openroad` is
-    already on `$PATH` and `docker` is available. Never overrides a native
-    `openroad` -- a real local install always wins.
-    """
-    if _openroad_on_path():
-        return []
-    if shutil.which("docker") is None:
-        return [
-            "openroad is not on PATH and docker is not on PATH either -- "
-            "see layout/digital/README.md's 'OpenROAD' section"
-        ]
-    shim_dir = Path(tempfile.mkdtemp(prefix="klt-openroad-shim-"))
-    shim = shim_dir / "openroad"
-    shim.symlink_to(REPO_ROOT / "layout" / "openroad_docker.sh")
-    os.environ["PATH"] = f"{shim_dir}{os.pathsep}{os.environ.get('PATH', '')}"
-    return []
-
-
 def _check_environment() -> list[str]:
-    missing = []
-    if klt_version() is None:
-        missing.append("klayout-tools (`klt`) is not on PATH")
-    if resolve_pdk() is None:
-        missing.append("no gf180mcu PDK install found (see sim/harness/pdk.py)")
+    missing = missing_tools(klt_version=klt_version(), pdk=resolve_pdk())
     if not NETLIST_PATH.is_file():
         missing.append(
             f"{NETLIST_PATH.relative_to(REPO_ROOT)} is missing -- run "
@@ -451,12 +425,11 @@ _COMPONENTS_RE = re.compile(r"^COMPONENTS\s+(\d+)\s*;", re.M)
 #: built no power delivery at all (klayout-tools#1091) -- see
 #: `layout/digital/README.md`.
 _SPECIALNETS_RE = re.compile(r"^SPECIALNETS\s+\d+\s*;", re.M)
-#: Each `SPECIALNETS` entry opens with a `- <net-name>` line, and each
-#: `COMPONENTS` entry with a `- <instance> <master>` line. `_specialnet_names`
-#: and `_def_component_counts_by_master` below read the DEF's own sections
-#: through these rather than trusting the request that produced it.
+#: Each `SPECIALNETS` entry opens with a `- <net-name>` line.
+#: `_specialnet_names` below reads the DEF's own section through this rather
+#: than trusting the request that produced it. `COMPONENTS` rows are read by
+#: the shared physical-only reader (`layout/digital/_physical_only.py`).
 _SPECIALNET_NAME_RE = re.compile(r"^\s*-\s+(\S+)", re.M)
-_COMPONENT_ENTRY_RE = re.compile(r"^\s*-\s+\S+\s+(\S+)", re.M)
 
 #: The three supplies `layout/floorplan/README.md`'s mitigation 2 requires
 #: the digital domain to stay off: the two ring supplies and the combiner/
@@ -636,34 +609,24 @@ def _netlist_instance_count(netlist_path: Path) -> int | None:
     return len(pattern.findall(netlist_path.read_text(errors="replace")))
 
 
-def _physical_only_masters(power: dict | None) -> tuple[str, ...]:
-    """The tapcell/endcap/filler masters this run inserted, named by `klt
-    place-and-route`'s own response.
-
-    These are physical-only cells: they carry no logical function, and the
-    `"route"` stage's `write_verilog` deliberately strips them from the
-    as-built netlist (`-remove_cells`, so `trng_top.pnr.v` stays diffable
-    against `klt synthesize`'s own netlist, which never contained them --
-    klayout-tools' "Power delivery" docs). They are therefore present in the
-    DEF's `COMPONENTS` count and absent from the netlist by design, which
-    `_component_check` has to subtract before comparing the two.
-    """
-    if not power:
-        return ()
-    named = [power.get("tapcell_master"), power.get("endcap_master")]
-    named += list(power.get("filler_masters") or ())
-    return tuple(name for name in named if name)
-
-
 def _def_component_counts_by_master(
     def_text: str, masters: tuple[str, ...]
 ) -> dict[str, int]:
-    """How many `COMPONENTS` entries instantiate each of `masters`."""
-    body = _def_section(def_text, "COMPONENTS")
-    if body is None or not masters:
+    """How many `COMPONENTS` entries instantiate each of `masters`.
+
+    The rows come from the shared physical-only reader
+    (`layout/digital/_physical_only.py`); the counting stays here. A named
+    master the DEF does not instantiate counts zero, and a DEF without a
+    complete `COMPONENTS` section gives an empty mapping -- this checker
+    records what it can read rather than failing on what it cannot.
+    """
+    if not masters:
+        return {}
+    rows = component_rows(def_text)
+    if rows is None:
         return {}
     counts = dict.fromkeys(masters, 0)
-    for master in _COMPONENT_ENTRY_RE.findall(body):
+    for _, master in rows:
         if master in counts:
             counts[master] += 1
     return counts
@@ -684,7 +647,7 @@ def _component_check(
     script commits, which downstream consumers (#145's STA, #147's
     gate-level re-run) have to be able to use together -- agree with each
     other, once the tapcell/endcap/filler instances `write_verilog` strips by
-    design (`_physical_only_masters`, #171) are subtracted from the DEF side
+    design (`physical_only_masters`, #171) are subtracted from the DEF side
     too. Without that subtraction a PDN doing exactly what it is supposed to
     do would report a `"mismatch"` on every run. The delta against the
     synthesized input is recorded alongside as information, not as a verdict.
@@ -797,9 +760,9 @@ def _committed_view(payload: dict) -> dict:
     copies them to, the same "restate the one field that names a scratch
     location" discipline `design/synth.py`/`layout/verify.py` apply to
     `netlist_path`/`extract`'s own scratch paths. Also drops
-    `provenance.pdk.source` (machine-local, not part of what was verified --
-    `design/synth.py`'s own `_committed_view` does the same for the
-    identical field) and `layer_map.path` (an absolute host path into the
+    `provenance.pdk.source` and `.ambiguous_sources` (machine-local, not part
+    of what was verified -- `layout/_klt.py`'s `committed_pdk_provenance` is
+    the one shared helper every committed-report writer applies) and `layer_map.path` (an absolute host path into the
     local PDK install, not a repository-relative one). Likewise restates the
     nested `power.placed.def_path` -- the same scratch DEF, which otherwise
     names the producing host and worktree -- to the committed DEF, when that
@@ -819,13 +782,7 @@ def _committed_view(payload: dict) -> dict:
     layer_map = restated.get("layer_map")
     if isinstance(layer_map, dict):
         restated["layer_map"] = {"resolution": layer_map.get("resolution")}
-    provenance = dict(restated.get("provenance") or {})
-    pdk = provenance.get("pdk")
-    if isinstance(pdk, dict):
-        pdk = dict(pdk)
-        pdk.pop("source", None)
-        provenance["pdk"] = pdk
-    restated["provenance"] = provenance
+    restated = committed_pdk_provenance(restated)
     restated["request"] = {
         "pdk": {"cell_library": CELL_LIBRARY, "corner": CORNER},
         "floorplan": FLOORPLAN,
@@ -907,7 +864,7 @@ def build() -> int:
         def_summary = _def_summary(DEF_PATH)
         checks["def"] = def_summary
         checks["components"] = _component_check(
-            DEF_PATH, def_summary, _physical_only_masters(report.get("power"))
+            DEF_PATH, def_summary, physical_only_masters(report.get("power"))
         )
         if checks["components"]["status"] == "mismatch":
             warnings.append(
@@ -1096,7 +1053,7 @@ def drc_only() -> int:
         )
         return EXIT_ENVIRONMENT
     if klt_version() is None:
-        print("ERROR  klayout-tools (`klt`) is not on PATH", file=sys.stderr)
+        print(f"ERROR  {KLT_MISSING_REASON}", file=sys.stderr)
         return EXIT_ENVIRONMENT
 
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)

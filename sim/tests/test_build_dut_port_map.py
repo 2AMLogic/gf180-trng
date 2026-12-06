@@ -18,8 +18,10 @@ bd = load_module_from_path(
     "build_dut", ROOT / "sim" / "tb" / "ro-ring11-pex" / "build_dut.py"
 )
 
+from sim.tools import pex_dut  # noqa: E402
+
 RING = [f"a|y{'' if i == 0 else '$' + str(i)}" for i in range(11)]
-NAMED = ["en", "vddr", "vss", "vsubs"]
+NAMED = ["en", "vddr", "vss"]
 
 
 def gate_line(name, gate, x):
@@ -53,15 +55,15 @@ class WellFormed(unittest.TestCase):
         got = bd.extraction_port_map(netlist(gates=ring_gates(order)))
         want = [bd.RING_NODES[pos] for pos in order] + NAMED
         self.assertEqual(got, want)
-        self.assertEqual(len(got), 15)
+        self.assertEqual(len(got), 14)
 
     def test_named_ports_unchanged_wherever_they_sit(self):
-        header = ["vss", RING[0], "en", *RING[1:6], "vsubs", *RING[6:], "vddr"]
+        header = ["vss", RING[0], "en", *RING[1:6], *RING[6:], "vddr"]
         gates = [(RING[k], 100.0 * k) for k in range(11)]
         got = bd.extraction_port_map(netlist(header=header, gates=gates))
         self.assertEqual(
             got,
-            ["vss", "ro", "en", "n1", "n2", "n3", "n4", "n5", "vsubs",
+            ["vss", "ro", "en", "n1", "n2", "n3", "n4", "n5",
              "n6", "n7", "n8", "n9", "n10", "vddr"],
         )
 
@@ -88,6 +90,41 @@ class WellFormed(unittest.TestCase):
         self.assertEqual(got, bd.RING_NODES + NAMED)
 
 
+class CommentSplitContinuation(unittest.TestCase):
+    """A full-line `*` comment between a card and its `+` line (#1063)."""
+
+    HDR = ".SUBCKT dut a b\n* note\n+ c d\n"
+
+    def test_logical_lines_keeps_comment_and_folds_onto_card(self):
+        self.assertEqual(
+            pex_dut.logical_lines(self.HDR), [".SUBCKT dut a b c d", "* note"]
+        )
+
+    def test_multiple_comments_and_successive_continuations_keep_order(self):
+        text = ".SUBCKT dut a b\n* x\n+ c\n* y\n* z\n+ d\n"
+        self.assertEqual(
+            pex_dut.logical_lines(text), [".SUBCKT dut a b c d", "* x", "* y", "* z"]
+        )
+
+    def test_continuation_after_only_comments_stays_separate(self):
+        self.assertEqual(
+            pex_dut.logical_lines("* c1\n* c2\n+ orphan\n"), ["* c1", "* c2", "+ orphan"]
+        )
+
+    def test_dut_header_ports_across_comment(self):
+        self.assertEqual(
+            pex_dut.dut_header(self.HDR, "dut", Path("dut.spice")), ["a", "b", "c", "d"]
+        )
+
+    def test_testbench_xdut_split_by_comment(self):
+        with tempfile.TemporaryDirectory() as d:
+            tb = Path(d) / "tb.spice"
+            tb.write_text("xdut a b\n* note\n+ c d dut\n")
+            pex_dut.check_testbench(["a", "b", "c", "d"], "dut", tb)
+            with self.assertRaises(pex_dut.BuildError):
+                pex_dut.check_testbench(["a", "b", "d", "c"], "dut", tb)
+
+
 class Refusals(unittest.TestCase):
     def assertRefuses(self, text, fragment):
         with self.assertRaises(bd.BuildError) as cm:
@@ -100,10 +137,10 @@ class Refusals(unittest.TestCase):
         )
 
     def test_named_port_missing(self):
-        header = RING + ["en", "vddr", "vss"]
+        header = RING + ["en", "vddr"]
         self.assertRefuses(
             netlist(header=header, gates=ring_gates(range(11))),
-            "names 'vsubs' 0 times",
+            "names 'vss' 0 times",
         )
 
     def test_named_port_repeated(self):
@@ -220,8 +257,8 @@ class ExtractKltTests(unittest.TestCase):
         return run.call_args.args[0]
 
     def test_klt_env_selects_the_binary(self):
-        argv = self._argv({"KLT": "uvx --from klayout-tools==0.6.0 klt"})
-        self.assertEqual(argv[:5], ["uvx", "--from", "klayout-tools==0.6.0", "klt", "extract"])
+        argv = self._argv({"KLT": "uvx --from klayout-tools klt"})
+        self.assertEqual(argv[:5], ["uvx", "--from", "klayout-tools", "klt", "extract"])
 
     def test_default_is_klt(self):
         with mock.patch.dict(os.environ):
