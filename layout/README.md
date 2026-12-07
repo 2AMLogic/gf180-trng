@@ -202,16 +202,13 @@ To reproduce a committed report exactly, install the build
 `environment.json` names. Today that is a release:
 
 ```sh
-pip install "klayout-tools==X.Y.Z" "klayout==0.30.10"   # X.Y.Z = klt_origin.tag in environment.json (v0.9.1 today)
+pip install "klayout-tools==X.Y.Z" "klayout==0.30.10"   # X.Y.Z = klt_origin.tag in environment.json (v0.9.2 today)
 ```
 
-For a report written by a git build (`klt_origin.url` set), install that
-commit instead:
-
-```sh
-uv tool install --force \
-    "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@<commit>"
-```
+No committed report was written by a git build: `environment.json`
+records `klt_origin.url` as `null`. A report that was names its own
+source — install `klt_origin.url` at `klt_origin.commit`, both recorded
+in `environment.json`. The repo pins no git URL, so this file quotes none.
 
 Either way, also provision the PDK at the `open_pdks` commit
 `pdk-nightly.yml` pins (`PDK_VERSION`): `extract` reports record
