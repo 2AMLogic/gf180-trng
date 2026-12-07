@@ -1,0 +1,131 @@
+{
+  "coverage": null,
+  "engine": "icarus",
+  "environment": {
+    "build_log": {
+      "path": "sim/.work/trng-top-post-route/rtl/.klt/functional-verification/build_icarus.log",
+      "scope": "repo",
+      "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "cocotb_version": "2.0.1",
+    "engine": "icarus",
+    "engine_version": "13.0",
+    "env": {},
+    "initial_state": null,
+    "parameters": {},
+    "plusargs": [],
+    "random_seed": 1,
+    "results_xml": {
+      "path": "sim/.work/trng-top-post-route/rtl/.klt/functional-verification/results_icarus.xml",
+      "scope": "repo",
+      "sha256": "sha256:344bc19fd6ee1817a2197adea0eab82f63a2066c85b96358046b8ed03da3a509"
+    },
+    "sdf": null,
+    "source_defines": [],
+    "sources": [
+      {
+        "path": "design/trng_top/trng_top.v",
+        "scope": "repo",
+        "sha256": "0ce4c694ac2a627afe3ef653241dcb6ff7d0791b415a922669deddeaa91cdd16"
+      },
+      {
+        "path": "design/conditioner/crc32_conditioner.v",
+        "scope": "repo",
+        "sha256": "d1ba83f0327e50867c5b65d8a876da8a574d63e7f16a33a96cf58c734718b808"
+      },
+      {
+        "path": "design/health_test/rct_apt.v",
+        "scope": "repo",
+        "sha256": "c7e301661caefb15bf9559a061189d496e36d6a15d1dfc1f42fff829e9db8303"
+      },
+      {
+        "path": "design/health_test/ring_liveness.v",
+        "scope": "repo",
+        "sha256": "f64a4d4ce86c757bfea49e120323eba33f449c7df76481b0d2b104f0ef5ef620"
+      },
+      {
+        "path": "design/interface/trng_interface.v",
+        "scope": "repo",
+        "sha256": "bb579bd3d76e20b6d691d07172c5fba136bbb9647b38d92e31fec78feea50336"
+      }
+    ],
+    "test_log": {
+      "path": "sim/.work/trng-top-post-route/rtl/.klt/functional-verification/test_icarus.log",
+      "scope": "repo",
+      "sha256": "sha256:4d51af719abaa5ed51a6a9ff46023d2e50d878279dc486a978e8f6fbe9bf96ae"
+    },
+    "tools": []
+  },
+  "failed_count": 0,
+  "hdl_toplevel": "trng_top",
+  "passed_count": 8,
+  "provenance": {
+    "deck": null,
+    "input": {
+      "content_hash": "sha256:ca1a49d028f9e6da787640aee9068af4a246f0df9d4e2ebefc13ca2e049fb314",
+      "role": "source"
+    },
+    "klayout_version": "0.30.14",
+    "klt_git_commit": "8b46e544107e5b8ea0c71545e7c6c7d7adf3776c",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@8b46e544107e5b8ea0c71545e7c6c7d7adf3776c",
+    "klt_version": "0.10.1.dev1007+g8b46e544107e",
+    "pdk": null,
+    "request_sha256": "7dba3843acd8e2438d4c3f98c744a6e73ec26adb57c0b72832f514f38045999e"
+  },
+  "schema_version": 4,
+  "skipped_count": 0,
+  "status": "pass",
+  "test_count": 8,
+  "testbench": "post_route_tb",
+  "tests": [
+    {
+      "name": "smoke",
+      "real_time_s": 0.006467342376708984,
+      "sim_time_ns": 695.0,
+      "status": "passed"
+    },
+    {
+      "name": "startup_and_regfile",
+      "real_time_s": 0.14574551582336426,
+      "sim_time_ns": 53645.0,
+      "status": "passed"
+    },
+    {
+      "name": "conditioner_blocks",
+      "real_time_s": 0.2204146385192871,
+      "sim_time_ns": 77745.0,
+      "status": "passed"
+    },
+    {
+      "name": "rct_stuck_output",
+      "real_time_s": 0.052756309509277344,
+      "sim_time_ns": 16245.0,
+      "status": "passed"
+    },
+    {
+      "name": "ring1_stuck",
+      "real_time_s": 0.04033160209655762,
+      "sim_time_ns": 12245.0,
+      "status": "passed"
+    },
+    {
+      "name": "reg_read_walk",
+      "real_time_s": 0.017335891723632812,
+      "sim_time_ns": 4945.0,
+      "status": "passed"
+    },
+    {
+      "name": "reg_read_walk_early_sample",
+      "real_time_s": 0.01763629913330078,
+      "sim_time_ns": 4905.100000000006,
+      "status": "passed"
+    },
+    {
+      "name": "reg_read_walk_settle_sweep",
+      "real_time_s": 0.1779162883758545,
+      "sim_time_ns": 49549.0,
+      "status": "passed"
+    }
+  ],
+  "trace": null
+}

@@ -1,0 +1,43 @@
+{
+  "iverilog": "Icarus Verilog version 13.0 (stable) (v13_0)",
+  "klt": {
+    "abi_tag": "cp313",
+    "cocotb": "2.0.1",
+    "cocotb_wheel_tags": [
+      "cp313-cp313-manylinux_2_17_x86_64",
+      "cp313-cp313-manylinux2014_x86_64"
+    ],
+    "interpreter": "/home/ubuntu/.local/share/loom-worker/klt-envs/20261207T190352Z-8b46e544107e.qFVVjN/tools/klayout-tools/bin/python",
+    "klt": "/home/ubuntu/.local/bin/klt",
+    "klt_commit": "8b46e544107e5b8ea0c71545e7c6c7d7adf3776c",
+    "klt_version": "0.10.1.dev1007+g8b46e544107e",
+    "python": "3.13.18",
+    "reason": null,
+    "usable": true
+  },
+  "klt_candidates": [
+    {
+      "abi_tag": "cp313",
+      "cocotb": "2.0.1",
+      "cocotb_wheel_tags": [
+        "cp313-cp313-manylinux_2_17_x86_64",
+        "cp313-cp313-manylinux2014_x86_64"
+      ],
+      "interpreter": "/home/ubuntu/.local/share/loom-worker/klt-envs/20261207T190352Z-8b46e544107e.qFVVjN/tools/klayout-tools/bin/python",
+      "klt": "/home/ubuntu/.local/bin/klt",
+      "klt_commit": "8b46e544107e5b8ea0c71545e7c6c7d7adf3776c",
+      "klt_version": "0.10.1.dev1007+g8b46e544107e",
+      "python": "3.13.18",
+      "reason": null,
+      "usable": true
+    }
+  ],
+  "klt_on_path": "klt 0.10.1.dev1007+g8b46e544107e",
+  "pdk": {
+    "name": "gf180mcuD",
+    "path": "/home/ubuntu/.ciel/gf180mcuD"
+  },
+  "pdk_version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "platform": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.39",
+  "python": "3.12.3 (CPython)"
+}
