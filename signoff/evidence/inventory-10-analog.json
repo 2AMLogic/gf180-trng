@@ -21,7 +21,7 @@
   "files": [
     {
       "path": ".github/workflows/ci.yml",
-      "sha256": "sha256:343f4ea153a0e82cb1cf29a000f5bf01b6ddc87b2bd55981d9045c17708c38d2"
+      "sha256": "sha256:43a8694db27db439cc779011cb42dc770f7ae745e3c79070e13fc6102a14cd8f"
     },
     {
       "path": "LICENSE",
@@ -29,7 +29,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "sha256:a2f6214a4109624cbb24e2a2788c1c123cca1a19d224464e1ff7d128995352d2"
+      "sha256": "sha256:846ff64d2c7f26be60119d3ddfaa8a7dbc1aa4121c80a440e9127266b747c979"
     },
     {
       "path": "sim/README.md",
@@ -37,7 +37,7 @@
     },
     {
       "path": "sim/check.sh",
-      "sha256": "sha256:8cb5d749796b07300b47735a3a90001209dca8e1a8c68047c4f3df046b0aacff"
+      "sha256": "sha256:fe84611e403568c9dc00be2b1b8dd0cb7b5945454b78637d65e4c1adab8e3d60"
     },
     {
       "path": "spec/ratification-2026-07-31-target-spec.md",
