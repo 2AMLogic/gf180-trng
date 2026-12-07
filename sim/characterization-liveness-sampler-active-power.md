@@ -73,9 +73,10 @@ sees; `Q(xsr) − Q(xsv)` is the ring-data charge. The arithmetic lives in
 `sim/tools/liveness_sampler_power.py`, not in `.meas` expressions.
 
 Declared rates: the ledger evaluates the clock term at the historical 1 MHz
-sample clock and at 0.5 MHz; both are comparison rates only, reproduced with an
-explicit `--rate` (`1e6`, `500`). Its default is the current ratified 2 kHz raw
-rate, per
+sample clock and at a 0.5 MHz half-rate point (`DECLARED_RATES_HZ`, hard-coded,
+not selectable); both are comparison rates only. The whole-block rollup at the
+historical rate is reproduced with `power_rollup.py --rate 1e6`, whose default
+is the current ratified 2 kHz raw rate, per
 [`DR-0011-raw-rate-at-the-measured-starved-cell-jitter-energy`](../spec/decision-records/DR-0011-raw-rate-at-the-measured-starved-cell-jitter-energy.md).
 The deck itself uses a local 10 ns clock so a few whole cycles fit in the
 window; the recorded quantities are per-event charges, and the data term is set
