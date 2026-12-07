@@ -192,18 +192,21 @@ class WriteTclTests(unittest.TestCase):
     """By inspection: the generated Tcl guards every PDK input before the
     first library read (#1190), then runs the SDF export commands in order."""
 
+    netlist_path = Path("/design/trng_top.v")
+    raw_sdf_path = Path("/output/raw.sdf")
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.raw_sdf_path = Path(tmp.name) / "raw.sdf"
         tcl_path = Path(tmp.name) / "write_sdf.tcl"
-        gen_sdf._write_tcl(
-            tcl_path,
-            liberty=LIB_PATHS["liberty"],
-            tech_lef=LIB_PATHS["tech_lef"],
-            cell_lef=LIB_PATHS["cell_lef"],
-            raw_sdf_path=self.raw_sdf_path,
-        )
+        with mock.patch.object(gen_sdf, "NETLIST_PATH", self.netlist_path):
+            gen_sdf._write_tcl(
+                tcl_path,
+                liberty=LIB_PATHS["liberty"],
+                tech_lef=LIB_PATHS["tech_lef"],
+                cell_lef=LIB_PATHS["cell_lef"],
+                raw_sdf_path=self.raw_sdf_path,
+            )
         self.lines = tcl_path.read_text().splitlines()
 
     def _index(self, prefix: str) -> int:
@@ -228,7 +231,7 @@ class WriteTclTests(unittest.TestCase):
             f'read_lef "{LIB_PATHS["tech_lef"]}"',
             f'read_lef "{LIB_PATHS["cell_lef"]}"',
             f'read_liberty "{LIB_PATHS["liberty"]}"',
-            f'read_verilog "{gen_sdf.NETLIST_PATH}"',
+            f'read_verilog "{self.netlist_path}"',
             f"link_design {gen_sdf.HDL_TOPLEVEL}",
             f"create_clock -name {gen_sdf.CLOCK_PORT} -period "
             f"{gen_sdf.CLOCK_PERIOD_NS} [get_ports {gen_sdf.CLOCK_PORT}]",
