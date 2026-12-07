@@ -43,7 +43,6 @@ the offline unit tests and ``emit --check``.
 
 from __future__ import annotations
 
-import argparse
 import datetime as _dt
 import json
 import math
@@ -480,34 +479,22 @@ def cmd_run(outdir: str, backend: str, klt_cmd: str, grid: Grid = HOT_GRID) -> i
     return _kreq.run_klt_request(outdir, grid.name, request_path(grid), backend, klt_cmd)
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("plan")
-    grids = sorted(GRIDS)
-    e = sub.add_parser("emit")
-    e.add_argument("--check", action="store_true")
-    r = sub.add_parser("run")
-    r.add_argument("--outdir", required=True)
-    r.add_argument("--backend", default="batch", choices=("batch", "local"))
-    r.add_argument("--klt", default="klt", dest="klt_cmd")
-    r.add_argument("--grid", default=REQUEST_NAME, choices=grids)
-    i = sub.add_parser("ingest")
+def _ingest(add_parser: _pc.AddParser) -> None:
+    i = add_parser("ingest")
     i.add_argument("--report", required=True)
     i.add_argument("--stderr")
     i.add_argument("--request")
-    i.add_argument("--grid", default=REQUEST_NAME, choices=grids)
-    args = ap.parse_args(argv)
-    if args.cmd == "plan":
-        print("\n\n".join(plan_text(g) for g in GRIDS.values()))
-        return 0
-    if args.cmd == "emit":
-        return cmd_emit(args.check)
-    if args.cmd == "run":
-        return cmd_run(args.outdir, args.backend, args.klt_cmd, GRIDS[args.grid])
-    return cmd_ingest(Path(args.report), Path(args.stderr) if args.stderr else None,
-                      Path(args.request) if args.request else None,
-                      REPO_ROOT / "sim" / "records", grid=GRIDS[args.grid])
+    i.add_argument("--grid", default=REQUEST_NAME, choices=sorted(GRIDS))
+
+
+def main(argv: list[str] | None = None) -> int:
+    return _pc.request_main(
+        argv, doc=__doc__, cmd_emit=cmd_emit, grid_choices=sorted(GRIDS), grid_default=REQUEST_NAME,
+        plan_text=lambda: "\n\n".join(plan_text(g) for g in GRIDS.values()),
+        run=lambda a: cmd_run(a.outdir, a.backend, a.klt_cmd, GRIDS[a.grid]),
+        extra=(_ingest, lambda a: cmd_ingest(Path(a.report), Path(a.stderr) if a.stderr else None,
+                                             Path(a.request) if a.request else None,
+                                             REPO_ROOT / "sim" / "records", grid=GRIDS[a.grid])))
 
 
 if __name__ == "__main__":

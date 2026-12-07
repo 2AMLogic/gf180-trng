@@ -38,7 +38,6 @@ rows (13 significant digits via ``measureprec``); everything else is offline.
 
 from __future__ import annotations
 
-import argparse
 import datetime as _dt
 import json
 import math
@@ -748,39 +747,20 @@ def cmd_run(name: str, outdir: str, backend: str, klt_cmd: str = "klt") -> int:
     return _kreq.run_klt_request(outdir, name, request_path(name), backend, klt_cmd)
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("plan")
-    e = sub.add_parser("emit")
-    e.add_argument("--check", action="store_true")
-    r = sub.add_parser("run")
-    r.add_argument("name")
-    r.add_argument("--outdir", required=True)
-    r.add_argument("--backend", default="batch", choices=("batch", "local"))
-    r.add_argument("--klt", default="klt", dest="klt_cmd",
-                   help="klt command; e.g. 'uvx --from klayout-tools==X.Y.Z klt' when the "
-                   "fleet runner pins a different klt than the installed client")
-    i = sub.add_parser("ingest")
+def _ingest(add_parser: _pc.AddParser) -> None:
+    i = add_parser("ingest")
     i.add_argument("name")
     i.add_argument("--report", required=True)
     i.add_argument("--stderr")
     i.add_argument("--records-dir", default=str(REPO_ROOT / "sim" / "records"))
-    a = sub.add_parser("analyze")
-    a.add_argument("reports", nargs="+")
-    a.add_argument("--json", action="store_true")
-    args = ap.parse_args(argv)
-    if args.cmd == "plan":
-        print(plan_text())
-        return 0
-    if args.cmd == "emit":
-        return cmd_emit(args.check)
-    if args.cmd == "run":
-        return cmd_run(args.name, args.outdir, args.backend, args.klt_cmd)
-    if args.cmd == "ingest":
-        return cmd_ingest(args.name, Path(args.report), Path(args.stderr) if args.stderr else None,
-                          Path(args.records_dir))
-    return cmd_analyze(args.reports, args.json)
+
+
+def main(argv: list[str] | None = None) -> int:
+    return _pc.request_main(
+        argv, doc=__doc__, plan_text=plan_text, cmd_emit=cmd_emit, cmd_analyze=cmd_analyze,
+        run=lambda a: cmd_run(a.name, a.outdir, a.backend, a.klt_cmd),
+        extra=(_ingest, lambda a: cmd_ingest(a.name, Path(a.report),
+                                             Path(a.stderr) if a.stderr else None, Path(a.records_dir))))
 
 
 if __name__ == "__main__":

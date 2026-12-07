@@ -1,13 +1,15 @@
 """Adapter helpers shared by the power tools (``power_switch``, ``power_switch_decay``,
-``power_retention``, ``liveness_sampler_power``; ``fs_sf_capture`` uses only
-``render``/``vals``): the "emit request / run / record / analyze" layer that was identical in
-each, plus the ``plan | emit | run | record [| summarize] | analyze`` CLI front end
-(``build_parser``/``main``) that was copy-pasted with it, the record front-matter skeleton
-(``render_header`` and friends) that was re-typed in each tool's ``render_measured`` /
-``render_unmeasured``, and the request skeleton (``build_full_request``/``restrict_to_point``)
-each tool's ``build_request`` had its own copy of. The fleet-ingestion tools
-(``supply_ripple``, ``starved_hot_corner``) share ``render`` and the record front matter too,
-and stage their raw evidence through ``stage_raw``. Per-script pieces (``derive``, ``checks``,
+``power_retention``, ``liveness_sampler_power``): the "emit request / run / record / analyze"
+layer that was identical in each, plus the ``plan | emit | run | record [| summarize] |
+analyze`` CLI front end (``build_parser``/``main``) that was copy-pasted with it, the record
+front-matter skeleton (``render_header`` and friends) that was re-typed in each tool's
+``render_measured`` / ``render_unmeasured``, and the request skeleton
+(``build_full_request``/``restrict_to_point``) each tool's ``build_request`` had its own copy
+of. The fleet-ingestion tools (``supply_ripple``, ``starved_hot_corner``) share ``render`` and
+the record front matter too, and stage their raw evidence through ``stage_raw``. The ``klt
+sim`` request tools (``fs_sf_capture``, ``supply_ripple``, ``starved_hot_corner``,
+``mc_yield_campaign``) share the front end's ``plan | emit | run | analyze`` skeleton through
+``build_request_parser`` / ``request_main``. Per-script pieces (``derive``, ``checks``,
 ``parse_only``, each tool's measurements and the Result / Caveats / reproduce prose) stay in
 the tools; they differ for real. Everything here either is pure or takes the per-script
 pieces as arguments, so each tool's emitted requests and minted records are unchanged.
@@ -332,6 +334,33 @@ def cmd_analyze(paths: list[str], as_json: bool, *, analyse_report: Callable, ta
     return 0
 
 
+AddParser = Callable[..., argparse.ArgumentParser]
+Dispatch = Callable[[argparse.Namespace], int]
+
+
+def add_klt_argument(parser: argparse.ArgumentParser) -> None:
+    """``--klt`` as every ``run`` (and ``run-set``) declares it, help included.
+
+    The help had drifted between the copies that were pasted into each tool -- one appended
+    a clause about a pinned fleet runner, two carried none -- and each new tool copied
+    whichever sibling was nearest (issue #1193). Declared once, it cannot drift again.
+    """
+    parser.add_argument("--klt", default="klt", dest="klt_cmd",
+                        help="klt command; e.g. 'uvx --from klayout-tools==X.Y.Z klt'")
+
+
+def _plan_emit(add_parser: AddParser) -> None:
+    add_parser("plan")
+    e = add_parser("emit")
+    e.add_argument("--check", action="store_true")
+
+
+def _analyze(add_parser: AddParser) -> None:
+    a = add_parser("analyze")
+    a.add_argument("reports", nargs="+")
+    a.add_argument("--json", action="store_true")
+
+
 def build_parser(doc: str | None, *, only_example: str, has_summarize: bool = True) -> argparse.ArgumentParser:
     """The power tools' CLI: ``plan | emit | run | record [| summarize] | analyze``.
 
@@ -342,23 +371,18 @@ def build_parser(doc: str | None, *, only_example: str, has_summarize: bool = Tr
     """
     ap = argparse.ArgumentParser(description=(doc or "").split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("plan")
-    e = sub.add_parser("emit")
-    e.add_argument("--check", action="store_true")
+    _plan_emit(sub.add_parser)
     r = sub.add_parser("run")
     r.add_argument("--outdir", required=True)
     r.add_argument("--only", help=f"ONE grid point PROCESS/TEMP_C/VDD (e.g. {only_example}): a local debug probe")
     r.add_argument("--backend", default="batch", choices=("batch", "local"))
-    r.add_argument("--klt", default="klt", dest="klt_cmd",
-                   help="klt command; e.g. 'uvx --from klayout-tools==X.Y.Z klt'")
+    add_klt_argument(r)
     rec = sub.add_parser("record", help="mint append-only records from klt reports")
     rec.add_argument("reports", nargs="+")
     rec.add_argument("--note", default="", help="prose appended to an UNMEASURED record")
     if has_summarize:
         sub.add_parser("summarize", help="tables over the committed records, for the characterization report")
-    a = sub.add_parser("analyze")
-    a.add_argument("reports", nargs="+")
-    a.add_argument("--json", action="store_true")
+    _analyze(sub.add_parser)
     return ap
 
 
@@ -384,3 +408,69 @@ def main(argv: list[str] | None, *, doc: str | None, only_example: str, plan_tex
     if args.cmd == "summarize" and cmd_summarize is not None:
         return cmd_summarize()
     return cmd_analyze(args.reports, args.json)
+
+
+def build_request_parser(doc: str | None, *, grid_choices: Sequence[str] | None = None,
+                         grid_default: str | None = None,
+                         add_extra: Callable[[AddParser], None] | None = None,
+                         has_analyze: bool = True) -> argparse.ArgumentParser:
+    """The ``klt sim`` request tools' CLI: ``plan | emit | run | [<extra>] | analyze``.
+
+    ``fs_sf_capture``, ``supply_ripple``, ``starved_hot_corner`` and ``mc_yield_campaign``
+    each carried a copy of this skeleton (issue #1193), as the power tools once did theirs.
+    What differed is what the arguments say: ``run`` takes a positional request ``name``, or
+    ``--grid`` with ``grid_choices`` and ``grid_default`` in its place; ``add_extra`` declares
+    the tool's one extra subcommand (``ingest`` or ``run-set``, between ``run`` and
+    ``analyze``) through ``sub.add_parser``; ``has_analyze=False`` is a tool without an
+    ``analyze`` subcommand. Subcommands, flags, defaults and choices are as each copy had
+    them, declared in the same order (argparse's missing-argument message lists them in that
+    order, so it is part of the CLI too); only the ``--klt`` help is unified
+    (``add_klt_argument``).
+    """
+    ap = argparse.ArgumentParser(description=(doc or "").split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    _plan_emit(sub.add_parser)
+    r = sub.add_parser("run")
+    if grid_choices is None:
+        r.add_argument("name")
+    r.add_argument("--outdir", required=True)
+    r.add_argument("--backend", default="batch", choices=("batch", "local"))
+    add_klt_argument(r)
+    if grid_choices is not None:
+        r.add_argument("--grid", default=grid_default, choices=grid_choices)
+    if add_extra is not None:
+        add_extra(sub.add_parser)
+    if has_analyze:
+        _analyze(sub.add_parser)
+    return ap
+
+
+def request_main(argv: list[str] | None, *, doc: str | None, plan_text: Callable[[], str],
+                 cmd_emit: Callable[[bool], int], run: Dispatch,
+                 cmd_analyze: Callable[..., int] | None = None,
+                 extra: tuple[Callable[[AddParser], None], Dispatch] | None = None,
+                 grid_choices: Sequence[str] | None = None, grid_default: str | None = None) -> int:
+    """Parse ``argv`` with ``build_request_parser`` and dispatch to the tool's own commands.
+
+    ``cmd_emit`` and ``cmd_analyze`` are called the way every tool defines them. ``run`` and
+    ``extra`` take the parsed namespace instead: each tool's own ``cmd_run`` / ``cmd_ingest``
+    / ``cmd_run_set`` has its own signature, and those names are the surface the sim tests
+    drive directly, so the tool adapts them (a ``lambda``) rather than this guessing.
+    ``extra`` is ``(add_extra, run_extra)``: the pair ``build_request_parser`` needs for the
+    tool's one extra subcommand and its dispatch. ``cmd_analyze=None`` is a tool without an
+    ``analyze`` subcommand.
+    """
+    add_extra, run_extra = extra if extra is not None else (None, None)
+    ap = build_request_parser(doc, grid_choices=grid_choices, grid_default=grid_default,
+                              add_extra=add_extra, has_analyze=cmd_analyze is not None)
+    args = ap.parse_args(argv)
+    if args.cmd == "plan":
+        print(plan_text())
+        return 0
+    if args.cmd == "emit":
+        return cmd_emit(args.check)
+    if args.cmd == "run":
+        return run(args)
+    if args.cmd == "analyze":
+        return cmd_analyze(args.reports, args.json)
+    return run_extra(args)
