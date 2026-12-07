@@ -131,6 +131,20 @@ class CorpusTests(unittest.TestCase):
                     contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(hro.main(["--check"]), 1)
 
+    def test_sampler_charge_is_read_at_the_power_corner(self) -> None:
+        # A-post prices the flops at the power-binding corner, so its charge is
+        # that corner's own record, whichever liveness record is newest (#810);
+        # a corner with no record falls back to the newest one.
+        glob = "*-sampler-core-liveness-active-[0-9]*.md"
+        recs = hro.current_records(sizing.RECORDS, glob, make=sizing.Record)
+        hot = next(r for r in recs if r.corner == "ff/-40/3.63")
+        oldest = recs[0]
+        with mock.patch.object(hro, "current_records", return_value=list(reversed(recs))):
+            self.assertIs(hro.sampler_charge_record("ff/-40/3.63"), hot)
+            self.assertIs(hro.sampler_charge_record("xx/0/0.00"), oldest)
+        self.assertEqual(self.s["sampler_q_record"], hot.stem)
+        self.assertEqual(self.s["sampler_q_corner"], "ff/-40/3.63")
+
 
 if __name__ == "__main__":
     unittest.main()
