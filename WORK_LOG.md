@@ -1,6 +1,6 @@
 # Work Log
 
-Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-05.
+Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-06.
 Earlier history remains available in GitHub. Entries record repository activity,
 not independent verification of the claims in issue or PR titles.
 
@@ -10,6 +10,10 @@ not independent verification of the claims in issue or PR titles.
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 
 ## Entries
+
+### 2026-12-06
+
+- **PR #992**: ci: build the fleet-pinned xschem 3.4.7 from source in pdk-nightly
 
 ### 2026-12-05
 
