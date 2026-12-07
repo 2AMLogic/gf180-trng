@@ -772,6 +772,41 @@ class DigitalDefPinReader(unittest.TestCase):
             self.assertEqual(list(interregion.digital_pin_def_nets()),
                              ["clk", "ring_bit[0]", "vss"])
 
+    # -- comments, wrapped openers, orientation tokens (review of #1200) ------
+
+    def test_a_comment_never_moves_a_signal_placement(self):
+        text = self.DEF.replace(
+            "    - clk + NET clk",
+            "    # previous + PLACED ( 2000 520 ) N\n    - clk + NET clk")
+        self.assertEqual(interregion.digital_pin_positions(self._parsed(text))["clk"],
+                         (2.0, 0.26))
+        inline = self.DEF.replace("+ PLACED ( 4000 520 ) N ;",
+                                  "# + PLACED ( 2000 520 ) N\n        + PLACED ( 4000 520 ) N ;")
+        self.assertEqual(interregion.digital_pin_positions(self._parsed(inline))["clk"],
+                         (2.0, 0.26))
+
+    def test_a_comment_never_supplies_a_supply_placement(self):
+        text = self.DEF.replace(
+            self.VSS_FIXED,
+            "# + FIXED ( 2000 3000 ) S\n        " + self.VSS_FIXED)
+        self.assertEqual(interregion.digital_pdn_strap_bands("vss", self._parsed(text)),
+                         [(3.5, 1.25, 4.5, 1.3), (3.5, 1.48, 4.5, 1.52)])
+
+    def test_an_opener_wrapped_after_its_dash_is_still_read(self):
+        text = self.DEF.replace("    - vss + NET vss", "    -\n      vss + NET vss") \
+                       .replace("    - clk + NET clk", "    -\n      clk\n      + NET clock_alias")
+        self.assertEqual(list(interregion._digital_def_pins(text)),
+                         ["clk", "ring_bit[0]", "vss"])
+        self.assertEqual(len(interregion.digital_pdn_strap_bands("vss", self._parsed(text))), 2)
+        with mock.patch.object(Path, "read_text", return_value=text):
+            self.assertEqual(interregion.digital_pin_def_nets()["clk"], "clock_alias")
+
+    def test_an_orientation_token_must_be_exactly_north(self):
+        for token in ("N90", "N1", "NX"):
+            text = self.DEF.replace(self.VSS_FIXED, f"+ FIXED ( 8000 3000 ) {token} ;")
+            self.assertIn("has no `+ FIXED (...) N` placement",
+                          self._bands_refusal(text), token)
+
     # -- the signal placements ---------------------------------------------
 
     def test_positions_take_the_placement_whatever_the_orientation(self):

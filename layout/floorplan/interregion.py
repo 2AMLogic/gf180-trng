@@ -601,10 +601,14 @@ def cs_anchors(east_edge_um: float) -> dict[str, tuple]:
     return anchors
 
 
-#: A PINS entry opens with a `- <name>` line; any whitespace separates the
-#: two, so the entry name is read the same way whichever whitespace the
-#: emitted DEF uses.
-_DEF_PIN_ENTRY_RE = re.compile(r"-\s+(\S+)")
+#: A PINS entry opens with a `-` at the start of a line, then the name after
+#: any whitespace -- a line break included, so an entry whose name wraps onto
+#: the next line is read the same as one that does not.
+_DEF_PIN_ENTRY_RE = re.compile(r"^[ \t]*-\s+(\S+)", re.MULTILINE)
+#: A DEF comment runs from an unescaped `#` to the end of its line.
+_DEF_COMMENT_RE = re.compile(r"(?<!\\)#.*")
+_DEF_PINS_OPEN_RE = re.compile(r"^[ \t]*PINS\s.*$", re.MULTILINE)
+_DEF_PINS_END_RE = re.compile(r"^[ \t]*END PINS", re.MULTILINE)
 
 
 def _digital_def_pins(text: str) -> dict[str, str]:
@@ -613,33 +617,27 @@ def _digital_def_pins(text: str) -> dict[str, str]:
     views share (`digital_pin_positions`, `digital_pdn_strap_bands` and
     `digital_pin_def_nets`, #1195).
 
-    An entry is the text from its own `- <name> ...` opening line up to the
-    next entry's. The section header, its `END PINS` line and every entry
-    opening are recognised with indentation ignored (the committed DEF
-    indents by four spaces; that is read, not assumed), so a change to how
-    the section is emitted is one edit here rather than one per view. What
-    an entry has to declare is each view's own check; this only bounds it.
-    A section that is missing or never closed is refused here for every
-    view alike -- the signal view used to read an unclosed one to the end
-    of the file, the other two already refused it.
+    DEF comments are removed first, so a commented-out placement or entry
+    is never read as a statement. An entry is the text from its own
+    `- <name> ...` opener up to the next entry's; the opener's name may sit
+    on a later line than its dash. The section header, its `END PINS` line
+    and every opener are recognised with indentation ignored (the committed
+    DEF indents by four spaces; that is read, not assumed). What an entry has
+    to declare is each view's own check; this only bounds it. A section that
+    is missing or never closed is refused here for every view alike.
     """
+    text = _DEF_COMMENT_RE.sub("", text)
+    opened = _DEF_PINS_OPEN_RE.search(text)
+    closed = _DEF_PINS_END_RE.search(text, opened.end()) if opened else None
+    if not opened or not closed:
+        raise WiringError(f"{DIGITAL_DEF} has no readable PINS section")
+    body = text[opened.end():closed.start()]
+    openers = list(_DEF_PIN_ENTRY_RE.finditer(body))
     entries: dict[str, str] = {}
-    current: str | None = None
-    in_pins = False
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not in_pins:
-            in_pins = stripped.startswith("PINS ")
-            continue
-        if stripped.startswith("END PINS"):
-            return entries
-        opener = _DEF_PIN_ENTRY_RE.match(stripped)
-        if opener:
-            current = opener.group(1)
-            entries[current] = line
-        elif current is not None:
-            entries[current] += f"\n{line}"
-    raise WiringError(f"{DIGITAL_DEF} has no readable PINS section")
+    for i, opener in enumerate(openers):
+        end = openers[i + 1].start() if i + 1 < len(openers) else len(body)
+        entries[opener.group(1)] = body[opener.start():end].rstrip("\n")
+    return entries
 
 
 class _DefPins(NamedTuple):
@@ -668,7 +666,7 @@ def _read_digital_def() -> _DefPins:
 #: would place the `PORT` rectangles that reader translates at coordinates
 #: this simple translate-only arithmetic would get wrong.
 _DEF_PIN_PLACEMENT_RE = re.compile(
-    r"\+\s*(?:FIXED|PLACED)\s*\(\s*(-?\d+)\s+(-?\d+)\s*\)(?:\s*([A-Za-z]+))?"
+    r"\+\s*(?:FIXED|PLACED)\s*\(\s*(-?\d+)\s+(-?\d+)\s*\)(?:\s*([A-Za-z0-9_]+))?"
 )
 
 
