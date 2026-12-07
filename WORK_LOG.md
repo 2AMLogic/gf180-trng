@@ -14,7 +14,6 @@ not independent verification of the claims in issue or PR titles.
 ### 2026-12-06
 
 - **PR #992**: ci: build the fleet-pinned xschem 3.4.7 from source in pdk-nightly
-- **Issue #991** (closed): xschem pin migration: migrate gf180-trng to the fleet 3.4.7
 
 ### 2026-12-05
 
