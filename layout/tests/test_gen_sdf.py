@@ -71,12 +71,12 @@ LIB_PATHS = {
     "liberty": Path(f"/pdk/libs.ref/{LIB}/lib/{LIB}__ss_125C_3v00.lib"),
 }
 
-#: Stands in for OpenROAD's Tcl commands under `tclsh`: each announces itself
-#: on stdout, `get_ports` echoes its argument, and `write_sdf` writes the
-#: file its last argument names. The last line runs the generated script.
+#: Stands in for OpenROAD's Tcl commands under `tclsh`. Library reads log
+#: the filename they received and `write_sdf` writes to its last argument.
+#: The last line runs the generated script.
 OPENROAD_STUBS = """\
-proc read_lef {args} {puts "STUB read_lef"}
-proc read_liberty {args} {puts "STUB read_liberty"}
+proc read_lef {path} {puts "STUB read_lef $path"}
+proc read_liberty {path} {puts "STUB read_liberty $path"}
 proc read_verilog {args} {puts "STUB read_verilog"}
 proc link_design {args} {puts "STUB link_design"}
 proc get_ports {args} {return $args}
@@ -190,7 +190,7 @@ class MalformedInputTests(unittest.TestCase):
 
 class WriteTclTests(unittest.TestCase):
     """By inspection: the generated Tcl guards every PDK input before the
-    first library read (#1190), and the flow after it is unchanged."""
+    first library read (#1190), then runs the SDF export commands in order."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -220,24 +220,20 @@ class WriteTclTests(unittest.TestCase):
         self.assertIn('puts "FAIL: not visible to openroad (${_role}): ${_path}"', head)
         self.assertIn("exit 1", head)
 
-    def test_the_flow_after_the_checks_is_unchanged(self):
+    def test_the_flow_after_the_checks_runs_in_order(self):
         flow = [line for line in self.lines if line.startswith((
             "read_", "link_", "create_", "write_",
         ))]
         self.assertEqual(flow, [
-            f"read_lef {LIB_PATHS['tech_lef']}",
-            f"read_lef {LIB_PATHS['cell_lef']}",
-            f"read_liberty {LIB_PATHS['liberty']}",
-            f"read_verilog {gen_sdf.NETLIST_PATH}",
+            f'read_lef "{LIB_PATHS["tech_lef"]}"',
+            f'read_lef "{LIB_PATHS["cell_lef"]}"',
+            f'read_liberty "{LIB_PATHS["liberty"]}"',
+            f'read_verilog "{gen_sdf.NETLIST_PATH}"',
             f"link_design {gen_sdf.HDL_TOPLEVEL}",
             f"create_clock -name {gen_sdf.CLOCK_PORT} -period "
             f"{gen_sdf.CLOCK_PERIOD_NS} [get_ports {gen_sdf.CLOCK_PORT}]",
-            f"write_sdf -divider . -include_typ {self.raw_sdf_path}",
+            f'write_sdf -divider . -include_typ "{self.raw_sdf_path}"',
         ])
-
-    def test_each_path_is_a_braced_list_element(self):
-        lines = gen_sdf._visibility_checks({"liberty": Path("/a b/x$.lib")})
-        self.assertIn("{liberty} {/a b/x$.lib}", lines[0])
 
 
 class OpenstaLaunchTests(unittest.TestCase):
@@ -273,27 +269,19 @@ class VisibilityCheckTclTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
-        lib_dir = root / "pdk" / "libs.ref" / LIB
-        self.paths = {
-            "tech_lef": lib_dir / "techlef" / f"{LIB}__{gen_sdf.TECH_LEF_CORNER}.tlef",
-            "cell_lef": lib_dir / "lef" / f"{LIB}.lef",
-            "liberty": lib_dir / "lib" / f"{LIB}__{gen_sdf.CORNER}.lib",
-        }
-        for path in self.paths.values():
-            path.parent.mkdir(parents=True)
-            path.write_text("# stub\n")
-        netlist = root / "netlist.v"
+        self.root = Path(tmp.name)
+        self.resolve_pdk = mock.Mock()
+        netlist = self.root / "netlist.v"
         netlist.write_text(f"module {gen_sdf.HDL_TOPLEVEL}(); endmodule\n")
-        self.work_dir = root / "work"
+        self.work_dir = self.root / "work"
         self.work_dir.mkdir()
-        self.stubs = root / "openroad_stubs.tcl"
+        self.stubs = self.root / "openroad_stubs.tcl"
         self.stubs.write_text(OPENROAD_STUBS)
         self.hidden = []
         self.transcript = ""
         self._real_run = subprocess.run
         for target, value in (
-            ("resolve_pdk", mock.Mock(return_value=types.SimpleNamespace(path=root / "pdk"))),
+            ("resolve_pdk", self.resolve_pdk),
             ("NETLIST_PATH", netlist),
             ("WORK_DIR", self.work_dir / "gen-sdf"),
         ):
@@ -303,6 +291,15 @@ class VisibilityCheckTclTests(unittest.TestCase):
         patcher = mock.patch.object(subprocess, "run", self._run_as_tclsh)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def _create_pdk(self, directory):
+        pdk = types.SimpleNamespace(path=self.root / directory)
+        self.resolve_pdk.return_value = pdk
+        paths = gen_sdf._lib_paths(pdk)
+        for path in paths.values():
+            path.parent.mkdir(parents=True)
+            path.write_text("# stub\n")
+        return paths
 
     def _run_as_tclsh(self, cmd, **kwargs):
         if cmd[0] != "openroad":
@@ -314,33 +311,45 @@ class VisibilityCheckTclTests(unittest.TestCase):
         return done
 
     def test_all_three_visible_reaches_the_sdf_write(self):
-        raw_sdf_path = gen_sdf._run_opensta(self.work_dir)
-        self.assertEqual(raw_sdf_path.read_text(), '(DELAYFILE (SDFVERSION "3.0"))\n')
-        for command in ("read_lef", "read_liberty", "link_design", "write_sdf"):
-            self.assertIn(f"STUB {command}", self.transcript)
+        for directory in ("pdk", "pdk{A", "pdk}B", r'pdk [with] $special "\name'):
+            with self.subTest(directory=directory):
+                paths = self._create_pdk(directory)
+                raw_sdf_path = gen_sdf._run_opensta(self.work_dir)
+                self.assertEqual(
+                    raw_sdf_path.read_text(), '(DELAYFILE (SDFVERSION "3.0"))\n',
+                )
+                self.assertEqual(self.transcript.splitlines()[:3], [
+                    f"STUB read_lef {paths['tech_lef']}",
+                    f"STUB read_lef {paths['cell_lef']}",
+                    f"STUB read_liberty {paths['liberty']}",
+                ])
+                self.assertIn("STUB write_sdf", self.transcript)
 
     def test_a_hidden_tech_lef_stops_the_run_before_any_library_read(self):
-        self.hidden = [self.paths["tech_lef"]]
-        with self.assertRaises(gen_sdf.SdfError) as caught:
-            gen_sdf._run_opensta(self.work_dir)
-        message = str(caught.exception)
-        self.assertIn("openroad exited 1", message)
-        self.assertIn(
-            f"FAIL: not visible to openroad (tech_lef): {self.paths['tech_lef']}",
-            message,
-        )
-        self.assertNotIn("STUB read_", self.transcript)
-        self.assertFalse((self.work_dir / "raw.sdf").exists())
+        for directory in ("pdk", "pdk{A", "pdk}B"):
+            with self.subTest(directory=directory):
+                tech_lef = self._create_pdk(directory)["tech_lef"]
+                self.hidden = [tech_lef]
+                with self.assertRaises(gen_sdf.SdfError) as caught:
+                    gen_sdf._run_opensta(self.work_dir)
+                self.assertIn("openroad exited 1", str(caught.exception))
+                self.assertIn(
+                    f"FAIL: not visible to openroad (tech_lef): {tech_lef}",
+                    self.transcript.splitlines(),
+                )
+                self.assertNotIn("STUB read_", self.transcript)
+                self.assertFalse((self.work_dir / "raw.sdf").exists())
 
     def test_check_reports_an_environment_failure_naming_the_hidden_path(self):
-        self.hidden = [self.paths["liberty"]]
+        liberty = self._create_pdk("pdk}B")["liberty"]
+        self.hidden = [liberty]
         stderr = io.StringIO()
         with mock.patch.object(gen_sdf, "_check_environment", return_value=[]), \
              contextlib.redirect_stderr(stderr):
             status = gen_sdf.check()
         self.assertEqual(status, gen_sdf.EXIT_ENVIRONMENT)
         self.assertIn(
-            f"FAIL: not visible to openroad (liberty): {self.paths['liberty']}",
+            f"FAIL: not visible to openroad (liberty): {liberty}",
             stderr.getvalue(),
         )
 

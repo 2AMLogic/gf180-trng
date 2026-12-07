@@ -248,6 +248,15 @@ def _lib_paths(pdk) -> dict[str, Path]:
     }
 
 
+def _tcl_path(path: Path) -> str:
+    """Encode a path as a literal double-quoted Tcl word."""
+    escapes = str.maketrans({
+        "\\": r"\\", '"': r'\"', "$": r"\$", "[": r"\[",
+        "\n": r"\n", "\r": r"\r",
+    })
+    return '"' + str(path).translate(escapes) + '"'
+
+
 def _visibility_checks(paths: dict[str, Path]) -> list[str]:
     """Tcl lines that stop the run before any library read when one of
     `paths` is not visible *inside the OpenROAD runtime* (#1190).
@@ -259,12 +268,12 @@ def _visibility_checks(paths: dict[str, Path]) -> list[str]:
     Checked here, first thing in the script, that surfaces as one line
     naming the unavailable path and a non-zero exit -- which `_run_opensta`
     carries into its `SdfError` -- instead of an opaque OpenSTA error
-    halfway through `read_lef`. Each path is a braced list element, so it
-    is never re-parsed as Tcl.
+    halfway through `read_lef`. Tcl's `list` command preserves the words
+    as separate elements, including paths containing literal braces.
     """
-    pairs = " ".join(f"{{{name}}} {{{path}}}" for name, path in paths.items())
+    pairs = " ".join(f"{name} {_tcl_path(path)}" for name, path in paths.items())
     return [
-        f"foreach {{_role _path}} {{{pairs}}} {{",
+        f"foreach {{_role _path}} [list {pairs}] {{",
         "    if {![file isfile ${_path}]} {",
         '        puts "FAIL: not visible to openroad (${_role}): ${_path}"',
         "        exit 1",
@@ -279,14 +288,14 @@ def _write_tcl(tcl_path: Path, *, liberty: Path, tech_lef: Path, cell_lef: Path,
         *_visibility_checks(
             {"tech_lef": tech_lef, "cell_lef": cell_lef, "liberty": liberty}
         ),
-        f"read_lef {tech_lef}",
-        f"read_lef {cell_lef}",
-        f"read_liberty {liberty}",
-        f"read_verilog {NETLIST_PATH}",
+        f"read_lef {_tcl_path(tech_lef)}",
+        f"read_lef {_tcl_path(cell_lef)}",
+        f"read_liberty {_tcl_path(liberty)}",
+        f"read_verilog {_tcl_path(NETLIST_PATH)}",
         f"link_design {HDL_TOPLEVEL}",
         f"create_clock -name {CLOCK_PORT} -period {CLOCK_PERIOD_NS} "
         f"[get_ports {CLOCK_PORT}]",
-        f"write_sdf -divider . -include_typ {raw_sdf_path}",
+        f"write_sdf -divider . -include_typ {_tcl_path(raw_sdf_path)}",
     ]
     tcl_path.write_text("\n".join(lines) + "\n")
 
