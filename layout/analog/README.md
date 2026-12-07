@@ -100,7 +100,8 @@ specs name the region differently, because the two streams differ:
 
 The boxes were derived from the stream, not drawn by hand:
 
-1. `extent − merged Nwell`; keep the polygon that interacts with Comp.
+1. `extent − merged Nwell`; keep the polygon that interacts with Comp drawn
+   outside Nwell.
 2. Cut it into strips at each distinct y of its vertices (nine values,
    from -0.93 to 15.95 µm). Inside a strip the polygon is a union of
    x-intervals, each one box: 44.
@@ -112,31 +113,26 @@ The union of the 22 boxes is the polygon exactly (both differences are
 empty) and the boxes are disjoint (their areas sum to the polygon's
 4888.5876 µm²). Every Comp shape outside Nwell — 64 merged shapes,
 46.7104 µm², which include the twelve P+ substrate taps — lies inside
-them, and the pocket does not. Re-verify the committed list against the
-committed stream (needs the `klayout` Python module):
+them, and the pocket does not. A committed driver re-derives all of that
+from the stream on every run and fails when it no longer holds (#1209):
 
-```python
-import json
-import klayout.db as kdb
-
-ly = kdb.Layout()
-ly.read("layout/blocks/combiner_sampler/combiner_sampler.gds")
-top, um = ly.top_cell(), ly.dbu
-layer = lambda l, d: kdb.Region(top.begin_shapes_rec(ly.find_layer(l, d))).merged()
-nwell, comp, extent = layer(21, 0), layer(22, 0), kdb.Region(top.bbox())
-polygon = kdb.Region(next(p for p in (extent - nwell).merged().each()
-                         if not comp.interacting(kdb.Region(p)).is_empty()))
-spec = json.load(open("layout/analog/erc-supply-spec-combiner_sampler.json"))
-boxes = [kdb.Box(round(l / um), round(b / um), round(r / um), round(t / um))
-         for l, b, r, t in spec["ties"][1]["well_boxes"]]
-region = kdb.Region(boxes).merged()
-assert (region - polygon).is_empty() and (polygon - region).is_empty()
-assert sum(b.area() for b in boxes) == polygon.area()
-assert ((comp - nwell) - region).is_empty()
+```sh
+python3 layout/analog/check_combiner_sampler_well_boxes.py --check --require-tools
 ```
 
-The three assertions are, in order: the boxes cover the polygon exactly;
-no two boxes overlap; every Comp shape outside Nwell is inside the boxes.
+The three properties are, in order: the boxes equal the Comp-bearing
+polygon exactly (both differences empty, in integer database units, with
+the boxes rounded the way `klt erc` rounds them); no two boxes share
+interior area, and their areas sum to the polygon's; every Comp shape
+outside Nwell lies inside the boxes. The driver also fails when the
+complement has no Comp-bearing polygon, or more than one: one box list
+describes one connected region. `--check` exits 1 on a mismatch, and
+`--require-tools` turns a missing `klayout` Python module into an exit 2
+instead of a skip. Without `--check` the driver prints the derivation and
+any property that does not hold and exits 0, which is how a new list is
+measured after the stream moves. It writes nothing. The PR-blocking check
+list runs it as `npm run check:analog-well-boxes`, where it self-skips
+without the module; the workflow's signoff job runs the strict form above.
 
 ### What the reports say, and what they do not
 

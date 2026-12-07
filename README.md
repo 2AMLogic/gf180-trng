@@ -381,6 +381,16 @@ what letting copies of the list drift used to cost):
 - **`npm run check:digital-tap-distance`** — tap-distance report freshness
   (`layout/digital/tap_distance.py --check`, #458); it prints that the
   `klayout` module is missing and skips when it is absent;
+- **`npm run check:analog-well-boxes`** — the combiner/sampler
+  `substrate_tap` `well_boxes` assertion re-derived from the committed
+  stream (`layout/analog/check_combiner_sampler_well_boxes.py --check`,
+  #1209): `klt erc` grades whatever boxes the spec carries, so this fails
+  when they no longer equal the one Comp-bearing polygon of the stream's
+  Nwell complement, overlap each other, or leave Comp outside Nwell
+  uncovered. It prints that the `klayout` module is missing and skips when
+  it is absent; the workflow's signoff job, which has the module, runs
+  `layout/analog/check_combiner_sampler_well_boxes.py --check --require-tools`
+  behind an explicit `klayout.db` import, so a missing module fails there;
 - **`sim/selftest.sh --skip-unit-tests`** — whose PDK-dependent stages detect
   the missing PDK and skip themselves on a hosted runner; the flag omits its
   unit-test stage, which the list has already run as `npm run test` (#1191).
