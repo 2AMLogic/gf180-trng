@@ -1113,7 +1113,7 @@
       "files": [
         {
           "path": "sim/tb/ro-ring11-pex/README.md",
-          "sha256": "sha256:e0cf88c02c529aef141bf1d8c9693fff5b59613654fe135482b387d8a04fe2a3"
+          "sha256": "sha256:574b54de362d463ba78a061aad682043304b2df47e2c6d097b5db1ccf4ef8947"
         },
         {
           "path": "sim/tb/ro-ring11-pex/build_dut.py",
@@ -1130,6 +1130,54 @@
         {
           "path": "sim/tb/ro-ring11-pex/tb_ro_ring11_pex.sp",
           "sha256": "sha256:30cbbda9d340695edd4afdf4897f32afb24cca60627de842e79eb76f5f6f195c"
+        }
+      ]
+    },
+    "ro-ring11-pex-welltied": {
+      "invocation": {
+        "command": "python3 sim/tb/ro-ring11-pex-welltied/build_welltied.py --check",
+        "documented_in": "sim/tb/ro-ring11-pex-welltied/README.md"
+      },
+      "files": [
+        {
+          "path": "sim/tb/ro-ring11-pex-welltied/README.md",
+          "sha256": "sha256:73239f0d823a29753bee718ca735ba98c81f559665bc137bd40da14bc0da462f"
+        },
+        {
+          "path": "sim/tb/ro-ring11-pex-welltied/build_welltied.py",
+          "sha256": "sha256:490bb774f96be34c904b258e775e4f68e62edcebd13fa96dadbd20f50cd584b8"
+        },
+        {
+          "path": "sim/tb/ro-ring11-pex-welltied/floating-baseline/request.json",
+          "sha256": "sha256:b87d0357ef7680061725a62704568ba87c3c01c4fb9f8035b0c1c2e477c8ae2c"
+        },
+        {
+          "path": "sim/tb/ro-ring11-pex-welltied/floating-baseline/ro_ring11.extracted.spice",
+          "sha256": "sha256:39739d9926aa9fe15a3c1379bf7384c98da3f07175a9bbbe795483195e55cc57"
+        },
+        {
+          "path": "sim/tb/ro-ring11-pex-welltied/floating-baseline/ro_ring11.pex.json",
+          "sha256": "sha256:64142305833931f0ae97cc25dc1b2132bcdd2331d28a6194c8cfa7f2134f45ec"
+        },
+        {
+          "path": "sim/tb/ro-ring11-pex-welltied/floating-baseline/tb_ro_ring11_pex.sp",
+          "sha256": "sha256:b17054c889c886fbe821627e7d41ae82d2a06c87a1e5c0b6ac279e3354ea052a"
+        },
+        {
+          "path": "sim/tb/ro-ring11-pex-welltied/request.json",
+          "sha256": "sha256:ebdc4644afeb7e1823992988a6d177be1770e63706c4a27dc257db04410c8147"
+        },
+        {
+          "path": "sim/tb/ro-ring11-pex-welltied/ro_ring11.welltied.extracted.spice",
+          "sha256": "sha256:4918acbecd8f54cf53c2b467bb62da0504d8b74b9c8e8c866e8499cd0a23073b"
+        },
+        {
+          "path": "sim/tb/ro-ring11-pex-welltied/tb_ro_ring11_pex_welltied.sp",
+          "sha256": "sha256:93610c20276fd5bbc4f85e0765aac783b61812a09a47e99fd940895eba50a1ed"
+        },
+        {
+          "path": "sim/tb/ro-ring11-pex-welltied/write_records.py",
+          "sha256": "sha256:651a34d6deb636c412d643e2bc9e83a6d78f6cf99c6829d69a4e5cd282f7152c"
         }
       ]
     },
@@ -1652,7 +1700,7 @@
   "cold_start_docs": [
     {
       "path": "README.md",
-      "sha256": "sha256:f468fccd03ca06f8ffa548513b94c06b490874e1b2ae3cb7b21ac39979ed17ba"
+      "sha256": "sha256:ea2087734207ce701e5f32396ab4a68a612c387301a9b896b1b38ac81e12a278"
     },
     {
       "path": "sim/README.md",
