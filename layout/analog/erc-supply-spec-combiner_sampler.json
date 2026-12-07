@@ -57,8 +57,46 @@
       "kind": "supply"
     }
   ],
-  "ties_disclosure": {
-    "kind": "unexpressible",
-    "reason": "This stream draws no Nplus/Pplus (31/0, 32/0) or LVPWELL (204/0) layer, so a well tap cannot be told from source/drain diffusion by layer, and the committed reference netlist (layout/blocks/combiner_sampler/combiner_sampler.spice) gives every PMOS an anonymous floating well (NWELL_FLOAT_*) and every NMOS the deck's vsubs global, so no drawn well tie exists to check. No ties[] is declared and erc.missing_tie is not computed: well-tie coverage and the vsubs body connection are unverified for this region, not passed."
-  }
+  "ties": [
+    {
+      "name": "nwell_tap",
+      "well_layer": "21/0",
+      "tap_layer": "22/0",
+      "tap_requires": ["32/0"],
+      "connect_to": "Metal1",
+      "net": "vdd"
+    },
+    {
+      "name": "substrate_tap",
+      "well_layer": null,
+      "well_boxes": [
+        [-0.5, -0.93, 35.19, 1.39],
+        [43.33, -0.93, 297.74, -0.71],
+        [43.33, -0.71, 84.08, 0.31],
+        [85.02, -0.71, 105.68, 0.53],
+        [106.62, -0.71, 144.97, 0.53],
+        [145.91, -0.71, 166.57, 0.53],
+        [167.51, -0.71, 205.86, 0.53],
+        [206.8, -0.71, 227.46, 0.53],
+        [228.4, -0.71, 266.75, 0.53],
+        [267.69, -0.71, 288.35, 0.53],
+        [289.29, -0.71, 297.74, 0.53],
+        [49.73, 0.31, 84.08, 1.47],
+        [110.62, 0.53, 144.97, 1.47],
+        [171.51, 0.53, 205.86, 1.47],
+        [232.4, 0.53, 266.75, 1.47],
+        [293.29, 0.53, 297.74, 1.47],
+        [-0.5, 1.39, -0.25, 2.33],
+        [3.17, 1.39, 9.42, 2.33],
+        [12.84, 1.39, 35.19, 1.69],
+        [49.73, 1.47, 297.74, 1.69],
+        [12.84, 1.69, 297.74, 2.33],
+        [-0.5, 2.33, 297.74, 15.95]
+      ],
+      "tap_layer": "22/0",
+      "tap_requires": ["31/0"],
+      "connect_to": "Metal1",
+      "net": "vss"
+    }
+  ]
 }

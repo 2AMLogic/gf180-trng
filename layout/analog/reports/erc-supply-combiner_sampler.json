@@ -1879,15 +1879,13 @@
       "erc.floating_gate:[\"gate7\"]",
       "erc.floating_gate:[\"gate8\"]",
       "erc.floating_gate:[\"gate9\"]",
+      "erc.missing_tie:[\"nwell_tap\"]",
+      "erc.missing_tie:[\"substrate_tap\"]",
       "erc.net_connectivity:[\"vdd\"]",
       "erc.net_connectivity:[\"vss\"]"
     ],
     "skipped": [],
     "inapplicable": [
-      {
-        "id": "erc.missing_tie:[]",
-        "reason": "ties_disclosed_unexpressible"
-      },
       {
         "id": "erc.supply_short",
         "reason": "substrate_continuity_not_modelled"
@@ -1896,20 +1894,24 @@
     "unknown": [],
     "nothing_checked": false,
     "nothing_checked_reasons": [],
-    "missing_tie_checked": false,
+    "missing_tie_checked": true,
     "checked_by_assertion": [],
-    "checked_by_well_assertion": [],
-    "layers_in_stream_without_declaration": [
-      "21/0",
-      "31/0",
-      "32/0"
+    "checked_by_well_assertion": [
+      "erc.missing_tie:[\"substrate_tap\"]"
     ],
-    "well_assertion_coverage": []
+    "layers_in_stream_without_declaration": [],
+    "well_assertion_coverage": [
+      {
+        "id": "erc.missing_tie:[\"substrate_tap\"]",
+        "tap_layer": "22/0",
+        "drawn_tap_area_um2": 98.9824,
+        "uncovered_tap_area_um2": 52.272,
+        "uncovered_tap_fraction": 0.528094,
+        "extent_uncovered_fraction": 0.028942
+      }
+    ]
   },
-  "ties_disclosure": {
-    "reason": "This stream draws no Nplus/Pplus (31/0, 32/0) or LVPWELL (204/0) layer, so a well tap cannot be told from source/drain diffusion by layer, and the committed reference netlist (layout/blocks/combiner_sampler/combiner_sampler.spice) gives every PMOS an anonymous floating well (NWELL_FLOAT_*) and every NMOS the deck's vsubs global, so no drawn well tie exists to check. No ties[] is declared and erc.missing_tie is not computed: well-tie coverage and the vsubs body connection are unverified for this region, not passed.",
-    "kind": "unexpressible"
-  },
+  "ties_disclosure": null,
   "provenance": {
     "klt_version": "0.9.0",
     "klt_git_commit": "5dbbad05ff42265c92a6f3d2f20d1bbcd2957d49",
@@ -1922,7 +1924,7 @@
       "role": "layout"
     },
     "spec": {
-      "content_hash": "sha256:ebf60a55787405b4f5e7196e79fbfb759c169a96ec5d3c9ded90b98377f5f7f3"
+      "content_hash": "sha256:ebc08510e31b8df1e5599f9f148c3becfcd9a07f2adebf2c4be6788e0b4e4c00"
     },
     "devices": [],
     "net_exclusions": [],

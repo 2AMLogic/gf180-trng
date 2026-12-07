@@ -14,7 +14,9 @@ No ngspice, no PDK, no ``klt``, no network. They cover:
 4. the committed measured record re-derived from its own raw report slice, so
    a record can never disagree with the arithmetic that claims to produce it;
 5. the idle scope (whole ``sampler_core``) and that ``--with-taps`` never adds
-   the historical liveness constant on top of the shipped term.
+   the historical liveness constant on top of the shipped term;
+6. the characterization note's whole-block comparison, held to
+   ``power_rollup.py``'s output at both rates (#1196).
 """
 
 from __future__ import annotations
@@ -308,6 +310,76 @@ class CommittedRecordTests(unittest.TestCase):
             self.assertEqual(rec.corner, corner)
             out = pr.liveness_active(rec, 1e6, 8e-15)
             self.assertGreater(out["p_flops_w"], 0)
+
+
+NOTE = SIM_DIR / "characterization-liveness-sampler-active-power.md"
+NOTE_RUNS = {
+    "historical": ["--rate", "1e6"],
+    "current": [],
+}
+
+#: (snippet in the note, rollup run, regex over that run's stdout)
+NOTE_QUOTED = [
+    ("338.1 µW at `ff_125C_3v60`/`rc-max`", "historical",
+     r"digital \(MEASURED-at-gate-level\): 338\.1 uW\s+\S+\s+\[ff_125C_3v60/rc-max,"),
+    ("530.7 µW without the samplers, **556.1 µW with them**", "historical",
+     r"tt/27/3\.30\s+without xsr1/xsr2\s+530\.7 uW -> with\s+556\.1 uW"),
+    ("5.1 % of the row's budget", "historical",
+     r"tt/27/3\.30\s+without xsr1/xsr2[^;]*; 5\.1% of the row\)"),
+    ("748.2 µW without the samplers, **809.8 µW with them**", "historical",
+     r"ff/-40/3\.63\s+without xsr1/xsr2\s+748\.2 uW -> with\s+809\.8 uW"),
+    ("(162.0 % of the row at the", "historical",
+     r"Worst active corner: ff/-40/3\.63\s*-> 809\.8 uW\s*= 162\.0%"),
+    ("479.8 µW, 96.0 %, at the ratified 2 kHz", "current",
+     r"Worst active corner: ff/-40/3\.63\s*-> 479\.8 uW\s*= 96\.0%"),
+]
+
+
+def _share(ratio: float) -> str:
+    return f"{ratio:.1%}".replace("%", " %")
+
+
+class NoteQuotesTheRollup(unittest.TestCase):
+    """The characterization note's whole-block comparison, held to the tool.
+
+    The note is an ordinary summary, not evidence, but its "What was measured"
+    section quotes ``power_rollup.py``'s like-for-like totals for both measured
+    corners. Those totals carry the digital term, which moves with every
+    digital rebuild (#709, #866) while the liveness term does not, and nothing
+    re-read the note when it moved: the first point's comparison went stale
+    twice unnoticed (#1196).
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.note = NOTE.read_text()
+        cls.out: dict[str, str] = {}
+        for key, argv in NOTE_RUNS.items():
+            proc = subprocess.run(
+                [sys.executable, str(SIM_DIR / "tools" / "power_rollup.py"), *argv],
+                capture_output=True, text=True, cwd=REPO_ROOT, check=False,
+            )
+            if proc.returncode != 0:
+                raise AssertionError(f"power_rollup.py {argv} exited {proc.returncode}:\n{proc.stderr}")
+            cls.out[key] = proc.stdout
+
+    def test_every_quoted_total_is_what_the_rollup_prints(self) -> None:
+        for snippet, run, pattern in NOTE_QUOTED:
+            with self.subTest(snippet=snippet):
+                self.assertIn(snippet, self.note, "note no longer quotes this figure")
+                self.assertRegex(self.out[run], pattern,
+                                 f"power_rollup.py {NOTE_RUNS[run]} no longer prints what the note quotes")
+
+    def test_the_percentages_are_the_totals_over_the_row(self) -> None:
+        """The rollup prints the with-samplers share of the row but not the
+        without-samplers one; both are the printed totals over the row."""
+        totals = re.search(r"tt/27/3\.30\s+without xsr1/xsr2\s+(\S+) uW -> with\s+(\S+) uW",
+                           self.out["historical"])
+        self.assertIsNotNone(totals, "the rollup no longer prints the tt/27/3.30 reconciliation")
+        without, with_ = (float(g) * 1e-6 / pr.ACTIVE_BUDGET_W for g in totals.groups())
+        self.assertIn(
+            f"({_share(with_)} of the 500 µW row; the sum without them was already "
+            f"{_share(without)})", self.note)
 
 
 class RecordFrontMatter(unittest.TestCase):
