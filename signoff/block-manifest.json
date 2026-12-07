@@ -16,11 +16,11 @@
     },
     "10.analog": {
       "file": "signoff/evidence/t1-item-10-analog.json",
-      "content_hash": "sha256:17f382f921e490debe9660d5ba4942845d4082f9dfb1726af9687e980729a575"
+      "content_hash": "sha256:ec09edde4ce7d0a45ec6e91ba6b9578d44fb2354e5bba956754dd8586f4e4ee8"
     },
     "10.digital": {
       "file": "signoff/evidence/t1-item-10-digital.json",
-      "content_hash": "sha256:7c794b362bcc644e97bb1adeae9150474e953f224e6b68298c12772d04715a85"
+      "content_hash": "sha256:a7a37f0a1511104fb422f8dc125a7ef44d6e14cad2c8d1d088261b7055e93f12"
     },
     "11.analog": [
       {
@@ -106,11 +106,11 @@
     },
     "9.analog": {
       "file": "signoff/evidence/t1-item-9-analog.json",
-      "content_hash": "sha256:1e2b4020310a1d651166327ee6512fed6e98ed7fb6d0b18053d5236bc6098809"
+      "content_hash": "sha256:e434faf66e6e59f85b61e0097e47f7790d29cc84b079054cc71d3816337a9e9f"
     },
     "9.digital": {
       "file": "signoff/evidence/t1-item-9-digital.json",
-      "content_hash": "sha256:dc28f9535229db1f128e9ac9783e5ec0ee1cabcb429ffe2c3861c7b982d531af"
+      "content_hash": "sha256:764a5b7247ee9b1a6593e10ad94ea15be56863e12f0a430c44565691dab68a83"
     }
   }
 }

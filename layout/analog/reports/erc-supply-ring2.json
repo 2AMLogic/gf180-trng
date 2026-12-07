@@ -773,15 +773,13 @@
       "erc.floating_gate:[\"gate7\"]",
       "erc.floating_gate:[\"gate8\"]",
       "erc.floating_gate:[\"gate9\"]",
+      "erc.missing_tie:[\"nwell_tap\"]",
+      "erc.missing_tie:[\"substrate_tap\"]",
       "erc.net_connectivity:[\"vddr\"]",
       "erc.net_connectivity:[\"vss\"]"
     ],
     "skipped": [],
     "inapplicable": [
-      {
-        "id": "erc.missing_tie:[]",
-        "reason": "ties_disclosed_unexpressible"
-      },
       {
         "id": "erc.supply_short",
         "reason": "substrate_continuity_not_modelled"
@@ -790,20 +788,15 @@
     "unknown": [],
     "nothing_checked": false,
     "nothing_checked_reasons": [],
-    "missing_tie_checked": false,
+    "missing_tie_checked": true,
     "checked_by_assertion": [],
-    "checked_by_well_assertion": [],
-    "layers_in_stream_without_declaration": [
-      "21/0",
-      "31/0",
-      "32/0"
+    "checked_by_well_assertion": [
+      "erc.missing_tie:[\"substrate_tap\"]"
     ],
+    "layers_in_stream_without_declaration": [],
     "well_assertion_coverage": []
   },
-  "ties_disclosure": {
-    "reason": "This stream draws no Nplus/Pplus (31/0, 32/0) or LVPWELL (204/0) layer, so a well tap cannot be told from source/drain diffusion by layer, and the committed reference netlist (layout/rings/ro_ring11/ro_ring11.spice and layout/rings/ro_ring11_ring2/ro_ring11_ring2.spice) gives every PMOS an anonymous floating well (NWELL_FLOAT_*) and every NMOS the deck's vsubs global, so no drawn well tie exists to check. No ties[] is declared and erc.missing_tie is not computed: well-tie coverage and the vsubs body connection are unverified for this region, not passed.",
-    "kind": "unexpressible"
-  },
+  "ties_disclosure": null,
   "provenance": {
     "klt_version": "0.9.0",
     "klt_git_commit": "5dbbad05ff42265c92a6f3d2f20d1bbcd2957d49",
@@ -816,7 +809,7 @@
       "role": "layout"
     },
     "spec": {
-      "content_hash": "sha256:d5478f8f0c1b51e8a3f7f6a9b0b5179d75b15da68c92779a84af2226acb7a2b6"
+      "content_hash": "sha256:4a6f73046f33f74206f384e8b3953ac6e58cd42c9a13415ce62199a1f554be77"
     },
     "devices": [],
     "net_exclusions": [],

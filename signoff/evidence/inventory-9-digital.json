@@ -286,7 +286,7 @@
   "cold_start_docs": [
     {
       "path": "README.md",
-      "sha256": "sha256:ea2087734207ce701e5f32396ab4a68a612c387301a9b896b1b38ac81e12a278"
+      "sha256": "sha256:a2f6214a4109624cbb24e2a2788c1c123cca1a19d224464e1ff7d128995352d2"
     },
     {
       "path": "sim/README.md",
