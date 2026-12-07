@@ -4,7 +4,7 @@ Snapshot of the GitHub label state. Operator priority does not override a
 dependency block or an operator-only decision.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-07T12:51:20Z (snapshot; compare against live labels)_
+_Generated: 2026-12-07T23:41:55Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -21,7 +21,6 @@ _None._
 
 `loom:important`; taken before unlabelled work.
 
-- **#701**: T1 item 11 (power delivery, analog): make the analog well/substrate ties declarable so the klt erc supply spec carries ties[]
 - **#718**: Refresh sim/signoff evidence after digital tapcell re-placement (DR-0029 inventory, evidence unit of #487) *(held)*
 - **#866**: pdk-nightly is red at the synthesis staleness guard, so the layout and floorplan freshness steps are skipped *(held)*
 
@@ -42,18 +41,13 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#412**: Re-read the T1 item 7 analog citation against the well-tied result (#339)
 - **#1026**: T1 item 6 (digital): commit the hash-bound not_applicable statement against the pinned 0.8.0 grader, or record the mixed-signal refusal upstream
-- **#1190**: Fold the nightly OpenROAD probe into SDF generation
-- **#1195**: Share the routed DEF pin reader across floorplan wiring and connectivity
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
 - **#1029**: feat(signoff): bind the item 6 digital not_applicable statement and record its refusal *(held)*
-- **#1194**: ci: fold the nightly OpenROAD probe into SDF generation
-- **#1203**: chore(loom): resync installed Loom to v0.20.103
 
 ## Approved (Awaiting Merge)
 
@@ -66,7 +60,6 @@ _None._
 Issues carrying `loom:curated`.
 
 - **#200**: Champion: Merge-Risk Hold Digest *(curated)* *(held)*
-- **#412**: Re-read the T1 item 7 analog citation against the well-tied result (#339) *(curated)*
 - **#449**: Digital tap spacing exceeds DRM 14.3.1 MV latch-up limit (49.7 um vs 15 um): confirm and decide *(curated)* *(held)*
 - **#476**: Complete the unrun 27-corner ring2 paired PEX diagnostic campaign *(curated)* *(held)*
 - **#486**: Obtain controlled GF180MCU DRM revision for LU.3/LU.4 and confirm the digital device-class column *(curated)* *(held)*
@@ -75,6 +68,7 @@ Issues carrying `loom:curated`.
 - **#866**: pdk-nightly is red at the synthesis staleness guard, so the layout and floorplan freshness steps are skipped *(curated)* *(held)*
 - **#942**: Item-7 source inventory: extra_files are not import-expanded, so run_demo.py's own imports are unpinned *(curated)*
 - **#1026**: T1 item 6 (digital): commit the hash-bound not_applicable statement against the pinned 0.8.0 grader, or record the mixed-signal refusal upstream *(curated)*
+- **#1204**: Refresh the inventory-levers baseline and liveness note clock wording *(curated)* *(held)*
 
 ## Proposed (Architect / Hermit)
 
@@ -90,11 +84,11 @@ _None._
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
-| Important | 3 |
+| Important | 2 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 4 |
-| Held, no other bucket | 5 |
-| PRs awaiting review | 3 |
+| In Progress (`loom:building`) | 1 |
+| Held, no other bucket | 4 |
+| PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 0 |
 | Curated | 10 |
 | Architect / Hermit proposals | 0 |
