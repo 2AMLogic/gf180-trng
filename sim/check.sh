@@ -23,6 +23,13 @@
 #         those tools outright (schematic netlist, synthesis, inventory
 #         levers, SDF export, power intent).
 #
+# Both groups run the harness unit suite once, as their own `npm run test`
+# step, and pass --skip-unit-tests to sim/selftest.sh so its stage 1 does not
+# repeat the same discovery command (that second run cost 82-105 s of every
+# CI leg, issue #1191). Stages 2-5 are unchanged, and sim/selftest.sh run on
+# its own (make smoke, the nightly's --require-pdk) still runs all five
+# stages.
+#
 # Two steps of the `ci` group have a form only the CI workflow uses; CI
 # selects them through the environment rather than by keeping a second copy
 # of the list:
@@ -95,7 +102,7 @@ ci_group() {
     step "npm run check:signoff" npm run check:signoff
     evidence_history_step
     step "npm run check:no-host-paths" npm run check:no-host-paths
-    step "sim/selftest.sh" sim/selftest.sh
+    step "sim/selftest.sh --skip-unit-tests" sim/selftest.sh --skip-unit-tests
 }
 
 # --- group: all -- the local pre-commit gate; `npm run check:all` runs
@@ -129,7 +136,8 @@ all_group() {
         python3 signoff/check.py --require-tools
     step "python3 sim/tools/power_intent_check.py --check --require-tools" \
         python3 sim/tools/power_intent_check.py --check --require-tools
-    step "sim/selftest.sh --require-pdk" sim/selftest.sh --require-pdk
+    step "sim/selftest.sh --require-pdk --skip-unit-tests" \
+        sim/selftest.sh --require-pdk --skip-unit-tests
 }
 
 case "${1:-}" in
