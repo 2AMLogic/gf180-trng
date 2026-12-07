@@ -16,8 +16,8 @@
 #
 #   ci    The PR-blocking set, in the forms that pass on a bare machine:
 #         tool-aware steps (shell lint, DRC/LVS, floorplan, tap distance,
-#         signoff, selftest) run their documented self-skip behaviour when
-#         their tool is missing.
+#         well boxes, signoff, selftest) run their documented self-skip
+#         behaviour when their tool is missing.
 #   all   The local pre-commit gate: the same checks in their strict
 #         --require-tools / --require-pdk forms, plus the checks that need
 #         those tools outright (schematic netlist, synthesis, inventory
@@ -99,6 +99,7 @@ ci_group() {
     step "npm run check:layout" npm run check:layout
     step "npm run check:floorplan" npm run check:floorplan
     step "npm run check:digital-tap-distance" npm run check:digital-tap-distance
+    step "npm run check:analog-well-boxes" npm run check:analog-well-boxes
     step "npm run check:signoff" npm run check:signoff
     evidence_history_step
     step "npm run check:no-host-paths" npm run check:no-host-paths
@@ -132,6 +133,8 @@ all_group() {
         python3 layout/floorplan/floorplan.py --require-tools
     step "python3 layout/digital/tap_distance.py --check --require-tools" \
         python3 layout/digital/tap_distance.py --check --require-tools
+    step "python3 layout/analog/check_combiner_sampler_well_boxes.py --check --require-tools" \
+        python3 layout/analog/check_combiner_sampler_well_boxes.py --check --require-tools
     step "python3 signoff/check.py --require-tools" \
         python3 signoff/check.py --require-tools
     step "python3 sim/tools/power_intent_check.py --check --require-tools" \

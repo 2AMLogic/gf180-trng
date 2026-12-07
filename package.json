@@ -23,6 +23,7 @@
     "check:layout": "python3 layout/verify.py",
     "check:floorplan": "python3 layout/floorplan/floorplan.py",
     "check:digital-tap-distance": "python3 layout/digital/tap_distance.py --check",
+    "check:analog-well-boxes": "python3 layout/analog/check_combiner_sampler_well_boxes.py --check",
     "check:signoff": "python3 signoff/check.py",
     "check:ci": "sim/check.sh ci",
     "check:all": "sim/check.sh all"

@@ -347,6 +347,25 @@ name: CI
 #       physical compliance (a current report may still disclose a failing
 #       verdict; that decision is tracked separately).
 #
+#   layout/analog/check_combiner_sampler_well_boxes.py --check (combiner_sampler
+#   substrate_tap well_boxes assertion, #1209)
+#       RUN on every push/PR, in two forms. `npm run check:analog-well-boxes`
+#       is a step of the check list and self-skips (explicitly, on stderr)
+#       when the `klayout` Python module is absent, as on the harness runner.
+#       The signoff job below has the module -- the grader it installs
+#       depends on it -- so there the driver runs in its mandatory
+#       `--check --require-tools` form, behind an explicit `klayout.db`
+#       import: a missing module fails that job instead of skipping, and a
+#       geometry failure propagates. The driver is read-only and writes no
+#       report. `layout/analog/erc-supply-spec-combiner_sampler.json` asserts
+#       the substrate region of its `substrate_tap` tie as a literal box list,
+#       and `klt erc` grades whatever boxes the spec carries, so a
+#       re-generated report would read clean over a stale list. The driver
+#       re-derives the Nwell complement of the committed combiner_sampler
+#       stream and fails unless exactly one complement polygon bears Comp
+#       outside Nwell and the boxes equal it exactly, do not overlap, and
+#       cover every Comp shape outside Nwell. See layout/analog/README.md.
+#
 #   signoff/check.py (T1 tier-report re-grade + evidence-freshness gate)
 #       RUN on every push/PR, in its own `signoff` job below, with
 #       --require-tools. It is not in the `harness` matrix because it is the
@@ -429,8 +448,9 @@ jobs:
       # shell lint, the
       # harness and layout unit tests, the spec arithmetic, the
       # record/artifact/regmap/floorplan-netlist/digital-input/host-path
-      # guards, the DRC/LVS/floorplan/tap-distance self-skip drivers, the
-      # signoff freshness half, and sim/selftest.sh's PDK-absent skip path.
+      # guards, the DRC/LVS/floorplan/tap-distance/well-boxes self-skip
+      # drivers, the signoff freshness half, and sim/selftest.sh's PDK-absent
+      # skip path.
       # The script prints a banner per step, so a failure still names the
       # check that failed. The two environment variables select this
       # workflow's forms: SIM_CHECK_SHELL_STRICT=1 makes a missing shellcheck
@@ -463,13 +483,16 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # T1 evidence signoff. Separate job because it is the only check here that
-  # installs a third-party tool; see the self-check inventory above.
+  # installs a third-party tool; see the self-check inventory above. That
+  # install brings the `klayout` Python module with it, so the combiner_sampler
+  # well_boxes driver (#1209) runs here too, in the form that cannot skip.
   # ---------------------------------------------------------------------------
   signoff:
     name: T1 tier report (klt signoff --manifest, no PDK required)
     runs-on: ubuntu-latest
     # Hang guard, not a budget. Healthy runs take 9-14 s (last 20 successful
-    # runs, dominated by the klayout-tools install); 2 min leaves room for a
+    # runs, dominated by the klayout-tools install); the well_boxes step reads
+    # one 193 KB stream in a fraction of a second. 2 min leaves room for a
     # slow package-index fetch while still failing a stuck step quickly.
     timeout-minutes: 2
     steps:
@@ -504,6 +527,20 @@ jobs:
       # other moved.
       - name: Install the pinned signoff grader (klt; no PDK, no KLayout GUI)
         run: pip install "klayout-tools==0.8.0"  # klt-pin: grader
+
+      # The combiner_sampler substrate_tap well_boxes driver (#1209; see the
+      # self-check inventory above). This is the one PR-blocking job with the
+      # `klayout` Python module, a dependency of the grader installed above,
+      # so the check list's self-skip cannot stand in for a pass here: the
+      # explicit import turns a missing module into a failure of this step,
+      # --require-tools does the same for the driver, and a geometry failure
+      # is this step's own red result. Read-only: the driver writes nothing.
+      # It runs before the T1 gate because its diagnostic names the property
+      # that failed, where the gate would only report the moved evidence.
+      - name: Substrate well_boxes assertion against the committed stream (klayout.db required)
+        run: |
+          python3 -c "import klayout.db"
+          python3 layout/analog/check_combiner_sampler_well_boxes.py --check --require-tools
 
       # Runs with --require-tools so the tool-absent self-skip path can never
       # stand in for a pass here. Fails on evidence rot (a cited envelope's

@@ -1089,8 +1089,11 @@ that point, each for a specific reason, and each has since reached `met`:
   combiner's own GDS. The composed floorplan stream has its own whole-block
   run, `layout/floorplan/reports/erc-supply.json` (issue #447; five
   region-level supplies, Metal1-Metal5, clean), which is not cited by any
-  manifest item here and changes no tier; its spec still discloses its ties
-  as `unexpressible`, on a reasoning #705 and #701 have overtaken.
+  manifest item here and changes no tier. Its spec declared no `ties[]`
+  until [#1210](https://github.com/2AMLogic/gf180-trng/issues/1210); it now
+  declares every body the composed stream draws — one Nwell entry per
+  region, `pwell_tap` and `substrate_tap` — and the report reads
+  `erc.missing_tie` computed and zero on all six.
 - **Digital** cites the ERC report, the `4.digital` LVS envelope
   (`layout/digital/reports/lvs.json`) and the `klt place-and-route` response
   (`layout/digital/reports/place_and_route.json`) and reads

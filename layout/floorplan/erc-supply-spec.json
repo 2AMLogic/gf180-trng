@@ -39,11 +39,35 @@
     "  (merging them is the `net.merged` failure documented in",
     "  interregion.py), so there is no label to declare and substrate",
     "  isolation from `vss` is not asserted by this spec.",
-    "- NOT declared: `ties[]`. The well-bias taps of the composed stream are",
-    "  checked per region (the digital partition's spec declares them); the",
-    "  analog regions draw no Nplus/Pplus/LVPWELL and give every PMOS a",
-    "  floating well, so a composed tie declaration would be degenerate.",
-    "  `ties_disclosure` in the report records this as `unexpressible`."
+    "- `ties[]` (issue #1210): every body the stream draws, declared and",
+    "  computed. A `ties[]` entry names ONE net, and the stream's 66 merged",
+    "  Nwell shapes are biased at four supplies -- 11 on vddr1 (ring1), 11 on",
+    "  vddr2 (ring2), 7 on vdd (combiner_sampler), 37 on the digital VDD",
+    "  rail, the same island as vddd -- so there is one Nwell entry per",
+    "  region. A single `nwell_tap` entry reports erc.missing_tie on the 29",
+    "  to 59 wells of the regions it does not name (measured, klt 0.9.2).",
+    "  Each region's entry is scoped with `well_requires_boxes` to that",
+    "  region's placed bounding box in reports/compose.json (`bbox_um` of",
+    "  ring1_ring, ring2_ring, combiner_sampler_ring, digital_ring); klt",
+    "  grades such a partition as a well-side assertion and lists the entry",
+    "  in `erc_coverage.checked_by_well_assertion`. The four boxes select",
+    "  exactly 11 + 11 + 7 + 37 shapes; re-verify that after any placement",
+    "  change (README.md, the `ties[]` section under issue #447).",
+    "  - `nwell_tap_<region>`: `well_layer` 21/0 (Nwell), `tap_layer` 22/0",
+    "    (Comp) narrowed by `tap_requires` 32/0 (Nplus) -- the Comp-with-",
+    "    Nplus N+ well strap -- wired to Metal1 and declared against the",
+    "    trunk spelling of the region's supply.",
+    "  - `pwell_tap`: the digital rows' P-type body, as",
+    "    layout/digital/erc-supply-spec.json declares it: `well_layer`",
+    "    204/0 (LVPWELL), Comp narrowed by 31/0 (Pplus), net vss.",
+    "  - `substrate_tap`: the analog regions' NMOS body. No layer marks the",
+    "    P-type bulk there, so `well_layer` is null and the spec asserts the",
+    "    substrate as the top-cell extent minus merged Nwell",
+    "    (`well_complement_of` 21/0) -- one polygon around the 66 wells. The",
+    "    check asks for at least one Comp-with-Pplus tap reaching vss",
+    "    anywhere in it, not one per region. Net vss.",
+    "  There is no `ties_disclosure`: nothing about the well taps is left",
+    "  disclosed rather than computed."
   ],
   "stackup": [
     { "name": "poly2", "layer": "30/0", "role": "gate", "active_layer": "22/0" },
@@ -67,8 +91,59 @@
     { "name": "vddd", "kind": "supply" },
     { "name": "vss", "kind": "supply" }
   ],
-  "ties_disclosure": {
-    "kind": "unexpressible",
-    "reason": "No ties[] is declared and erc.missing_tie is not computed for the composed stream. The analog regions draw no Nplus/Pplus (31/0, 32/0) or LVPWELL (204/0) layer, so a well tap cannot be told from source/drain diffusion by layer, and their reference netlists give every PMOS a floating well; the digital partition's own spec (layout/digital/erc-supply-spec.json) checks its tap sites. The substrate/guard-ring identity is likewise unverified here: no vsubs label exists in the stream and the guard ring is deliberately not merged into vss. Well-tie coverage and the substrate connection are unverified for the composed floorplan, not passed."
-  }
+  "ties": [
+    {
+      "name": "nwell_tap_ring1",
+      "well_layer": "21/0",
+      "well_requires_boxes": [[1.0, 1.0, 93.55, 5.75]],
+      "tap_layer": "22/0",
+      "tap_requires": ["32/0"],
+      "connect_to": "Metal1",
+      "net": "vddr1"
+    },
+    {
+      "name": "nwell_tap_ring2",
+      "well_layer": "21/0",
+      "well_requires_boxes": [[115.87, 1.0, 208.42, 5.75]],
+      "tap_layer": "22/0",
+      "tap_requires": ["32/0"],
+      "connect_to": "Metal1",
+      "net": "vddr2"
+    },
+    {
+      "name": "nwell_tap_combiner_sampler",
+      "well_layer": "21/0",
+      "well_requires_boxes": [[230.74, 1.0, 528.98, 17.88]],
+      "tap_layer": "22/0",
+      "tap_requires": ["32/0"],
+      "connect_to": "Metal1",
+      "net": "vdd"
+    },
+    {
+      "name": "nwell_tap_digital",
+      "well_layer": "21/0",
+      "well_requires_boxes": [[137.91, 40.2, 532.15, 434.44]],
+      "tap_layer": "22/0",
+      "tap_requires": ["32/0"],
+      "connect_to": "Metal1",
+      "net": "vddd"
+    },
+    {
+      "name": "pwell_tap",
+      "well_layer": "204/0",
+      "tap_layer": "22/0",
+      "tap_requires": ["31/0"],
+      "connect_to": "Metal1",
+      "net": "vss"
+    },
+    {
+      "name": "substrate_tap",
+      "well_layer": null,
+      "well_complement_of": "21/0",
+      "tap_layer": "22/0",
+      "tap_requires": ["31/0"],
+      "connect_to": "Metal1",
+      "net": "vss"
+    }
+  ]
 }

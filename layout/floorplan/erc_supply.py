@@ -14,13 +14,22 @@ Two entry points:
 * `run_erc()` -- executes `klt erc` (slow: minutes on this dense stream) and
   returns the projected report. `floorplan.py --write` calls it.
 * `freshness_problems()` -- stdlib only, no `klt`: the committed report must
-  pin the committed GDS and spec by hash, name the pinned klt version, be
-  clean, and show every declared supply as computed. `floorplan.py`'s check
-  path calls it on every run, so a changed stream or spec without a refreshed
-  report fails.
+  pin the committed GDS and spec by hash, name a tagged-release klt
+  version, be clean, and show every declared supply and every declared tie
+  as computed work. `floorplan.py`'s check path calls it on every run, so a
+  changed stream or spec without a refreshed report fails, and so does a
+  report in which a tie was skipped or left to a `ties_disclosure`.
 
 The report is evidence of what `klt erc` said; it is not a tier input
 (`signoff/block-manifest.json` does not cite it).
+
+The spec declares its `ties[]` (issue #1210): every body the composed
+stream draws, computed as `erc.missing_tie`. A `ties[]` entry names one
+net, and the stream's 66 merged Nwell shapes are biased at four supplies,
+so the Nwell class is one entry per region, scoped to the region's placed
+bounding box with `well_requires_boxes` (the analog regions' specs have
+one region each and need no scope; `layout/digital/erc-supply-spec.json`
+declares the digital bodies the same way the two digital entries here do).
 """
 
 from __future__ import annotations
@@ -47,6 +56,20 @@ _RELEASE_RE = re.compile(r"^\d+\.\d+\.\d+$")
 
 #: Supplies the spec must declare and the report must show computed.
 DECLARED_SUPPLIES = ("vddr1", "vddr2", "vdd", "vddd", "vss")
+
+#: Ties the spec must declare, in order, as (name, net): the report must show
+#: each one in `erc_coverage.checked`. Four Nwell entries rather than one,
+#: because each names a single net and the regions' Nwell shapes are biased
+#: at four different supplies; `pwell_tap` is the digital rows' LVPWELL body;
+#: `substrate_tap` is everything outside Nwell, asserted as one region.
+DECLARED_TIES = (
+    ("nwell_tap_ring1", "vddr1"),
+    ("nwell_tap_ring2", "vddr2"),
+    ("nwell_tap_combiner_sampler", "vdd"),
+    ("nwell_tap_digital", "vddd"),
+    ("pwell_tap", "vss"),
+    ("substrate_tap", "vss"),
+)
 
 _REGENERATE = "re-run `python3 layout/floorplan/floorplan.py --write` with the fleet's klt"
 
@@ -145,20 +168,29 @@ def report_problems(report: dict, *, gds: Path = GDS, spec: Path = SPEC) -> list
     for net in DECLARED_SUPPLIES:
         if f'erc.net_connectivity:["{net}"]' not in checked:
             problems.append(f"supply {net!r} is not in erc_coverage.checked (zero coverage)")
+    spec_json = json.loads(spec.read_text())
+    declared = [n["name"] for n in spec_json.get("nets", [])]
+    if declared != list(DECLARED_SUPPLIES):
+        problems.append(f"spec declares nets {declared}, expected {list(DECLARED_SUPPLIES)}")
+    ties = [(t["name"], t["net"]) for t in spec_json.get("ties", [])]
+    if ties != list(DECLARED_TIES):
+        problems.append(f"spec declares ties {ties}, expected {list(DECLARED_TIES)}")
+    disclosure = report.get("ties_disclosure")
+    if disclosure is not None or spec_json.get("ties_disclosure") is not None:
+        problems.append(
+            "ties_disclosure must be null in the spec and in the report: this "
+            "spec declares its ties, and a disclosure would state an obstacle "
+            "the stream does not have (issue #1210)"
+        )
+    for name, _net in DECLARED_TIES:
+        if f'erc.missing_tie:["{name}"]' not in checked:
+            problems.append(f"tie {name!r} is not in erc_coverage.checked (skipped or not computed)")
+    if cov.get("missing_tie_checked") is not True:
+        problems.append("erc_coverage.missing_tie_checked is not true")
     if cov.get("skipped"):
         problems.append(f"erc_coverage.skipped is not empty: {cov['skipped']}")
     if cov.get("nothing_checked"):
         problems.append("erc_coverage.nothing_checked is set")
-    disclosure = report.get("ties_disclosure")
-    spec_disclosure = json.loads(spec.read_text()).get("ties_disclosure")
-    if not spec_disclosure or disclosure != spec_disclosure:
-        problems.append(
-            "ties_disclosure must carry the spec's own disclosure (ties and "
-            "substrate are unexpressible here and must stay disclosed)"
-        )
-    declared = [n["name"] for n in json.loads(spec.read_text()).get("nets", [])]
-    if declared != list(DECLARED_SUPPLIES):
-        problems.append(f"spec declares nets {declared}, expected {list(DECLARED_SUPPLIES)}")
     return problems
 
 
