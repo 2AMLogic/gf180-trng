@@ -93,13 +93,19 @@ corner, `ff` / −40 °C / 3.63 V, is run 3 of "Run status" below:
 | loading change of the array (tapped − control) | +6.08 µW |
 | liveness term total | **25.32 µW** |
 
-Like-for-like effect on that corner's whole-block active total
-(`power_rollup.py`): 540.8 µW without the samplers, **566.1 µW with them**
-(113.2 % of the 500 µW row; the sum without them was already 108.2 %). The
-samplers add 5.1 % of the row's budget at this corner. The ledger's binding
-corner is `ff` / −40 °C / 3.63 V; when only that first point existed its total
-was a lower bound, and run 3 below measures it: 748.2 µW without the samplers,
-**809.8 µW with them** (162.0 % of the row at the historical 1 MHz clock;
+Like-for-like effect on that corner's whole-block active total at the
+historical 1 MHz clock (`power_rollup.py --rate 1e6`):
+530.7 µW without the samplers, **556.1 µW with them**
+(111.2 % of the 500 µW row; the sum without them was already 106.1 %). The
+samplers add 5.1 % of the row's budget at this corner. Both totals carry the
+digital term the rollup reads today, gate-level power of
+338.1 µW at `ff_125C_3v60`/`rc-max`, the same term in every row. It moves
+with every digital rebuild and takes both figures with it (twice since the
+first point was recorded, #709 and #866); the 25.32 µW the samplers add
+here does not. The ledger's binding corner is `ff` / −40 °C / 3.63 V; when
+only that first point existed its total was a lower bound, and run 3 below
+measures it: 748.2 µW without the samplers, **809.8 µW with them**
+(162.0 % of the row at the historical 1 MHz clock;
 479.8 µW, 96.0 %, at the ratified 2 kHz).
 
 The loading delta is not small next to the flops themselves: roughly a quarter
