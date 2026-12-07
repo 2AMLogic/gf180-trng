@@ -205,10 +205,11 @@ To reproduce a committed report exactly, install the build
 pip install "klayout-tools==X.Y.Z" "klayout==0.30.10"   # X.Y.Z = klt_origin.tag in environment.json (v0.9.2 today)
 ```
 
-No committed report was written by a git build: `environment.json`
-records `klt_origin.url` as `null`. A report that was names its own
-source — install `klt_origin.url` at `klt_origin.commit`, both recorded
-in `environment.json`. The repo pins no git URL, so this file quotes none.
+The committed reports use the release build above. In
+`layout/reports/environment.json`, `klt_origin.url` is `null`.
+
+For a report produced by a Git build, read that report's `environment.json`.
+Install `klayout-tools` from `klt_origin.url` at the commit in `klt_origin.commit`.
 
 Either way, also provision the PDK at the `open_pdks` commit
 `pdk-nightly.yml` pins (`PDK_VERSION`): `extract` reports record
