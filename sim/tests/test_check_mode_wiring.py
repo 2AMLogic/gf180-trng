@@ -5,8 +5,9 @@
 a tool left out of it silently stops being enforced (issues #400, #405, #432).
 This test enumerates the entry-point scripts in ``sim/tools/`` (``_``-prefixed
 modules are shared helpers, not tools), finds the ones that offer a ``--check``
-option -- declared in the script, or reached through the shared power-tool CLI
-in ``_power_cli.py`` (issue #837) -- and requires each to be either
+option -- declared in the script, or reached through a shared CLI front end in
+``_power_cli.py`` (the power tools since issue #837, the ``klt sim`` request
+tools since issue #1193) -- and requires each to be either
 
 (a) invoked by a ``check:*`` script in package.json, or
 (b) listed in ``UNWIRED_ALLOWLIST`` below with a one-line reason.
@@ -95,8 +96,9 @@ UNWIRED_ALLOWLIST = {
 # `add_argument("--check"` / `add_argument(\n "--check"`; prose mentions of
 # --check (docstrings, --check-env subprocess calls) do not match.
 CHECK_ARG = re.compile(r"""add_argument\(\s*["']--check["']""")
-# A power tool whose parser lives in _power_cli.py still has `emit --check`.
-CHECK_DELEGATED = re.compile(r"""_(?:pc|power_cli)\.main\(""")
+# A tool whose parser lives in _power_cli.py still has `emit --check`: a power
+# tool through `main`, a klt sim request tool through `request_main` (#1193).
+CHECK_DELEGATED = re.compile(r"""_(?:pc|power_cli)\.(?:main|request_main)\(""")
 
 
 def defines_check(source: str) -> bool:
@@ -136,8 +138,9 @@ class CheckModeWiring(unittest.TestCase):
     def test_heuristic_finds_known_tools(self) -> None:
         tools = check_tools()
         self.assertIn("power_rollup.py", tools)  # wired
-        self.assertIn("supply_ripple.py", tools)  # subcommand option
-        self.assertIn("power_switch.py", tools)  # `emit --check` via _power_cli.py
+        self.assertIn("supply_ripple.py", tools)  # `emit --check` via _power_cli.py (request_main)
+        self.assertIn("starved_hot_corner.py", tools)  # request_main, a tool without `analyze`
+        self.assertIn("power_switch.py", tools)  # `emit --check` via _power_cli.py (main)
         self.assertNotIn("corner_sanity_check.py", tools)  # only mentions --check-env
         self.assertNotIn("_power_cli.py", tools)  # a shared helper, not a tool
 
@@ -155,6 +158,7 @@ class CheckModeWiring(unittest.TestCase):
         src = 'p.add_argument(\n    "--check", action="store_true")\n'
         self.assertTrue(defines_check(src))
         self.assertTrue(defines_check("return _pc.main(argv, doc=__doc__)\n"))
+        self.assertTrue(defines_check("return _pc.request_main(argv, doc=__doc__)\n"))
         self.assertFalse(defines_check("# mentions --check in prose only\n"))
         self.assertEqual(unaccounted({"new_tool.py"}, wired_tools(self.scripts), UNWIRED_ALLOWLIST), ["new_tool.py"])
 

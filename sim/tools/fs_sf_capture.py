@@ -32,7 +32,6 @@ the batch fleet through ``klt sim`` -- never to a hand-rolled local loop.
 
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from pathlib import Path
@@ -589,29 +588,9 @@ def cmd_run(name: str, outdir: str, backend: str, klt_cmd: str = "klt") -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("plan")
-    e = sub.add_parser("emit")
-    e.add_argument("--check", action="store_true")
-    r = sub.add_parser("run")
-    r.add_argument("name")
-    r.add_argument("--outdir", required=True)
-    r.add_argument("--backend", default="batch", choices=("batch", "local"))
-    r.add_argument("--klt", default="klt", dest="klt_cmd",
-                   help="klt command; e.g. 'uvx --from klayout-tools==X.Y.Z klt'")
-    a = sub.add_parser("analyze")
-    a.add_argument("reports", nargs="+")
-    a.add_argument("--json", action="store_true")
-    args = ap.parse_args(argv)
-    if args.cmd == "plan":
-        print(plan_text())
-        return 0
-    if args.cmd == "emit":
-        return cmd_emit(args.check)
-    if args.cmd == "run":
-        return cmd_run(args.name, args.outdir, args.backend, args.klt_cmd)
-    return cmd_analyze(args.reports, args.json)
+    return _pc.request_main(argv, doc=__doc__, plan_text=plan_text, cmd_emit=cmd_emit,
+                            cmd_analyze=cmd_analyze,
+                            run=lambda a: cmd_run(a.name, a.outdir, a.backend, a.klt_cmd))
 
 
 if __name__ == "__main__":
