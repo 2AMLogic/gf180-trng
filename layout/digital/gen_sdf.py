@@ -248,17 +248,54 @@ def _lib_paths(pdk) -> dict[str, Path]:
     }
 
 
+def _tcl_path(path: Path) -> str:
+    """Encode a path as a literal double-quoted Tcl word."""
+    escapes = str.maketrans({
+        "\\": r"\\", '"': r'\"', "$": r"\$", "[": r"\[",
+        "\n": r"\n", "\r": r"\r",
+    })
+    return '"' + str(path).translate(escapes) + '"'
+
+
+def _visibility_checks(paths: dict[str, Path]) -> list[str]:
+    """Tcl lines that stop the run before any library read when one of
+    `paths` is not visible *inside the OpenROAD runtime* (#1190).
+
+    The caller has already checked each file exists on the host; this is
+    the other half of that check. `openroad_docker.sh` bind-mounts the repo
+    and the resolved PDK root at their host paths, and when a mount is
+    missing the file is on the host but absent from the container's view.
+    Checked here, first thing in the script, that surfaces as one line
+    naming the unavailable path and a non-zero exit -- which `_run_opensta`
+    carries into its `SdfError` -- instead of an opaque OpenSTA error
+    halfway through `read_lef`. Tcl's `list` command preserves the words
+    as separate elements, including paths containing literal braces.
+    """
+    pairs = " ".join(f"{name} {_tcl_path(path)}" for name, path in paths.items())
+    return [
+        f"foreach {{_role _path}} [list {pairs}] {{",
+        "    if {![file isfile ${_path}]} {",
+        '        puts "FAIL: not visible to openroad (${_role}): ${_path}"',
+        "        exit 1",
+        "    }",
+        "}",
+    ]
+
+
 def _write_tcl(tcl_path: Path, *, liberty: Path, tech_lef: Path, cell_lef: Path,
                 raw_sdf_path: Path) -> None:
     lines = [
-        f"read_lef {tech_lef}",
-        f"read_lef {cell_lef}",
-        f"read_liberty {liberty}",
-        f"read_verilog {NETLIST_PATH}",
+        *_visibility_checks(
+            {"tech_lef": tech_lef, "cell_lef": cell_lef, "liberty": liberty}
+        ),
+        f"read_lef {_tcl_path(tech_lef)}",
+        f"read_lef {_tcl_path(cell_lef)}",
+        f"read_liberty {_tcl_path(liberty)}",
+        f"read_verilog {_tcl_path(NETLIST_PATH)}",
         f"link_design {HDL_TOPLEVEL}",
         f"create_clock -name {CLOCK_PORT} -period {CLOCK_PERIOD_NS} "
         f"[get_ports {CLOCK_PORT}]",
-        f"write_sdf -divider . -include_typ {raw_sdf_path}",
+        f"write_sdf -divider . -include_typ {_tcl_path(raw_sdf_path)}",
     ]
     tcl_path.write_text("\n".join(lines) + "\n")
 
@@ -268,10 +305,12 @@ def _run_opensta(work_dir: Path) -> Path:
     the raw `write_sdf` output path.
 
     Raises `SdfError` on anything that stops a trustworthy SDF from coming
-    out -- a missing binary, a non-zero `openroad` exit, or a run that wrote
-    no file (`write_sdf` failing silently has not been observed, but the
-    check costs nothing and matches every other flow driver in this
-    directory's "never assume a tool wrote what it claims to" posture).
+    out -- a missing binary, a non-zero `openroad` exit (including the
+    script's own `_visibility_checks` refusing a PDK input the runtime
+    cannot see), or a run that wrote no file (`write_sdf` failing silently
+    has not been observed, but the check costs nothing and matches every
+    other flow driver in this directory's "never assume a tool wrote what
+    it claims to" posture).
     """
     pdk = resolve_pdk()
     if pdk is None:
