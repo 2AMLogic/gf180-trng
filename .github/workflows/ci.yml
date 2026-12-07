@@ -65,8 +65,10 @@ name: CI
 #       ...) must be caught, not silently accepted.
 #
 #   sim/selftest.sh stage 1 (harness unit tests)
-#       RUN on every push/PR (via sim/selftest.sh itself, the last step of
-#       the check list).
+#       RUN on every push/PR as the check list's own `npm run test` step. The
+#       last step runs `sim/selftest.sh --skip-unit-tests`, so stage 1 is not
+#       repeated there (#1191); run on its own (make smoke, the nightly),
+#       sim/selftest.sh still runs all five stages.
 #
 #   python3 -m sim.tools.lint_shell (shell lint, #591)
 #       RUN on every push/PR via the check list: shellcheck (warning
@@ -392,11 +394,14 @@ jobs:
   harness:
     name: harness (python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
-    # Hang guard, not a budget. Healthy runs of this job take 47-83 s across
-    # both Python versions (last 20 successful runs); 5 min is ~3.5x the
-    # slowest, so suite growth and a cold runner do not trip it, but a stuck
-    # step fails in minutes instead of holding the runner and the
-    # `ci-<ref>` concurrency group for GitHub's 360-minute default.
+    # Hang guard, not a budget. Until #1191 the check list ran the harness
+    # unit suite twice, and healthy runs of this job took 184-241 s per
+    # Python version (main runs 47718677759 to 47747042927), 82-105 s of it
+    # the second `Ran 2339 tests`. With that second run gone the same runs
+    # come to about 100-155 s, so 5 min is about 2x the slowest: suite
+    # growth and a cold runner do not trip it, but a stuck step fails in
+    # minutes instead of holding the runner and the `ci-<ref>` concurrency
+    # group for GitHub's 360-minute default.
     timeout-minutes: 5
     strategy:
       fail-fast: false

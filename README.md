@@ -381,8 +381,9 @@ what letting copies of the list drift used to cost):
 - **`npm run check:digital-tap-distance`** — tap-distance report freshness
   (`layout/digital/tap_distance.py --check`, #458); it prints that the
   `klayout` module is missing and skips when it is absent;
-- **`sim/selftest.sh`** — whose PDK-dependent stages detect the missing PDK
-  and skip themselves on a hosted runner.
+- **`sim/selftest.sh --skip-unit-tests`** — whose PDK-dependent stages detect
+  the missing PDK and skip themselves on a hosted runner; the flag omits its
+  unit-test stage, which the list has already run as `npm run test` (#1191).
 
 `npm run check:ci` and the workflow run the same steps, in the same order,
 from the same place — `sim/check.sh ci` (#1000) — so a contributor who runs
