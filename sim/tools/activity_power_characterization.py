@@ -521,7 +521,7 @@ def prose_pins(fam: dict[str, Rec]) -> dict[Path, list[tuple[str, str]]]:
              f"total to about {illus_uw:.1f} uW"),
             ("§5 illustrative share of the active-power row",
              f"the row (about {illus_pct:.0f} %)"),
-            ("§5 both figures restated as a lower bound",
+            ("§5 both figures restated together",
              f"The {roll['worst_active_uw']:.1f} uW (and the {illus_uw:.1f} uW illustration)"),
         ],
         IR_DROP_DOC: [

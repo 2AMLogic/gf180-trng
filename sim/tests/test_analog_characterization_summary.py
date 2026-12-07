@@ -59,8 +59,11 @@ QUOTED = [
     # Power, active
     ("entropy source **393.2 µW**", "power", r"entropy source \(measured\)\s*:\s*393\.2 uW"),
     ("sampler **16.88 µW**", "power", r"\| ff/-40/3\.63\s*\|[^|]*\|[^|]*\|\s*16\.88 uW"),
-    ("**410 µW = 82.0 %**", "power_analog", r"Worst active corner: ff/-40/3\.63\s*-> 410 uW\s*= 82\.0%"),
-    ("**748.2 µW = 149.6 %**", "power", r"Worst active corner: ff/-40/3\.63\s*-> 748\.2 uW\s*= 149\.6%"),
+    ("**471.7 µW = 94.3 %**", "power_analog", r"Worst active corner: ff/-40/3\.63\s*-> 471\.7 uW\s*= 94\.3%"),
+    ("**809.8 µW = 162.0 %**", "power", r"Worst active corner: ff/-40/3\.63\s*-> 809\.8 uW\s*= 162\.0%"),
+    ("**61.65 µW** (39.87 µW of flops plus 21.78 µW of array loading)", "power",
+     r"ff/-40/3\.63\s+without xsr1/xsr2\s+748\.2 uW -> with\s+809\.8 uW\s+"
+     r"\(\+61\.65 uW = flops 39\.87 uW \+ array loading 21\.78 uW"),
     ("digital term is 338.1 µW", "power", r"digital \(MEASURED-at-gate-level\): 338\.1 uW"),
     ("`ff_125C_3v60`/`rc-max`", "power", r"active binds ff_125C_3v60/rc-max"),
     ("106.8 µW headroom", "power", r"headroom left by the entropy source: 106\.8 uW"),
@@ -72,8 +75,11 @@ QUOTED = [
     ("measurement (338.1 µW)", "power_current",
      r"rate-scaled from 338\.1 uW @ 1 MHz"),
     ("**8.24 µW** at 2 kbps", "power_current", r"digital \(MEASURED-at-gate-level\): 8\.24 uW"),
-    ("**418.2 µW = 83.6 %**", "power_current",
-     r"Worst active corner: ff/-40/3\.63\s*-> 418\.2 uW\s*= 83\.6%"),
+    ("**479.8 µW = 96.0 %**", "power_current",
+     r"Worst active corner: ff/-40/3\.63\s*-> 479\.8 uW\s*= 96\.0%"),
+    ("**61.59 µW**: 39.81 µW of", "power_current",
+     r"ff/-40/3\.63\s+without xsr1/xsr2\s+418\.2 uW -> with\s+479\.8 uW\s+"
+     r"\(\+61\.59 uW = flops 39\.81 uW \+ array loading 21\.78 uW"),
     ("**2.138 µA = 214 %**", "power_current",
      r"Worst idle corner: ff/125/3\.63\s*-> 2\.138 uA\s*= 214%"),
     ("**640.5 ms** at 2 kbps", "ttfv_current", r"TIME-TO-FIRST-VALID\s*: 640\.5 ms"),

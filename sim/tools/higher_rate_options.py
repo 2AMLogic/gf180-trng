@@ -43,7 +43,8 @@ Where the inputs come from
   guarded area is read from its committed assembled GDS; the xor2 and
   sampler flop are priced from the standard-cell LEF there).
 * Per-ring sampler data-input charge (option A-post only):
-  ``*-sampler-core-liveness-active-*`` (one corner, tt/27/3.30).
+  ``*-sampler-core-liveness-active-*`` -- the record at the power-binding
+  corner when one exists, else the newest (:func:`sampler_charge_record`).
 * Metastability tap power and strobe rate:
   ``*-ro-array-core-meta-power-*``; trim sensitivity ``*-ro-meta-tap-skew-*``.
 
@@ -113,14 +114,15 @@ QUOTED = {
     ("A", 4e6): {"n": 2885, "p_rings_uw": 393983.0, "p_tree_uw": 1990219.0,
                  "p_floor_bind_uw": 163706.0, "p_floor_5stage_uw": 33518.0,
                  "area_um2": 2418965.0, "xo_interval_ps": 1.60},
-    ("A-post", 100e3): {"n": 73, "p_samplers_uw": 1275.0, "area_um2": 66631.0},
-    ("A-post", 1e6): {"n": 722, "p_samplers_uw": 12608.0, "area_um2": 659238.0},
-    ("A-post", 4e6): {"n": 2885, "p_samplers_uw": 50380.0, "area_um2": 2634293.0},
+    ("A-post", 100e3): {"n": 73, "p_samplers_uw": 1456.0, "area_um2": 66631.0},
+    ("A-post", 1e6): {"n": 722, "p_samplers_uw": 14397.0, "area_um2": 659238.0},
+    ("A-post", 4e6): {"n": 2885, "p_samplers_uw": 57529.0, "area_um2": 2634293.0},
 }
 QUOTED_SCALARS = {
     "rate_shipped_bps": 2774.0,         # shipped array's highest passing rate
     "g_per_ring": 8.3217,               # Q per second of T_s, per ring, min-Q corner
     "p_floor_per_kbps_uw": 40.93,       # (*) ring-power floor, 11-stage, min-Q corner
+    "sampler_q_fc": 10.69,              # per-ring sampler D charge per transition, power corner
     "tap_e_strobe_fj": 194.8,           # metastability tap energy per strobe, ff/-40/3.63
     "tap_strobe_rate_min": 5.780e8,     # slowest strobe rate in the meta-power records
     "tap_p_4mbps_uw": 0.779,            # tap power if strobed at 4 MHz
@@ -207,14 +209,21 @@ def area_inputs(path: Path = AREA_JSON) -> dict:
     }
 
 
-def sampler_charge_per_transition() -> float:
+def sampler_charge_record(corner: str) -> sizing.Record:
+    """The liveness-sampler record whose per-transition D charge prices A-post:
+    the one measured at ``corner`` when it exists, else the newest.
+
+    A-post prices the flops at the power-binding corner, so the charge is read
+    from that corner's own record where there is one. Taking the newest record
+    alone would follow whichever corner was minted last as the grid fills in.
+    """
     recs = current_records(sizing.RECORDS, "*-sampler-core-liveness-active-[0-9]*.md",
                            make=sizing.Record)
     recs = [r for r in recs if "q_per_transition1_c" in r.values]
     if not recs:
         raise RuntimeError("no sampler-core-liveness-active record with q_per_transition")
-    v = recs[-1].values
-    return 0.5 * (abs(v["q_per_transition1_c"]) + abs(v["q_per_transition2_c"]))
+    at_corner = [r for r in recs if r.corner == corner]
+    return at_corner[-1] if at_corner else recs[-1]
 
 
 def meta_points() -> list:
@@ -243,13 +252,18 @@ def study(a: float = A_STARVED) -> dict:
     r_ring_hot = hot.xo_rate / n0
     e_tree = hot.p_tree / hot.xo_rate                         # J per XOR-node transition
     p_ring_hot = hot.p_rings / n0
-    q_samp = sampler_charge_per_transition()
+    q_rec = sampler_charge_record(hot.rec.corner)
+    q_samp = 0.5 * (abs(q_rec.values["q_per_transition1_c"])
+                    + abs(q_rec.values["q_per_transition2_c"]))
 
     out = {
         "a": a, "n_shipped": n0, "bind": bind, "hot": hot, "area": area,
         "g_per_ring": g_ring, "e_cycle": e_cycle,
         "rate_shipped_bps": bind.max_rate_bps(),
         "p_floor_per_kbps_uw": ring_power_floor(1e3, e_cycle, a, bind.rec.temp_k) * 1e6,
+        "sampler_q_fc": q_samp * 1e15,
+        "sampler_q_record": q_rec.stem,
+        "sampler_q_corner": q_rec.corner,
         "options": {},
     }
     for rate in TARGETS_BPS:
@@ -270,8 +284,9 @@ def study(a: float = A_STARVED) -> dict:
         out["options"][("A-post", rate)] = {
             "n": n,
             "p_rings_uw": p_rings * 1e6,
-            # one flop per ring, its D pin toggled by the ring (ASSUMED: the
-            # tt/27/3.30 charge per transition holds at the power corner)
+            # one flop per ring, its D pin toggled by the ring; the charge is
+            # the liveness record's at this power-binding corner when one is
+            # measured there, else the newest record's (ASSUMED to hold here)
             "p_samplers_uw": n * q_samp * r_ring_hot * hot.rec.vdd * 1e6,
             "area_um2": a_rings + n * area["dff_um2"] + (n - 1) * area["xor2_um2"],
         }
@@ -346,6 +361,8 @@ def report(s: dict) -> None:
         o = s["options"][("A-post", rate)]
         print(f"{_fmt_rate(rate):>9} {o['n']:5d} {o['p_rings_uw']:10.0f}uW "
               f"{o['p_samplers_uw']:13.0f}uW {o['area_um2']:10.0f}")
+    print(f"  sampler D charge per transition: {s['sampler_q_fc']:.2f} fC "
+          f"[{s['sampler_q_record']}, {s['sampler_q_corner']}]")
 
     m = s["meta"]
     print("\nOption B: metastability-hybrid tap (NO entropy figure exists; rate is a strobe bound)")
