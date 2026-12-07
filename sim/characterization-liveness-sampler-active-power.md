@@ -72,12 +72,15 @@ window charge is a pure clock-cycle load over the same window and phases `xsr`
 sees; `Q(xsr) − Q(xsv)` is the ring-data charge. The arithmetic lives in
 `sim/tools/liveness_sampler_power.py`, not in `.meas` expressions.
 
-Declared rates: the ledger evaluates the clock term at the ratified 1 MHz sample
-clock and at 0.5 MHz. The deck itself uses a local 10 ns clock so a few whole
-cycles fit in the window; the recorded quantities are per-event charges, and the
-data term is set by the ring rates, which the clock does not move. The grid is
-the 27-point PVT grid of `ro-array-core-pvt-q` (`tt`/`ff`/`ss` × −40/27/125 °C ×
-2.97/3.30/3.63 V).
+Declared rates: the ledger evaluates the clock term at the historical 1 MHz
+sample clock and at 0.5 MHz; both are comparison rates only, reproduced with an
+explicit `--rate` (`1e6`, `500`). Its default is the current ratified 2 kHz raw
+rate, per
+[`DR-0011-raw-rate-at-the-measured-starved-cell-jitter-energy`](../spec/decision-records/DR-0011-raw-rate-at-the-measured-starved-cell-jitter-energy.md).
+The deck itself uses a local 10 ns clock so a few whole cycles fit in the
+window; the recorded quantities are per-event charges, and the data term is set
+by the ring rates, which the clock does not move. The grid is the 27-point PVT
+grid of `ro-array-core-pvt-q` (`tt`/`ff`/`ss` × −40/27/125 °C × 2.97/3.30/3.63 V).
 
 ## What was measured
 
