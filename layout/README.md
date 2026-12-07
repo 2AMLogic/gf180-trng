@@ -202,16 +202,14 @@ To reproduce a committed report exactly, install the build
 `environment.json` names. Today that is a release:
 
 ```sh
-pip install "klayout-tools==X.Y.Z" "klayout==0.30.10"   # X.Y.Z = klt_origin.tag in environment.json (v0.9.1 today)
+pip install "klayout-tools==X.Y.Z" "klayout==0.30.10"   # X.Y.Z = klt_origin.tag in environment.json (v0.9.2 today)
 ```
 
-For a report written by a git build (`klt_origin.url` set), install that
-commit instead:
+The committed reports use the release build above. In
+`layout/reports/environment.json`, `klt_origin.url` is `null`.
 
-```sh
-uv tool install --force \
-    "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@<commit>"
-```
+For a report produced by a Git build, read that report's `environment.json`.
+Install `klayout-tools` from `klt_origin.url` at the commit in `klt_origin.commit`.
 
 Either way, also provision the PDK at the `open_pdks` commit
 `pdk-nightly.yml` pins (`PDK_VERSION`): `extract` reports record
