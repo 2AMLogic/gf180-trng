@@ -1,19 +1,27 @@
 #!/usr/bin/env python3
 """Tests for the whole-block supply ERC over the composed floorplan
-(`layout/floorplan/erc_supply.py`, issue #447).
+(`layout/floorplan/erc_supply.py`, issues #447 and #1210).
 
-Two groups:
+Three groups:
 
-* Tool-free: the committed `reports/erc-supply.json` must pin the committed
-  GDS and spec by hash, and `floorplan.py`'s check path must fail when it
-  does not. These run on every `npm run test:layout`.
-* Negative/positive controls through the real, pinned `klt erc` (0.6.0),
-  against a small synthetic stream drawn on the real layer numbers and run
-  with the real committed spec. The composed stream itself takes minutes per
-  run, so the controls mutate a tiny stand-in in a temp dir (never a
-  committed file). They skip unless the `klt` on PATH reports exactly the
-  pinned version; on a host with a different klt, put a pinned shim first:
-  `uvx --from "klayout-tools" klt`.
+* Tool-free, spec: every body the stream draws is a declared `ties[]`
+  entry, each Nwell entry scoped to its region's placed bounding box, and
+  nothing is left to a `ties_disclosure`. Every `npm run test:layout`.
+* Tool-free, report: the committed `reports/erc-supply.json` must pin the
+  committed GDS and spec by hash and show every declared supply and every
+  declared tie as computed work, and `floorplan.py`'s check path must fail
+  when it does not. Every `npm run test:layout`.
+* Negative/positive controls through a release `klt erc`, against small
+  synthetic streams drawn on the real layer numbers. The composed stream is
+  pinned by hash, so the controls mutate tiny stand-ins in a temp dir (never
+  a committed file). The supply controls run a copy of the committed spec
+  without its `ties`: those name the composed placement (the boxes are the
+  regions' placed bounding boxes), which the supply stand-in does not draw,
+  and a tie declaration cannot alter the `nets[]` findings. The tie controls
+  run the committed spec verbatim on a stand-in drawn inside its own boxes.
+  They skip unless the `klt` on PATH reports a tagged release; on a host
+  with a different klt, put a release shim first: `uvx --from
+  "klayout-tools" klt`.
 """
 
 from __future__ import annotations
@@ -88,13 +96,83 @@ def _pinned_klt_available() -> bool:
     return re.fullmatch(r"klt\s+\d+\.\d+\.\d+", (done.stdout or done.stderr).strip()) is not None
 
 
-def run_erc_on(gds: str) -> dict:
+def run_erc_on(gds: str, spec=None) -> dict:
     done = subprocess.run(
-        ["klt", "erc", gds, str(erc_supply.SPEC), "--top", "top",
+        ["klt", "erc", gds, str(spec or erc_supply.SPEC), "--top", "top",
          "--findings-only", "--format", "json"],
         capture_output=True, text=True, timeout=600, cwd=str(REPO_ROOT),
     )
     return json.loads(done.stdout)
+
+
+def build_tie_stand_in(path: str, *, drop_tap=None, alias=None,
+                       drop_p_taps=False, stray_well=False) -> None:
+    """One flat cell for the committed spec, verbatim: inside each Nwell
+    entry's own `well_requires_boxes` box of the spec, an Nwell holding a
+    contacted P+ diffusion (a PMOS source/drain, on the supply) and an N+
+    tap, both under one Metal1 pad labelled with the entry's net; plus one
+    LVPWELL holding a contacted N+ diffusion and a P+ tap, and one bare P+
+    tap, all on one `vss` Metal1 bar. Every body thus carries diffusion the
+    implant narrowing has to remove, as on the composed stream, so no entry
+    is a degenerate tap declaration; and the wells take a few percent of the
+    cell's extent, so the substrate complement is not the degenerate
+    "whole extent" assertion either.
+
+    `drop_tap` names a region whose Nwell keeps its labelled pad and the
+    source/drain on it but loses the N+ tap. `alias` is `(region, text)`:
+    that region's pad is labelled with an undeclared spelling, and a second
+    pad keeps the declared name on an island of its own. `drop_p_taps`
+    removes both P+ taps. `stray_well` adds an untied Nwell outside every
+    box.
+    """
+    spec = json.loads(erc_supply.SPEC.read_text())
+    rects: list = []
+    labels: list = []
+    for tie in spec["ties"]:
+        if not tie["name"].startswith("nwell_tap"):
+            continue
+        x0, y0, x1, y1 = tie["well_requires_boxes"][0]
+        w, h = 23.0, min(24.0, (y1 - y0) - 0.4)
+        wx, wy = x1 - w - 0.2, y0 + 0.2
+        cx, cy = wx + w / 2, wy + h / 2
+        rects += [
+            Rect(21, 0, wx, wy, wx + w, wy + h),              # the well
+            Rect(22, 0, wx + 1.0, cy - 0.5, wx + 2.0, cy + 0.5),  # PMOS source/drain
+            Rect(31, 0, wx + 0.7, cy - 0.8, wx + 2.3, cy + 1.1),
+            Rect(33, 0, wx + 1.39, cy - 0.11, wx + 1.61, cy + 0.11),
+        ]
+        if not (drop_tap and tie["name"] == f"nwell_tap_{drop_tap}"):
+            rects += gdsii.tap_rects("n", wx + 5.0, cy)
+        rects.append(Rect(34, 0, wx + 0.5, cy - 1.0, wx + 6.5, cy + 1.0))
+        net = tie["net"]
+        if alias and tie["name"] == f"nwell_tap_{alias[0]}":
+            rects.append(Rect(34, 0, 298, 30, 302, 34))
+            labels.append(Label(34, 10, 300, 32, net))
+            net = alias[1]
+        labels.append(Label(34, 10, wx + 6.0, cy, net))
+    rects += [
+        Rect(204, 0, 96, 26, 104, 30),                      # LVPWELL
+        Rect(22, 0, 97.0, 27.5, 98.0, 28.5),                # NMOS source/drain
+        Rect(32, 0, 96.7, 27.2, 98.3, 28.8),
+        Rect(33, 0, 97.39, 27.89, 97.61, 28.11),
+    ]
+    if not drop_p_taps:
+        rects += gdsii.tap_rects("p", 100.5, 28)
+        rects += gdsii.tap_rects("p", 100.5, 34)
+    rects += [Rect(34, 0, 97.0, 27.4, 101.4, 28.6), Rect(34, 0, 100.0, 27.4, 101.0, 34.6)]
+    labels.append(Label(34, 10, 100.5, 31, "vss"))
+    if stray_well:
+        rects.append(Rect(21, 0, 250, 30, 262, 38))
+    gdsii.write_gds(path, "stand_in", [("top", rects, labels)])
+
+
+def spec_without_ties(folder: str) -> Path:
+    """The committed spec minus `ties`, written to `folder`."""
+    spec = json.loads(erc_supply.SPEC.read_text())
+    spec.pop("ties")
+    path = Path(folder) / "spec-without-ties.json"
+    path.write_text(json.dumps(spec))
+    return path
 
 
 class SpecShapeTests(unittest.TestCase):
@@ -125,10 +203,46 @@ class SpecShapeTests(unittest.TestCase):
         labelled = {s["label_layer"] for s in stack if "label_layer" in s}
         self.assertIn("46/10", labelled)  # the trunk labels interregion.py draws
 
-    def test_unexpressible_ties_and_substrate_are_disclosed(self):
-        self.assertNotIn("ties", self.spec)
-        self.assertEqual(self.spec["ties_disclosure"]["kind"], "unexpressible")
-        self.assertIn("substrate", self.spec["ties_disclosure"]["reason"])
+    def test_every_body_is_declared_and_nothing_is_disclosed(self):
+        self.assertNotIn("ties_disclosure", self.spec)
+        ties = self.spec["ties"]
+        self.assertEqual([(t["name"], t["net"]) for t in ties], list(erc_supply.DECLARED_TIES))
+        self.assertTrue(all(t["net"] in erc_supply.DECLARED_SUPPLIES for t in ties))
+
+    def test_tap_booleans_are_narrowed_by_their_implant(self):
+        ties = {t["name"]: t for t in self.spec["ties"]}
+        for name, _net in erc_supply.DECLARED_TIES:
+            self.assertEqual(ties[name]["tap_layer"], "22/0")
+            self.assertEqual(ties[name]["connect_to"], "Metal1")
+            self.assertEqual(ties[name]["tap_requires"],
+                             ["32/0"] if name.startswith("nwell_tap") else ["31/0"])
+        for name, _net in erc_supply.DECLARED_TIES[:4]:
+            self.assertEqual(ties[name]["well_layer"], "21/0")
+        self.assertEqual(ties["pwell_tap"]["well_layer"], "204/0")
+        self.assertIsNone(ties["substrate_tap"]["well_layer"])
+        self.assertEqual(ties["substrate_tap"]["well_complement_of"], "21/0")
+        # the digital wells are declared against the trunk spelling, the one
+        # net this spec declares for that island, not the rail's `VDD`
+        self.assertEqual(ties["nwell_tap_digital"]["net"], "vddd")
+        self.assertEqual(ties["pwell_tap"]["net"], "vss")
+
+    def test_nwell_entries_are_scoped_to_the_placed_regions(self):
+        ties = {t["name"]: t for t in self.spec["ties"]}
+        compose = json.loads(
+            (REPO_ROOT / "layout" / "floorplan" / "reports" / "compose.json").read_text())
+        placed = {b["id"]: b["bbox_um"] for b in compose["response"]["blocks"]}
+        boxes = []
+        for entry, block in (("nwell_tap_ring1", "ring1_ring"), ("nwell_tap_ring2", "ring2_ring"),
+                             ("nwell_tap_combiner_sampler", "combiner_sampler_ring"),
+                             ("nwell_tap_digital", "digital_ring")):
+            b = placed[block]
+            expected = [[round(b[k], 3) for k in ("x0", "y0", "x1", "y1")]]
+            self.assertEqual(ties[entry]["well_requires_boxes"], expected, entry)
+            self.assertNotIn("well_boxes", ties[entry])
+            boxes.append(expected[0])
+        for i, a in enumerate(boxes):  # disjoint: no well shape is selected twice
+            for b in boxes[i + 1:]:
+                self.assertFalse(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3], (a, b))
 
 
 class FreshnessTests(unittest.TestCase):
@@ -176,10 +290,29 @@ class FreshnessTests(unittest.TestCase):
         bad["provenance"]["klt_version"] = "0.9.1.dev3+gabc1234"  # not a tagged release
         self.assertTrue(any("klt_version" in p for p in erc_supply.report_problems(bad)))
 
-    def test_dropped_disclosure_fails(self):
+    def test_disclosure_fails(self):
         bad = copy.deepcopy(self.report)
-        bad["ties_disclosure"] = None
+        bad["ties_disclosure"] = {"kind": "unexpressible", "reason": "stale"}
         self.assertTrue(any("ties_disclosure" in p for p in erc_supply.report_problems(bad)))
+
+    def test_unchecked_tie_fails(self):
+        bad = copy.deepcopy(self.report)
+        bad["erc_coverage"]["checked"] = [
+            c for c in bad["erc_coverage"]["checked"] if "nwell_tap_digital" not in c]
+        problems = erc_supply.report_problems(bad)
+        self.assertTrue(any("'nwell_tap_digital'" in p for p in problems), problems)
+
+    def test_tie_flag_fails(self):
+        bad = copy.deepcopy(self.report)
+        bad["erc_coverage"]["missing_tie_checked"] = False
+        self.assertTrue(any("missing_tie_checked" in p for p in erc_supply.report_problems(bad)))
+
+    def test_reassigned_tie_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = Path(tmp) / "spec.json"
+            spec.write_text(erc_supply.SPEC.read_text().replace('"net": "vddd"', '"net": "vdd"', 1))
+            problems = erc_supply.report_problems(self.report, spec=spec)
+        self.assertTrue(any("spec declares ties" in p for p in problems), problems)
 
     def test_missing_report_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -228,7 +361,7 @@ class KltControlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             gds = str(Path(tmp) / "stand_in.gds")
             build_stand_in(gds, **kw)
-            return run_erc_on(gds)
+            return run_erc_on(gds, spec=spec_without_ties(tmp))
 
     @staticmethod
     def _rules(result: dict) -> list:
@@ -264,6 +397,54 @@ class KltControlTests(unittest.TestCase):
         result = self._run(drop_label="vddd")
         self.assertEqual(result["erc_status"], "violations")
         self.assertIn(("erc.unconnected_net", "vddd"), self._rules(result))
+
+
+@unittest.skipUnless(_pinned_klt_available(),
+                     "needs a release klt first on PATH")
+class KltTieControlTests(unittest.TestCase):
+    """The committed spec, verbatim, on a stand-in drawn inside its own boxes."""
+
+    def _run(self, **kw) -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            gds = str(Path(tmp) / "tie_stand_in.gds")
+            build_tie_stand_in(gds, **kw)
+            return run_erc_on(gds)
+
+    @staticmethod
+    def _untied(result: dict) -> list:
+        return sorted(f["layer"] for f in result["erc_findings"] if f["rule"] == "erc.missing_tie")
+
+    def test_baseline_is_clean_with_every_tie_checked(self):
+        result = self._run()
+        self.assertEqual(result["erc_status"], "clean", result["erc_findings"])
+        checked = set(result["erc_coverage"]["checked"])
+        for name, _net in erc_supply.DECLARED_TIES:
+            self.assertIn(f'erc.missing_tie:["{name}"]', checked)
+        self.assertEqual(result["erc_coverage"]["skipped"], [])
+        self.assertIsNone(result["ties_disclosure"])
+
+    def test_well_without_its_tap_is_one_finding_on_its_own_entry(self):
+        result = self._run(drop_tap="ring2")
+        self.assertEqual(result["erc_status"], "violations")
+        self.assertEqual(self._untied(result), ["nwell_tap_ring2"])
+        self.assertEqual([f["rule"] for f in result["erc_findings"]], ["erc.missing_tie"])
+
+    def test_well_on_an_undeclared_spelling_is_not_tied_to_the_declared_net(self):
+        result = self._run(alias=("digital", "VDD"))
+        self.assertEqual(self._untied(result), ["nwell_tap_digital"])
+        self.assertEqual(len(result["erc_findings"]), 1)
+
+    def test_both_p_taps_removed_fails_both_p_bodies(self):
+        result = self._run(drop_p_taps=True)
+        self.assertEqual(self._untied(result), ["pwell_tap", "substrate_tap"])
+        self.assertEqual(len(result["erc_findings"]), 2)
+
+    def test_an_untied_well_outside_every_box_is_graded_by_no_entry(self):
+        # The limit of a box-scoped partition: only the four boxes' wells are
+        # asked for a tap, so coverage of the whole layer is the caller's to
+        # re-verify (README, "Re-verify the boxes").
+        result = self._run(stray_well=True)
+        self.assertEqual(result["erc_status"], "clean", result["erc_findings"])
 
 
 if __name__ == "__main__":

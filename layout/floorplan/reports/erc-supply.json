@@ -71,6 +71,12 @@
     "schema_version": 1,
     "known": true,
     "checked": [
+      "erc.missing_tie:[\"nwell_tap_combiner_sampler\"]",
+      "erc.missing_tie:[\"nwell_tap_digital\"]",
+      "erc.missing_tie:[\"nwell_tap_ring1\"]",
+      "erc.missing_tie:[\"nwell_tap_ring2\"]",
+      "erc.missing_tie:[\"pwell_tap\"]",
+      "erc.missing_tie:[\"substrate_tap\"]",
       "erc.net_connectivity:[\"vdd\"]",
       "erc.net_connectivity:[\"vddd\"]",
       "erc.net_connectivity:[\"vddr1\"]",
@@ -80,13 +86,10 @@
     "skipped": [],
     "inapplicable": [
       {
-        "id": "erc.missing_tie:[]",
-        "reason": "ties_disclosed_unexpressible"
-      },
-      {
         "id": "erc.supply_short",
         "missing": [
-          "ties[] entries declaring the substrate/well tap geometry"
+          "--deck naming the PDK family, so the isolation layers can be measured",
+          "or assert ties[].isolation_boxes"
         ],
         "reason": "substrate_isolation_undecidable"
       }
@@ -94,28 +97,27 @@
     "unknown": [],
     "nothing_checked": false,
     "nothing_checked_reasons": [],
-    "missing_tie_checked": false,
+    "missing_tie_checked": true,
     "checked_by_assertion": [],
-    "checked_by_well_assertion": [],
+    "checked_by_well_assertion": [
+      "erc.missing_tie:[\"nwell_tap_combiner_sampler\"]",
+      "erc.missing_tie:[\"nwell_tap_digital\"]",
+      "erc.missing_tie:[\"nwell_tap_ring1\"]",
+      "erc.missing_tie:[\"nwell_tap_ring2\"]",
+      "erc.missing_tie:[\"substrate_tap\"]"
+    ],
     "layers_in_stream_without_declaration": [
       "0/0",
-      "21/0",
       "21/10",
-      "31/0",
-      "32/0",
       "55/0",
       "63/63",
       "112/1",
-      "204/0",
       "204/10"
     ],
     "well_assertion_coverage": [],
     "floating_gate_checked_count": 4016
   },
-  "ties_disclosure": {
-    "reason": "No ties[] is declared and erc.missing_tie is not computed for the composed stream. The analog regions draw no Nplus/Pplus (31/0, 32/0) or LVPWELL (204/0) layer, so a well tap cannot be told from source/drain diffusion by layer, and their reference netlists give every PMOS a floating well; the digital partition's own spec (layout/digital/erc-supply-spec.json) checks its tap sites. The substrate/guard-ring identity is likewise unverified here: no vsubs label exists in the stream and the guard ring is deliberately not merged into vss. Well-tie coverage and the substrate connection are unverified for the composed floorplan, not passed.",
-    "kind": "unexpressible"
-  },
+  "ties_disclosure": null,
   "provenance": {
     "klt_version": "0.9.2",
     "klt_git_commit": "046ba74652fc096bd97071fc3237f7159dd40183",
@@ -128,7 +130,7 @@
       "role": "layout"
     },
     "spec": {
-      "content_hash": "sha256:36152df43c8d5638934098519916067a24cf6fe5f8ba38ccfb5ef9e29405ea02"
+      "content_hash": "sha256:f3e3467ad31088673e9de7d948ceccab34483bc83ab82acdbea84ae82065dcc0"
     },
     "devices": [],
     "net_exclusions": [],
