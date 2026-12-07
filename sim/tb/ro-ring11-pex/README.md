@@ -61,7 +61,11 @@ XOR nets as ports; that is not done here.
   side does: the envelope's `body_bias.status` is `"biased"`. The extraction
   no longer promotes a `vsubs` port; `vsubs` is only the netlist's `.GLOBAL`
   substrate reference, held at 0 V by the testbench. See signoff/README.md,
-  "Item 7 analog".
+  "Item 7 analog". The October comparison used the earlier untapped
+  extraction. Tying its 23 PMOS bodies to `vddr` in the netlist lengthened
+  the period by 9.8–18.0% across all 27 corners.
+  [Historical testbench](../ro-ring11-pex-welltied/) and
+  [per-corner results](../../characterization-post-layout-extracted.md#9-2026-10-09-delta-ring1-with-the-pmos-wells-tied-issue-339).
 - **The schematic's `cld`.** Each schematic stage output carries the
   schematic's 0.5 fF lumped wiring estimate; the extracted side has none and
   carries the drawn parasitics instead.

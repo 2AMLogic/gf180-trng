@@ -699,16 +699,19 @@ class ResultSectionTests(unittest.TestCase):
         For each of these records the Result-scoped readers return exactly
         what the old whole-file readers did, i.e. moving consumers to the
         Result section changed no recorded value. The audit set is frozen
-        (records dated on or before ``AUDIT_CUTOFF``, pinned by count) so a
-        later record with value-shaped examples outside its Result section
-        is not held to whole-file equivalence.
+        at the 1030 records present at #548. The October 9 well-tie grid
+        landed later with its original measurement date. The all-records
+        test above also checks those records with the Result-scoped reader.
         """
         audit_cutoff = "2026-10-10"
         audited_count = 1030
+        later_welltied_grid = {
+            f"2026-10-09-ro-ring11-pex-welltied-{i:02d}" for i in range(1, 28)
+        }
         audited = [
             path
             for path in sorted((SIM_DIR / "records").glob("*.md"))
-            if path.stem[:10] <= audit_cutoff
+            if path.stem[:10] <= audit_cutoff and path.stem not in later_welltied_grid
         ]
         self.assertEqual(
             len(audited),

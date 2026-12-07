@@ -453,6 +453,11 @@ Until #705 / PR #826 drew the taps, neither bulk reached a real net:
   not a real schematic name, because the fixtures drew no
   `Nplus`-over-`Comp`-inside-`Nwell` well tie.
 
+The October ring1 experiment used the earlier untapped extraction. Tying its
+23 PMOS bodies to `vddr` in the netlist lengthened the simulated period by
+9.8–18.0% across 27 corners. Section 9 gives the per-corner comparison.
+[Ring1 characterization](../sim/characterization-post-layout-extracted.md#9-2026-10-09-delta-ring1-with-the-pmos-wells-tied-issue-339)
+
 #705 drew an Nwell tap tied to the supply and a substrate tap tied to ground
 into every fixture, so both bodies now resolve to real schematic nets
 (`VDD`/`VSS` on the inverter) and `klt lvs` reports
