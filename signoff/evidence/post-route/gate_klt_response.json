@@ -3,8 +3,8 @@
   "engine": "icarus",
   "environment": {
     "build_log": {
-      "path": null,
-      "scope": "external",
+      "path": "sim/.work/trng-top-post-route/gate/.klt/functional-verification/build_icarus.log",
+      "scope": "repo",
       "sha256": "sha256:5d245f2acb33676ee5541ef22d37ea07425e9d30ffa1c65844d0f0dc446f0df8"
     },
     "cocotb_version": "2.0.1",
@@ -12,11 +12,13 @@
     "engine_version": "13.0",
     "env": {},
     "initial_state": null,
+    "parameters": {},
+    "plusargs": [],
     "random_seed": 1,
     "results_xml": {
-      "path": null,
-      "scope": "external",
-      "sha256": "sha256:e9bba66c6d629aabf1395a02e2f207d47a8911a0e9911d1142e9d56cd6345773"
+      "path": "sim/.work/trng-top-post-route/gate/.klt/functional-verification/results_icarus.xml",
+      "scope": "repo",
+      "sha256": "sha256:47f0a8a9de717f59fa202ec555d5123ec0d799d093b5e5aee103b2ed01deb142"
     },
     "sdf": {
       "annotated": true,
@@ -384,21 +386,58 @@
         }
       },
       "entries": "all",
-      "file": "/tmp/trng-rebase/layout/digital/trng_top.sdf",
-      "partial": true
+      "file": {
+        "path": "layout/digital/trng_top.sdf",
+        "scope": "repo",
+        "sha256": "sha256:9c86bfde5f02b96638b91b6afa887c5af8d2a1152ac90e3f93c1d31ac9d5c209"
+      },
+      "partial": true,
+      "time_unit": "1ns",
+      "timescale": "1ns"
     },
-    "source_defines": {},
+    "source_defines": [],
+    "sources": [
+      {
+        "path": "layout/digital/trng_top.pnr.v",
+        "scope": "repo",
+        "sha256": "b14039c4100a1db5e85b1f9f98c255c2dd44febf0298512944d4d8cd49219ed4"
+      },
+      {
+        "path": null,
+        "scope": "external",
+        "sha256": "7dc2d6578c3580b0716c6a883a1b33c6cc7172f29c74ac1b148b0b20f981fe16"
+      },
+      {
+        "path": null,
+        "scope": "external",
+        "sha256": "fc47cb4d4e50feb06847eba4bb1d67bec09a648fe2ab7aeab30248cb75d3609c"
+      }
+    ],
     "test_log": {
-      "path": null,
-      "scope": "external",
-      "sha256": "sha256:145ea926b079bb8f2f7068fb2a29d2783b6c567010e35bd5441bdece91e60b25"
+      "path": "sim/.work/trng-top-post-route/gate/.klt/functional-verification/test_icarus.log",
+      "scope": "repo",
+      "sha256": "sha256:59e12a3b8cfbb8accc627e7f68dc8e1c8f74522964908b42b28ed36d49a115ca"
     },
     "tools": []
   },
   "failed_count": 0,
   "hdl_toplevel": "trng_top",
   "passed_count": 8,
-  "schema_version": 2,
+  "provenance": {
+    "deck": null,
+    "input": {
+      "content_hash": "sha256:d26bcfccad9ad7ec2a04345ef0207ff656396bc5cb68ed029b8499ba34c97a81",
+      "role": "source"
+    },
+    "klayout_version": "0.30.14",
+    "klt_git_commit": "8b46e544107e5b8ea0c71545e7c6c7d7adf3776c",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@8b46e544107e5b8ea0c71545e7c6c7d7adf3776c",
+    "klt_version": "0.10.1.dev1007+g8b46e544107e",
+    "pdk": null,
+    "request_sha256": "9128ab0ba350f27e9f77bbeb2be35a3745c6fe76d634787ea4a58ac6eb3b241d",
+    "sdf_sha256": "9c86bfde5f02b96638b91b6afa887c5af8d2a1152ac90e3f93c1d31ac9d5c209"
+  },
+  "schema_version": 4,
   "skipped_count": 0,
   "status": "pass",
   "test_count": 8,
@@ -406,49 +445,49 @@
   "tests": [
     {
       "name": "smoke",
-      "real_time_s": 0.10107684135437012,
+      "real_time_s": 0.0826730728149414,
       "sim_time_ns": 695.0,
       "status": "passed"
     },
     {
       "name": "startup_and_regfile",
-      "real_time_s": 0.9734375476837158,
+      "real_time_s": 0.7949330806732178,
       "sim_time_ns": 53645.0,
       "status": "passed"
     },
     {
       "name": "conditioner_blocks",
-      "real_time_s": 1.6211395263671875,
+      "real_time_s": 1.3309872150421143,
       "sim_time_ns": 77745.0,
       "status": "passed"
     },
     {
       "name": "rct_stuck_output",
-      "real_time_s": 0.3125777244567871,
+      "real_time_s": 0.24892020225524902,
       "sim_time_ns": 16245.0,
       "status": "passed"
     },
     {
       "name": "ring1_stuck",
-      "real_time_s": 0.2598869800567627,
+      "real_time_s": 0.23106789588928223,
       "sim_time_ns": 12245.0,
       "status": "passed"
     },
     {
       "name": "reg_read_walk",
-      "real_time_s": 0.10923981666564941,
+      "real_time_s": 0.08597970008850098,
       "sim_time_ns": 4945.0,
       "status": "passed"
     },
     {
       "name": "reg_read_walk_early_sample",
-      "real_time_s": 0.09998869895935059,
+      "real_time_s": 0.08142995834350586,
       "sim_time_ns": 4905.100000000006,
       "status": "passed"
     },
     {
       "name": "reg_read_walk_settle_sweep",
-      "real_time_s": 1.0008409023284912,
+      "real_time_s": 0.8220160007476807,
       "sim_time_ns": 49549.0,
       "status": "passed"
     }

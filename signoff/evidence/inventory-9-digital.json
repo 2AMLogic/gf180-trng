@@ -274,7 +274,7 @@
         },
         {
           "path": "sim/tb/trng-top-post-route/run_demo.py",
-          "sha256": "sha256:dab3e4fb0b79c933a5793e7c238df8e9b870b4e15b9b4a099993347edc3ec01f"
+          "sha256": "sha256:9e6958dcb5f76f65d5226c478b5376358a6fd2063a7ecb9405860046a86e315b"
         },
         {
           "path": "sim/tb/trng-top-post-route/scenarios.py",
@@ -286,7 +286,7 @@
   "cold_start_docs": [
     {
       "path": "README.md",
-      "sha256": "sha256:846ff64d2c7f26be60119d3ddfaa8a7dbc1aa4121c80a440e9127266b747c979"
+      "sha256": "sha256:e24b49fde5ce751e0f18e1d12ead57912a7fdc78714aaed74cf8727e21eecd84"
     },
     {
       "path": "sim/README.md",

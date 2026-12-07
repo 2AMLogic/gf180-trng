@@ -133,12 +133,13 @@ EXIT_FLOW_FAILURE = 4
 EXIT_COMPARISON_FAILED = 5
 
 PROVISIONING_HINT = (
-    "provision a cocotb-capable klt once, machine-locally:\n"
+    "provision a cocotb-capable klt once, machine-locally (Python 3.13):\n"
     "    python3.13 -m venv ~/.local/venvs/klt-cocotb\n"
-    "    ~/.local/venvs/klt-cocotb/bin/pip install 'cocotb==2.0.1' \\\n"
-    "        'klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@<pinned-commit>'\n"
+    "    ~/.local/venvs/klt-cocotb/bin/pip install 'cocotb==2.0.1' klayout-tools 'klayout==0.30.10'\n"
     "then re-run with TRNG_POST_ROUTE_KLT=~/.local/venvs/klt-cocotb/bin/klt "
-    "(the <pinned-commit> is the one .github/workflows/pdk-nightly.yml installs)."
+    "(the venv exists for the matching-ABI cocotb==2.0.1 wheel on that "
+    "interpreter; klayout-tools itself is unpinned, so no klt version is "
+    "required -- run_demo.py --check-env says whether a given klt qualifies)."
 )
 
 
