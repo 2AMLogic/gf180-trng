@@ -89,6 +89,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from _record_parsing import check_recorded_verdicts, latest_current_record  # noqa: E402
 from starved_cell_jitter_energy import (  # noqa: E402
     Record,
     VariantBase,
@@ -186,7 +187,9 @@ BOUND_MARGIN = 0.10
 #: written down AFTER the measurement, and if a future record moves the
 #: classification the check fails and whoever moved it has to update the recorded
 #: conclusion rather than quietly leaving a stale one in the characterization
-#: document. Set either to ``None`` to run the classification without gating.
+#: document. Setting either to ``None`` does not disable the gate: ``--check``
+#: then exits ``2`` (nothing to gate against). Run without ``--check`` to see
+#: an ungated classification.
 #:
 #: All four decks have now been run, each pair with both of its records
 #: produced on one host, and both constants below are filled in from what this
@@ -225,7 +228,7 @@ class Variant(VariantBase):
         self.period_r2 = record.values.get("period_r2", float("nan"))
 
 
-def _load(spec, *, required: bool = True) -> Variant | None:
+def _load(spec, *, required: bool = True, include_superseded: bool = False) -> Variant | None:
     """The latest record for one variant at :data:`CORNER`, or ``None``.
 
     ``required=False`` returns ``None`` for a variant with no record rather
@@ -237,33 +240,36 @@ def _load(spec, *, required: bool = True) -> Variant | None:
     measured unreadable. It never invents a variant -- a missing one is
     reported as missing, and every ratio that would need it is reported as
     not measured rather than estimated.
+
+    Records whose frontmatter says ``status: superseded`` are dropped before
+    the latest is chosen (issue #427): a superseded-only variant is missing
+    evidence -- ``None`` when optional, ``RecordError`` when required. Every
+    matched record must carry a readable ``status:``.
+    ``include_superseded=True`` is the explicit historical read.
     """
     label, glob, manifest, difference = spec
-    matches = []
-    for path in sorted(RECORDS.glob(glob)):
-        rec = Record(path)
-        if rec.corner != CORNER or "sigma_1" not in rec.values:
-            continue
-        matches.append(rec)
-    if not matches:
-        if not required:
-            return None
-        raise RecordError(
-            f"variant {label!r}: no sim/records/{glob} record at {CORNER} carries a "
-            "sigma_1, so this variant cannot be compared"
-        )
-    # Latest record wins; earlier ones stay on file as append-only evidence.
-    return Variant(label, matches[-1], manifest, difference)
+    rec = latest_current_record(
+        RECORDS, glob, make=Record, corner=CORNER, requires=("sigma_1",),
+        include_superseded=include_superseded, error_cls=RecordError, required=required,
+        context=f"variant {label!r}: ", hint=", so this variant cannot be compared",
+    )
+    if rec is None:
+        return None
+    return Variant(label, rec, manifest, difference)
 
 
-def load_variants() -> tuple[list[Variant | None], list[Variant]]:
+def load_variants(
+    *, include_superseded: bool = False,
+) -> tuple[list[Variant | None], list[Variant]]:
     """This experiment's four variants (any of which may be ``None`` if its
     deck has not been run yet) and #76's two, which are committed evidence and
     so are required: without them there is no bound to state anything against.
+    ``include_superseded`` is passed to :func:`_load`.
     """
+    kw = {"include_superseded": include_superseded}
     return (
-        [_load(s, required=False) for s in VARIANTS],
-        [_load(s) for s in BOUND_VARIANTS],
+        [_load(s, required=False, **kw) for s in VARIANTS],
+        [_load(s, **kw) for s in BOUND_VARIANTS],
     )
 
 
@@ -347,6 +353,12 @@ def classify_shipped(by_key: dict[str, Variant], bound: float, ref_spread_1: flo
     )
 
 
+def _sigma_r2_ratio(num: Variant, den: Variant) -> float | None:
+    """Ring 2's clocked/static lag-1 sigma ratio, or ``None`` when either side
+    carries no ring-2 sigma at all."""
+    return num.sigma_r2[1] / den.sigma_r2[1] if num.sigma_r2 and den.sigma_r2 else None
+
+
 def classify_xsb(by_key: dict[str, Variant], ref_spread_1: float):
     """``(verdict, rationale)`` for issue #87's second question: does the
     raw-tap digitizer's own ``clk``-driven pass gate, on the combiner output
@@ -357,11 +369,9 @@ def classify_xsb(by_key: dict[str, Variant], ref_spread_1: float):
     xsb = by_key["xsb"]
     static = by_key["xsb-static"]
     ratio = xsb.sigma[1] / static.sigma[1]
-    ratio_r2 = (
-        xsb.sigma_r2[1] / static.sigma_r2[1]
-        if xsb.sigma_r2 and static.sigma_r2
-        else float("nan")
-    )
+    ratio_r2 = _sigma_r2_ratio(xsb, static)
+    if ratio_r2 is None:
+        ratio_r2 = float("nan")
     swing = xsb.block_swing
 
     if ratio <= NULL_TOLERANCE and swing < MODULATION_MATERIAL:
@@ -391,7 +401,7 @@ def classify_xsb(by_key: dict[str, Variant], ref_spread_1: float):
     )
 
 
-def main(argv: list[str] | None = None) -> int:
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="array_liveness_tap_phase_variants.py",
         description="Compare issue #87's shipped-array DUT variants: how large is the "
@@ -404,7 +414,139 @@ def main(argv: list[str] | None = None) -> int:
         help="exit non-zero if the variant separation that supports the recorded "
         "conclusion no longer holds over the committed records",
     )
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
+
+
+def _report_window_table(present: list[Variant], shipped: Variant) -> float:
+    """Print the lag-accumulation table and its seed-spread reference, and
+    return the lag-1 reference the verdicts are judged against."""
+    lags = shipped.lags
+    header = (
+        f"{'variant':<16} {'differs by':<34} {'T0 (s)':>11} "
+        + "".join(f"{'L=' + str(L):>11}" for L in lags)
+        + f"{'expon':>7}{'spr_1':>8}"
+    )
+    print(
+        f"{shipped.n_periods}-period window, opened {shipped.discarded} periods after "
+        f"start-up ({1e6 * shipped.n_periods * shipped.period:.2f} us long)"
+    )
+    print(header)
+    print("-" * len(header))
+    for v in present:
+        spread = v.spread_1
+        print(
+            f"{v.label:<16} {v.difference:<34} {v.period:11.4e} "
+            + "".join(f"{v.sigma[L]:11.4e}" for L in lags)
+            + f"{v.exponent:7.3f}"
+            + (f"{100 * spread:7.2f}%" if spread is not None else f"{'n/a':>8}")
+        )
+    ref_1, ref_n, ref_periods = reference_spread(1, shipped.n_periods)
+    print(
+        f"\n  seed-spread reference at lag 1 for a {shipped.n_periods}-period window: "
+        f"{100 * ref_1:.2f}%\n"
+        f"  (mean over {ref_n} plain-cell records at a {ref_periods}-period window, "
+        f"rescaled by sqrt({ref_periods}/{shipped.n_periods}); see\n"
+        f"  sim/tools/starved_cell_jitter_energy.py for the calibration. The rescaling is\n"
+        f"  a window-length law and carries no ring-length term, so it applies to this\n"
+        f"  11-stage family as it does to the 5-stage one it was calibrated on.)"
+    )
+    return ref_1
+
+
+def _report_period_swing(present: list[Variant], shipped: Variant) -> None:
+    """Print each variant's two ring periods and how far ring 1 moves across
+    the run, with the block the swing is taken over."""
+    print("\nring period, and how much it moves across the run")
+    print(
+        f"  {'variant':<16} {'T0 ring1':>11} {'T0 ring2':>11} "
+        f"{'min block':>11} {'max block':>11} {'swing':>9}"
+    )
+    for v in present:
+        lo = min(v.blocks) if v.blocks else float("nan")
+        hi = max(v.blocks) if v.blocks else float("nan")
+        print(
+            f"  {v.label:<16} {v.period:11.4e} {v.period_r2:11.4e} "
+            f"{lo:11.4e} {hi:11.4e} {100 * v.block_swing:8.3f}%"
+        )
+    nblk = len(shipped.blocks) or 1
+    print(
+        f"  (each block is {(shipped.discarded + shipped.n_periods) // nblk} consecutive "
+        f"periods; the swing is (max-min)/T0 over the\n"
+        f"  {nblk} blocks of the same run. Ring 2 is the wstv = 0.240u ring, running in\n"
+        "  every deck of this family.)"
+    )
+
+
+def _report_within_topology_ratios(
+    by_key: dict[str, Variant], bound_by_key: dict[str, Variant],
+) -> None:
+    """Print the clocked/static sigma ratios each pair turns on, ring 1 and
+    ring 2, with a pair that has not run said so rather than estimated."""
+    print("\nthe within-topology ratios, which are what this experiment turns on:")
+    print("  numerator and denominator differ by exactly one thing, whether clk toggles.")
+    print(f"  {'pair':<44} {'ring 1':>10} {'ring 2':>10}")
+    for title, num, den, table in (
+        ("shipped array (xa1 + both digitizers)", "shipped", "shipped-static", by_key),
+        ("xsb on xo only (no per-ring digitizer)", "xsb", "xsb-static", by_key),
+        ("#76's bound (5-stage, one consumer)", "buffered", "buf-static", bound_by_key),
+    ):
+        n, d = table.get(num), table.get(den)
+        if n is None or d is None:
+            print(f"  {title:<44} {'not run':>10} {'not run':>10}")
+            continue
+        r2 = _sigma_r2_ratio(n, d)
+        ring_2 = f"{r2:9.2f}x" if r2 is not None else f"{'n/a':>10}"
+        print(f"  {title:<44} {n.sigma[1] / d.sigma[1]:9.2f}x {ring_2}")
+
+
+def _report_verdicts(
+    by_key: dict[str, Variant], bound_by_key: dict[str, Variant], ref_1: float,
+) -> tuple[str | None, str | None]:
+    """Print both questions' answers against #76's bound and return
+    ``(verdict, xsb_verdict)``, either of which is ``None`` when the pair that
+    would decide it has not run."""
+    bound = bound_by_key["buffered"].sigma[1] / bound_by_key["buf-static"].sigma[1]
+    have_shipped_pair = "shipped-static" in by_key
+    have_xsb_pair = "xsb" in by_key and "xsb-static" in by_key
+
+    if have_shipped_pair:
+        ratio = by_key["shipped"].sigma[1] / by_key["shipped-static"].sigma[1]
+        print(
+            f"\n  #76's upper bound on the shipped number: {bound:.2f}x\n"
+            f"  the shipped number itself:               {ratio:.2f}x"
+            f"   ({'below' if ratio < bound else 'NOT below'} the bound"
+            + (f", by {100 * (1 - ratio / bound):.0f} %)" if ratio < bound else ")")
+        )
+        verdict, rationale = classify_shipped(by_key, bound, ref_1)
+        print(f"\nshipped-array residual: {verdict.upper()}")
+        print(rationale)
+    else:
+        verdict = None
+        print(
+            f"\n  #76's upper bound on the shipped number: {bound:.2f}x\n"
+            "  the shipped number itself:               NOT MEASURED -- variant 2\n"
+            "  (array-liveness-tap-phase-static) has no record at this corner, and the\n"
+            "  clocked deck alone says nothing: sigma is only readable against the SAME\n"
+            "  topology's own quiet case."
+        )
+
+    if have_xsb_pair:
+        xsb_verdict, xsb_rationale = classify_xsb(by_key, ref_1)
+        print(f"\nxsb-on-xo path: {xsb_verdict.upper()}")
+        print(xsb_rationale)
+    else:
+        xsb_verdict = None
+        print(
+            "\nxsb-on-xo path: NOT MEASURED"
+            "\n  Neither shown to reach a ring node nor shown unreachable. The pair that"
+            "\n  would decide it (variants 3 and 4) has no record at this corner."
+        )
+
+    return verdict, xsb_verdict
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
 
     try:
         variants, bound_variants = load_variants()
@@ -443,152 +585,18 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    lags = shipped.lags
-    header = (
-        f"{'variant':<16} {'differs by':<34} {'T0 (s)':>11} "
-        + "".join(f"{'L=' + str(L):>11}" for L in lags)
-        + f"{'expon':>7}{'spr_1':>8}"
-    )
-    print(
-        f"{shipped.n_periods}-period window, opened {shipped.discarded} periods after "
-        f"start-up ({1e6 * shipped.n_periods * shipped.period:.2f} us long)"
-    )
-    print(header)
-    print("-" * len(header))
-    for v in present:
-        spread = v.spread_1
-        print(
-            f"{v.label:<16} {v.difference:<34} {v.period:11.4e} "
-            + "".join(f"{v.sigma[L]:11.4e}" for L in lags)
-            + f"{v.exponent:7.3f}"
-            + (f"{100 * spread:7.2f}%" if spread is not None else f"{'n/a':>8}")
-        )
-    ref_1, ref_n, ref_periods = reference_spread(1, shipped.n_periods)
-    print(
-        f"\n  seed-spread reference at lag 1 for a {shipped.n_periods}-period window: "
-        f"{100 * ref_1:.2f}%\n"
-        f"  (mean over {ref_n} plain-cell records at a {ref_periods}-period window, "
-        f"rescaled by sqrt({ref_periods}/{shipped.n_periods}); see\n"
-        f"  sim/tools/starved_cell_jitter_energy.py for the calibration. The rescaling is\n"
-        f"  a window-length law and carries no ring-length term, so it applies to this\n"
-        f"  11-stage family as it does to the 5-stage one it was calibrated on.)"
-    )
-
-    print("\nring period, and how much it moves across the run")
-    print(
-        f"  {'variant':<16} {'T0 ring1':>11} {'T0 ring2':>11} "
-        f"{'min block':>11} {'max block':>11} {'swing':>9}"
-    )
-    for v in present:
-        lo = min(v.blocks) if v.blocks else float("nan")
-        hi = max(v.blocks) if v.blocks else float("nan")
-        print(
-            f"  {v.label:<16} {v.period:11.4e} {v.period_r2:11.4e} "
-            f"{lo:11.4e} {hi:11.4e} {100 * v.block_swing:8.3f}%"
-        )
-    nblk = len(shipped.blocks) or 1
-    print(
-        f"  (each block is {(shipped.discarded + shipped.n_periods) // nblk} consecutive "
-        f"periods; the swing is (max-min)/T0 over the\n"
-        f"  {nblk} blocks of the same run. Ring 2 is the wstv = 0.240u ring, running in\n"
-        "  every deck of this family.)"
-    )
-
-    print("\nthe within-topology ratios, which are what this experiment turns on:")
-    print("  numerator and denominator differ by exactly one thing, whether clk toggles.")
-    print(f"  {'pair':<44} {'ring 1':>10} {'ring 2':>10}")
-    for title, num, den, table in (
-        ("shipped array (xa1 + both digitizers)", "shipped", "shipped-static", by_key),
-        ("xsb on xo only (no per-ring digitizer)", "xsb", "xsb-static", by_key),
-        ("#76's bound (5-stage, one consumer)", "buffered", "buf-static", bound_by_key),
-    ):
-        n, d = table.get(num), table.get(den)
-        if n is None or d is None:
-            print(f"  {title:<44} {'not run':>10} {'not run':>10}")
-            continue
-        r2 = (
-            f"{n.sigma_r2[1] / d.sigma_r2[1]:9.2f}x"
-            if n.sigma_r2 and d.sigma_r2
-            else f"{'n/a':>10}"
-        )
-        print(f"  {title:<44} {n.sigma[1] / d.sigma[1]:9.2f}x {r2}")
-
-    bound = bound_by_key["buffered"].sigma[1] / bound_by_key["buf-static"].sigma[1]
-    have_shipped_pair = "shipped-static" in by_key
-    have_xsb_pair = "xsb" in by_key and "xsb-static" in by_key
-
-    if have_shipped_pair:
-        ratio = shipped.sigma[1] / by_key["shipped-static"].sigma[1]
-        print(
-            f"\n  #76's upper bound on the shipped number: {bound:.2f}x\n"
-            f"  the shipped number itself:               {ratio:.2f}x"
-            f"   ({'below' if ratio < bound else 'NOT below'} the bound"
-            + (f", by {100 * (1 - ratio / bound):.0f} %)" if ratio < bound else ")")
-        )
-        verdict, rationale = classify_shipped(by_key, bound, ref_1)
-        print(f"\nshipped-array residual: {verdict.upper()}")
-        print(rationale)
-    else:
-        verdict = None
-        print(
-            f"\n  #76's upper bound on the shipped number: {bound:.2f}x\n"
-            "  the shipped number itself:               NOT MEASURED -- variant 2\n"
-            "  (array-liveness-tap-phase-static) has no record at this corner, and the\n"
-            "  clocked deck alone says nothing: sigma is only readable against the SAME\n"
-            "  topology's own quiet case."
-        )
-
-    if have_xsb_pair:
-        xsb_verdict, xsb_rationale = classify_xsb(by_key, ref_1)
-        print(f"\nxsb-on-xo path: {xsb_verdict.upper()}")
-        print(xsb_rationale)
-    else:
-        xsb_verdict = None
-        print(
-            "\nxsb-on-xo path: NOT MEASURED"
-            "\n  Neither shown to reach a ring node nor shown unreachable. The pair that"
-            "\n  would decide it (variants 3 and 4) has no record at this corner."
-        )
+    ref_1 = _report_window_table(present, shipped)
+    _report_period_swing(present, shipped)
+    _report_within_topology_ratios(by_key, bound_by_key)
+    verdict, xsb_verdict = _report_verdicts(by_key, bound_by_key, ref_1)
 
     if args.check:
-        failed = False
-        for got, recorded, what in (
-            (verdict, RECORDED_SHIPPED_VERDICT, "the shipped-array residual"),
-            (xsb_verdict, RECORDED_XSB_VERDICT, "the xsb-on-xo path"),
-        ):
-            if recorded is None:
-                print(
-                    f"\nERROR: the recorded verdict for {what} is unset, so --check has "
-                    "nothing to gate against.",
-                    file=sys.stderr,
-                )
-                return 2
-            if got is None:
-                print(
-                    f"\nFAIL: {what} has a recorded conclusion ({recorded!r}) but the "
-                    "records that support it are no longer on file at this corner. A "
-                    "conclusion whose evidence has gone is not a conclusion; restore the "
-                    "records or withdraw it.",
-                    file=sys.stderr,
-                )
-                failed = True
-                continue
-            if got != recorded:
-                print(
-                    f"\nFAIL: the committed records now classify {what} as {got!r}, but the "
-                    f"conclusion recorded in "
-                    f"sim/characterization-shipped-array-tap-phase.md is {recorded!r}. "
-                    "Either a record changed or a variant was re-run; update the recorded "
-                    "conclusion to match the evidence (and this constant with it) rather "
-                    "than leaving a stale one.",
-                    file=sys.stderr,
-                )
-                failed = True
-        if failed:
-            return 1
-        print(
-            f"\nOK: the committed records still classify as {verdict!r} / {xsb_verdict!r}, "
-            "the conclusions sim/characterization-shipped-array-tap-phase.md records."
+        return check_recorded_verdicts(
+            (
+                (verdict, RECORDED_SHIPPED_VERDICT, "the shipped-array residual"),
+                (xsb_verdict, RECORDED_XSB_VERDICT, "the xsb-on-xo path"),
+            ),
+            "sim/characterization-shipped-array-tap-phase.md",
         )
     return 0
 

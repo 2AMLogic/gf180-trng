@@ -18,27 +18,82 @@ Record naming: ``<YYYY-MM-DD>-<testbench-slug>-<nn>.md`` under
 CLAUDE.md and ``sim/README.md``: "sim/ results are append-only evidence."
 This module never overwrites an existing record -- on a naming collision it
 mints the next unused sequence number rather than clobbering.
+
+This module builds and writes records; reading one back and checking its
+integrity lives in the sibling ``report_verify``, whose public names are
+re-exported here so callers keep importing them from ``harness.report``.
 """
 
 from __future__ import annotations
 
 import datetime as _dt
 import hashlib
+import json
 import platform
-import re
+import shutil
 import statistics
 import subprocess
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Sequence
 
-from . import runner
+from . import pdk_models, runner, startup
 from .corners import PvtPoint
 from .pdk import Pdk
+from .pdk_models import ModelManifest
 from .runner import RunResult
-from .testbench import Testbench
+from .report_verify import (  # noqa: F401 -- re-exported for harness.report.<name> callers
+    RAW_FILE_LINE,
+    STORED_FILE_LINE,
+    RawSectionError,
+    parse_raw_section,
+    parse_stored_section,
+    verify_stored_record,
+    verify_raw_files,
+    verify_record,
+    validate_raw_artifacts,
+    verify_record_file,
+    parse_manifest_section,
+    verify_manifest_reference,
+    parse_inputs_section,
+    verify_inputs_reference,
+    parse_pdk_content_section,
+    verify_pdk_content_reference,
+    parse_startup_section,
+    verify_startup_reference,
+)
+from .testbench import MANIFEST_SNAPSHOT_NAME as _MANIFEST_SNAPSHOT_NAME
+from .testbench import Testbench, write_input_snapshots
 
 RECORDS_DIRNAME = "records"
 RAW_DIRNAME = "raw"
+
+#: Analysis types whose records carry the transient-noise reproduction scope
+#: (#574, DR-0031). Only ``tran-noise``: the replay limit was measured for
+#: ``trnoise`` sources, and is not assigned to deterministic or Monte Carlo
+#: records.
+TRNOISE_REPLAY_ANALYSIS_TYPES = ("tran-noise",)
+#: The experiment that measured it and the decision record that adopts it.
+TRNOISE_REPLAY_EVIDENCE = "sim/tool-experiments/2026-10-11-ngspice-trnoise-seed-replay/"
+TRNOISE_REPLAY_DECISION = "DR-0031-transient-noise-reproducibility"
+
+
+def reproduction_scope(analysis_type: str) -> dict | None:
+    """What re-running a record of ``analysis_type`` reproduces, or ``None``
+    when no limit has been measured for that type.
+
+    For ``tran-noise`` the recorded seeds replay the deck and configuration
+    (and every seeded non-``trnoise`` draw) but not the ``trnoise``
+    waveforms: on the measured ngspice-46 build no seed or start-up control
+    reproduced them across processes.
+    """
+    if analysis_type not in TRNOISE_REPLAY_ANALYSIS_TYPES:
+        return None
+    return {
+        "scope": "deck-and-configuration",
+        "trnoise_waveform_replay": False,
+        "basis": TRNOISE_REPLAY_EVIDENCE,
+        "decision": TRNOISE_REPLAY_DECISION,
+    }
 
 
 class RecordExists(RuntimeError):
@@ -75,6 +130,36 @@ def repo_commit_field(git: dict) -> str:
     return git["commit"] + ("-dirty" if git["dirty"] else "")
 
 
+def fleet_provenance(report: dict) -> dict:
+    """Fleet-side provenance of a ``klt sim`` report, for record front matter.
+
+    Returns ``{"jobs", "pdk_ver", "ngspice", "klt_ver"}``. ``jobs`` is the list
+    of batch job ids (empty for a local run). The simulating PDK and ngspice
+    are the fleet worker's, not the submitting host's, so they are read from
+    each fleet entry's ``worker_environment``; the host's own ``provenance``
+    and ``engine_version`` are only the fallback when the workers disagree or
+    report nothing. A ``remote`` that is one job rather than a ``fleet`` list
+    is treated as a one-entry fleet. Parsing is tolerant: a one-line
+    ``version_banner`` or a missing section yields the fallback, not an error.
+    """
+    env = report.get("environment") or {}
+    prov = report.get("provenance") or {}
+    remote = env.get("remote") or {}
+    fleet = remote.get("fleet") or ([remote] if remote.get("job_id") else [])
+    worker = [(f.get("worker_environment") or {}) for f in fleet]
+    jobs = [f["job_id"] for f in fleet if f.get("job_id")]
+    stamps = sorted({(w.get("pdk") or {}).get("stamp_text", "") for w in worker} - {""})
+    pdk_ver = (stamps[0].replace("open_pdks ", "") if len(stamps) == 1
+               else ("; ".join(stamps) or (prov.get("pdk") or {}).get("version") or "unknown"))
+    banners = sorted({
+        ((w.get("simulator") or {}).get("version_banner", "").split("\n")[1:2] or [""])[0]
+        .strip("* ").strip()
+        for w in worker} - {""})
+    ngspice = banners[0] if len(banners) == 1 else f"ngspice-{env.get('engine_version', 'unknown')}"
+    return {"jobs": jobs, "pdk_ver": pdk_ver, "ngspice": ngspice,
+            "klt_ver": prov.get("klt_version") or "unknown"}
+
+
 def blob_sha(repo_root: Path, path: Path) -> str:
     """Git blob SHA of ``path``'s current content.
 
@@ -88,13 +173,77 @@ def blob_sha(repo_root: Path, path: Path) -> str:
     return out or "unknown"
 
 
+def git_blob_sha1(data: bytes) -> str:
+    """Git blob SHA of ``data`` (what ``git hash-object`` yields), no subprocess."""
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
 def sha256_file(path: Path) -> str:
+    """Bare-hex SHA-256 of ``path``, streamed in 1 MiB chunks (bounded memory)."""
     digest = hashlib.sha256()
-    digest.update(path.read_bytes())
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
     return digest.hexdigest()
 
 
-def allocate_record_stems(records_dir: Path, date: str, slug: str, count: int) -> list[str]:
+def tool_version(cmd: list[str], *, timeout: float = 60) -> str | None:
+    """First line of ``<cmd>'s`` ``--version``-style banner, or ``None``.
+
+    ``None`` when the binary is not on ``PATH``, the run fails (``OSError``/
+    ``SubprocessError``, including ``timeout``), or the output is empty.
+    Output is taken from ``stdout`` or, if empty, ``stderr``. Tool-version
+    probes gate evidence runs, so every failure mode degrades to a clean
+    ``None`` instead of a traceback (issue #920, consolidating four copies).
+    """
+    if shutil.which(cmd[0]) is None:
+        return None
+    try:
+        done = subprocess.run(
+            cmd, capture_output=True, text=True, check=False, timeout=timeout
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    lines = (done.stdout or done.stderr).strip().splitlines()
+    return lines[0].strip() if lines else None
+
+
+#: Name of the per-record copy of the loaded ``tb.json`` kept in the raw dir.
+MANIFEST_SNAPSHOT_NAME = _MANIFEST_SNAPSHOT_NAME
+
+
+def _write_idempotent(path: Path, data: bytes) -> None:
+    """Write ``data`` to ``path``; identical existing bytes are a no-op.
+
+    Different existing bytes raise ``RuntimeError`` and are left untouched.
+    """
+    if path.exists():
+        if path.read_bytes() != data:
+            raise RuntimeError(
+                f"{path}: refusing to overwrite an existing file with different content"
+            )
+        return
+    path.write_bytes(data)
+
+
+def snapshot_manifest(tb: Testbench, raw_dir: Path) -> tuple[str, str] | None:
+    """Write the manifest bytes ``tb`` was loaded from into ``raw_dir``.
+
+    Returns ``(file name, sha256)`` or ``None`` if ``tb`` carries no loaded
+    bytes. Uses the bytes captured at load time, never the file's current
+    content, so a manifest edited after loading cannot leak into the record.
+    """
+    if tb.manifest_bytes is None:
+        return None
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    path = raw_dir / MANIFEST_SNAPSHOT_NAME
+    _write_idempotent(path, tb.manifest_bytes)
+    return MANIFEST_SNAPSHOT_NAME, sha256_file(path)
+
+
+def allocate_record_stems(
+    records_dir: Path, date: str, slug: str, count: int, lock_root: Path | None = None
+) -> list[str]:
     """Mint ``count`` consecutive unused ``<date>-<slug>-<nn>`` stems.
 
     Append-only: never reuses a sequence number, even across superseded
@@ -122,6 +271,8 @@ def allocate_record_stems(records_dir: Path, date: str, slug: str, count: int) -
     max_n = 0
     candidates = list(records_dir.glob(f"{prefix}*.md"))
     candidates += [p for p in (records_dir / RAW_DIRNAME).glob(f"{prefix}*") if p.is_dir()]
+    if lock_root is not None and lock_root.is_dir():
+        candidates += [p for p in lock_root.glob(f"{prefix}*") if p.is_dir()]
     for path in candidates:
         suffix = path.stem[len(prefix):]
         if suffix.isdigit():
@@ -129,12 +280,9 @@ def allocate_record_stems(records_dir: Path, date: str, slug: str, count: int) -
     return [f"{prefix}{max_n + i:02d}" for i in range(1, count + 1)]
 
 
-def allocate_record_stem(records_dir: Path, date: str, slug: str) -> str:
-    """Mint the next unused ``<date>-<slug>-<nn>`` stem."""
-    return allocate_record_stems(records_dir, date, slug, 1)[0]
-
-
-def reserve_record_stems(records_dir: Path, date: str, slug: str, count: int) -> list[str]:
+def reserve_record_stems(
+    records_dir: Path, date: str, slug: str, count: int, lock_root: Path | None = None
+) -> list[str]:
     """Claim ``count`` stems, using ``mkdir`` of ``raw/<stem>/`` as the lock.
 
     Scanning for the next free number and then using it (what
@@ -150,17 +298,21 @@ def reserve_record_stems(records_dir: Path, date: str, slug: str, count: int) ->
     other moves on to the next sequence number. The scan above is still
     used to pick a sensible starting point so this does not walk from 01
     on every run.
+
+    ``lock_root`` moves the lock out of ``records/raw/`` for stored evidence
+    (``evidence_store``): ``<lock_root>/<stem>/`` is then the claim *and* the
+    staging directory, and no ``records/raw/<stem>/`` is ever created.
     """
     prefix = f"{date}-{slug}-"
-    raw_root = records_dir / RAW_DIRNAME
+    raw_root = lock_root if lock_root is not None else records_dir / RAW_DIRNAME
     raw_root.mkdir(parents=True, exist_ok=True)
-    start = allocate_record_stems(records_dir, date, slug, 1)[0]
+    start = allocate_record_stems(records_dir, date, slug, 1, lock_root)[0]
     n = int(start[len(prefix):])
     stems: list[str] = []
     while len(stems) < count:
         stem = f"{prefix}{n:02d}"
         n += 1
-        if (records_dir / f"{stem}.md").exists():
+        if (records_dir / f"{stem}.md").exists() or (records_dir / RAW_DIRNAME / stem).exists():
             # Raw directory removed but the record kept: the number is spent.
             continue
         try:
@@ -177,11 +329,11 @@ def finalize_record(
     slug: str,
     render: Callable[[str, Path], str],
 ) -> Path:
-    """Allocate a record stem, hand its raw directory to ``render``, and
-    write the markdown text it returns to ``records/<stem>.md``.
+    """Reserve a record stem, hand its raw directory to ``render``, and
+    publish the markdown text it returns as ``records/<stem>.md``.
 
-    This is the "allocate -> mkdir -> write artifacts -> guard -> write
-    markdown" skeleton shared by every ``sim/tb/*/run_demo.py`` script:
+    This is the "reserve -> write artifacts -> publish markdown" skeleton
+    shared by the callback-based behavioral writers (``sim/tb/*/run_*.py``):
     ``render(stem, raw_dir)`` does the testbench-specific work (writing raw
     artifact files under ``raw_dir``, hashing them into a ``raw_files``
     list, and rendering the frontmatter/body), and this function owns the
@@ -190,19 +342,213 @@ def finalize_record(
     ``sim/run_corners.py`` and takes an already-built record dict rather
     than a render callback.
 
-    Raises ``RecordExists`` if ``records/<stem>.md`` already exists --
-    normally prevented by ``allocate_record_stem`` minting an unused stem,
-    but checked explicitly (as every caller did before this helper existed)
-    since ``render`` runs between allocation and the check.
+    Guarantees for callback writers (#514):
+
+    * The stem is claimed with ``reserve_record_stems`` -- an atomic
+      ``mkdir`` of ``raw/<stem>/`` -- *before* ``render`` runs, so two
+      concurrent invocations for the same date and slug always receive
+      distinct stems and disjoint raw directories. ``render`` is handed a
+      directory that already exists, is empty, and belongs to this call
+      alone; it must write only inside it.
+    * If ``render`` raises, the exception propagates and the reserved raw
+      directory (with whatever ``render`` had written so far) is left in
+      place. The stem stays occupied, so a later invocation mints the next
+      number instead of reusing a directory holding a failed attempt's
+      partial output -- the same policy as ``sim/run_corners.py``.
+    * The markdown is published with exclusive creation (``open(..., "x")``),
+      so an existing ``records/<stem>.md`` is never overwritten, even one
+      that appeared between reservation and publication. That collision
+      raises ``RecordExists``; the raw directory is kept.
     """
-    stem = allocate_record_stem(records_dir, date, slug)
+    stem = reserve_record_stems(records_dir, date, slug, 1)[0]
     raw_dir = records_dir / RAW_DIRNAME / stem
-    raw_dir.mkdir(parents=True, exist_ok=True)
     text = render(stem, raw_dir)
-    path = records_dir / f"{stem}.md"
-    if path.exists():  # pragma: no cover - allocate_record_stem prevents this
-        raise RecordExists(f"{path} already exists")
-    path.write_text(text)
+    return publish_record_text(records_dir / f"{stem}.md", text)
+
+
+def behavioral_record(
+    records_dir: Path,
+    slug: str,
+    result: dict,
+    *,
+    render_text: Callable[[str, list[tuple[str, str]]], str],
+    payloads: Sequence[tuple[str, bytes | str]] = (),
+    exclude: Callable[[str], bool] | None = None,
+) -> Path:
+    """Mint a behavioral record from ``result`` through ``finalize_record``.
+
+    The scaffolding the behavioral runners' ``write_record`` entry points
+    shared verbatim until #889 factored it here: stamp today's UTC date,
+    write the runner's payloads and a filtered ``summary.json`` into the
+    raw directory ``finalize_record`` reserves, hash the files into a
+    ``raw_files`` manifest, and publish the text ``render_text`` returns.
+
+    ``payloads`` are the runner's raw artifacts as ``(name, data)`` in
+    manifest order; ``bytes`` are written with ``write_bytes`` and ``str``
+    with ``write_text``, exactly as the runners wrote them. The manifest
+    order is ``(*payload names, "summary.json")`` -- the order the
+    committed records under ``sim/records/`` already list. ``exclude``
+    drops summary keys (the runners pass ``k.startswith("_")``); ``None``
+    keeps every key. ``render_text(stem, raw_files)`` composes the
+    runner's own frontmatter and body, which stay per-testbench.
+
+    Reservation, concurrency and exclusive publication are ``finalize_record``
+    's; this helper only owns what happens inside the render callback.
+    """
+    date = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d")
+
+    def render(stem: str, raw_dir: Path) -> str:
+        for name, data in payloads:
+            if isinstance(data, bytes):
+                (raw_dir / name).write_bytes(data)
+            else:
+                (raw_dir / name).write_text(data)
+        summary = {k: v for k, v in result.items() if exclude is None or not exclude(k)}
+        (raw_dir / "summary.json").write_text(json.dumps(summary, indent=2, default=str) + "\n")
+        raw_files = [
+            (name, sha256_file(raw_dir / name))
+            for name in (*(n for n, _ in payloads), "summary.json")
+        ]
+        return render_text(stem, raw_files)
+
+    return finalize_record(records_dir, date, slug, render)
+
+
+BEHAVIORAL_PDK = (
+    "n/a (behavioral-level record -- no device models are instantiated, per DR-0009)"
+)
+BEHAVIORAL_NGSPICE = "n/a (behavioral-level record -- ngspice is not invoked)"
+BEHAVIORAL_PROCESS = (
+    "n/a (behavioral-level record -- no device models, so no process corner "
+    "exists; DR-0009 forbids citing this record for any P/V/T-dependent claim)"
+)
+
+
+def behavioral_frontmatter(
+    *,
+    stem: str,
+    git: dict,
+    raw_files,
+    repo_root: Path,
+    testbench: str,
+    netlist: str,
+    netlist_note: list[str],
+    analysis_type: str,
+    tstop: str,
+    noise_params: str,
+    seeds: str,
+    wall_time: str,
+    sections: list[list[str]] = (),
+    level_suffix: str = "",
+    pre_commit_sections: list[list[str]] = (),
+    tool_extra: list[str] = (),
+    pdk: str = BEHAVIORAL_PDK,
+    ngspice: str = BEHAVIORAL_NGSPICE,
+    process: str = BEHAVIORAL_PROCESS,
+) -> str:
+    """Render the frontmatter of a behavioral-level (DR-0009) record.
+
+    The record skeleton shared by the ``sim/tb/*`` behavioral runners: the
+    ``record``/``date``/``status`` header, the DR-0009 ``level`` line, the
+    ``testbench``/``netlist`` blob SHAs, ``repo_commit``, the ``n/a``
+    device-model fields (``pdk``, ``tool.ngspice``, ``corner.*``,
+    ``analysis.tstep``/``tmax``), the python/platform lines, and the
+    trailing ``raw`` checksum list. Each runner passes only what differs.
+
+    ``testbench`` and ``netlist`` are repo-relative paths whose blob SHAs are
+    hashed here. ``netlist_note`` is the folded ``note: >-`` body, one entry
+    per line (already unindented). ``tstop``, ``noise_params`` and ``seeds``
+    are the text following their keys. ``sections`` are the runner-specific
+    blocks (``source_model:``, ``interface:`` ...), each a list of lines,
+    emitted after ``analysis`` and separated by blank lines;
+    ``pre_commit_sections`` are blocks emitted between ``netlist`` and
+    ``repo_commit``. ``tool_extra`` lines go between ``python`` and
+    ``platform``. ``pdk``, ``ngspice`` and ``process`` override the default
+    ``n/a`` wording for a runner whose text legitimately differs.
+    ``wall_time`` is the pre-formatted ``wall_time`` value.
+    """
+    now = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    lines = [
+        "---",
+        f"record: {stem}",
+        f"date: {now}",
+        "status: valid",
+        "",
+        "level: behavioral (see spec/decision-records/"
+        "DR-0009-behavioral-vs-transistor-verification-split.md)" + level_suffix,
+        "",
+        "testbench:",
+        f"  path: {testbench}",
+        f"  sha: {blob_sha(repo_root, repo_root / testbench)}",
+        "netlist:",
+        f"  path: {netlist}",
+        f"  sha: {blob_sha(repo_root, repo_root / netlist)}",
+        "  note: >-",
+        *[f"    {n}" for n in netlist_note],
+    ]
+    for block in pre_commit_sections:
+        lines += ["", *block]
+    if pre_commit_sections:
+        lines.append("")
+    lines += [
+        f"repo_commit: {repo_commit_field(git)}",
+        "",
+        f"pdk: {pdk}",
+        "pdk.models:",
+        "  - n/a (behavioral-level record)",
+        "",
+        "tool:",
+        f'  ngspice: "{ngspice}"',
+        f'  python: "{platform.python_version()} ({platform.python_implementation()})"',
+        *tool_extra,
+        f"  platform: {platform.platform()}",
+        "",
+        "corner:",
+        f"  process: {process}",
+        "  voltage: n/a (behavioral-level record)",
+        "  temperature: n/a (behavioral-level record)",
+        "",
+        "analysis:",
+        f"  type: {analysis_type}",
+        f"  tstop: {tstop}",
+        "  tstep: n/a",
+        "  tmax: n/a",
+        f"  noise_params: {noise_params}",
+        "  runs: 1",
+        f"seeds: {seeds}",
+    ]
+    for block in sections:
+        lines += ["", *block]
+    lines += ["", "raw:", f"  path: sim/records/raw/{stem}/", "  files:"]
+    for name, digest in raw_files:
+        lines.append(f"    - {name}  sha256:{digest}")
+    lines.append(f"wall_time: {wall_time}")
+    lines.append("---")
+    return "\n".join(lines)
+
+
+def publish_record_text(path: Path, text: str) -> Path:
+    """Create ``path`` holding ``text``; never replace an existing file.
+
+    Exclusive creation (``O_CREAT | O_EXCL``) makes the existence check and
+    the write one atomic step, so there is no window in which another
+    writer's record could be clobbered. Raises ``RecordExists`` if ``path``
+    is already present. If the write itself fails after creation, the
+    partial file -- which this call alone created -- is removed so it
+    cannot be mistaken for a record.
+    """
+    try:
+        handle = open(path, "x")
+    except FileExistsError:
+        raise RecordExists(
+            f"{path} already exists; records are append-only -- mint a new record stem"
+        ) from None
+    try:
+        with handle:
+            handle.write(text)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
     return path
 
 
@@ -251,6 +597,25 @@ def _yaml_str(value: str) -> str:
     return value
 
 
+def _startup_lines(record: dict) -> list[str]:
+    """Additive ``tool`` lines for the ngspice start-up policy; absent for
+    records built without it (older callers, hand-built dicts)."""
+    meta = record.get("tool_ngspice_startup")
+    if not meta:
+        return []
+    return [
+        f"  ngspice_startup: {_yaml_str(meta['policy'])}",
+        f"  ngspice_startup_flags: {_yaml_str(meta['flags'])}",
+        f"  ngspice_startup_spinit: {_yaml_str(meta['spinit'])}",
+        f"  ngspice_startup_spinit_sha256: {meta['spinit_sha256']}",
+        *(
+            [f"  ngspice_startup_spinit_snapshot: {_yaml_str(meta['spinit_snapshot'])}"]
+            if meta.get("spinit_snapshot")
+            else []
+        ),
+    ]
+
+
 def build_record(
     tb: Testbench,
     pdk: Pdk,
@@ -265,9 +630,29 @@ def build_record(
     git: dict,
     supersedes: str = "",
     timeout_s: int | None = None,
+    model_manifest: ModelManifest | None = None,
+    startup_snapshot: startup.Snapshot | None = None,
+    stored_manifest: str = "",
 ) -> dict:
     """Assemble every field sim/README.md's frontmatter requires for one
-    (testbench, PVT point) record."""
+    (testbench, PVT point) record.
+
+    ``model_manifest`` is the PDK model-content manifest (#562) captured
+    before the run; ``sim/run_corners.py`` passes the pre-run capture after
+    re-checking it. When omitted it is computed here from the live PDK.
+
+    ``startup_snapshot`` is the ngspice start-up script captured before the
+    invocation's first launch (#582). The record's digest comes from those
+    bytes, never from re-reading the checkout, and the copy the runs
+    consumed is listed in ``raw.files``. When omitted the legacy metadata
+    (live-file digest, no snapshot claim) is emitted.
+
+    ``stored_manifest`` (repo-relative path) marks a stored-evidence record:
+    ``raw_dir`` is then the git-ignored staging directory, the frontmatter
+    carries a ``stored_evidence`` table instead of a ``raw:`` block, and the
+    caller sets ``record["stored_files"]`` from the published manifest before
+    the record is written.
+    """
     # "status" here is the record's append-only lifecycle state (valid vs.
     # superseded, per sim/README.md), not a pass/fail verdict on the
     # measurement -- a failed simulation is still an honestly recorded fact,
@@ -277,7 +662,13 @@ def build_record(
 
     measure_names = list(tb.measure)
     samples: dict[str, list[float]] = {name: [] for name in measure_names}
+    # Only status-ok runs feed the primary summaries. A failed run keeps its
+    # parsed measurements (runner.run_one retains them for diagnosis), but
+    # they are surfaced separately as failed-run diagnostics, never averaged
+    # in with successful values.
     for r in results:
+        if r.status != "ok":
+            continue
         for name in measure_names:
             if name in r.measurements:
                 samples[name].append(r.measurements[name])
@@ -288,6 +679,38 @@ def build_record(
             path = raw_dir / fname
             if path.is_file():
                 raw_files.append((fname, sha256_file(path)))
+
+    manifest_snapshot = snapshot_manifest(tb, raw_dir)
+    if manifest_snapshot is not None:
+        raw_files.append(manifest_snapshot)
+
+    # The SPICE inputs ngspice consumed: the run already materialized them
+    # (runner.run_one); this re-checks they still equal the bytes captured at
+    # load (raising if a snapshot was mutated mid-run) and lists them.
+    input_snapshots = write_input_snapshots(tb, raw_dir)
+    raw_files.extend(input_snapshots)
+    if startup_snapshot is not None:
+        # Re-checked like the SPICE inputs: raises if the copy ngspice read
+        # no longer equals the captured bytes.
+        raw_files.append(startup.write_snapshot(startup_snapshot, raw_dir))
+    if tb.netlist_bytes is not None:
+        testbench_sha = git_blob_sha1(tb.netlist_bytes)
+        netlist_sha = git_blob_sha1(tb.dut_netlist_bytes)
+    else:
+        testbench_sha = blob_sha(repo_root, tb.netlist)
+        netlist_sha = blob_sha(repo_root, tb.dut_netlist)
+    snapshot_digest = dict(input_snapshots)
+
+    # PDK model-content identity (#562): which model files, by PDK-relative
+    # path and SHA-256, the deck's .include/.lib entry points reach.
+    lib_sections = list(tb.extra_lib_sections or point.corner.sections)
+    if model_manifest is None:
+        model_manifest = pdk_models.manifest_for_deck(pdk, lib_sections)
+    models_path = write_model_manifest(model_manifest, raw_dir)
+    models_sha256 = sha256_file(models_path)
+    raw_files.append((models_path.name, models_sha256))
+    fragment_snapshot = tb.fragment_snapshot_name if input_snapshots else None
+    dut_snapshot = tb.dut_snapshot_name if input_snapshots else None
 
     return {
         "record": stem,
@@ -301,16 +724,23 @@ def build_record(
         # data (all runs failed to converge)" instead of the numbers above.
         "timeout_s": timeout_s,
         "testbench_path": _relpath(repo_root, tb.netlist),
-        "testbench_sha": blob_sha(repo_root, tb.netlist),
+        "testbench_sha": testbench_sha,
         "netlist_path": _relpath(repo_root, tb.dut_netlist),
-        "netlist_sha": blob_sha(repo_root, tb.dut_netlist),
+        "netlist_sha": netlist_sha,
         "repo_commit": repo_commit_field(git),
         "pdk": f"{pdk.variant} @ {pdk.version}",
         "pdk_models": [
             f"{pdk.model_lib} (sections: "
             f"{' '.join(tb.extra_lib_sections or point.corner.sections)})"
         ],
+        "pdk_content_manifest": models_path.name,
+        "pdk_content_sha256": models_sha256,
+        "pdk_content_identity": model_manifest.identity,
+        "pdk_content_files": len(model_manifest.files),
+        "pdk_content_complete": model_manifest.complete,
+        "pdk_content_problems": list(model_manifest.problems),
         "tool_ngspice": ngspice,
+        "tool_ngspice_startup": startup.metadata(startup_snapshot),
         "tool_platform": platform.platform(),
         "corner_process": point.corner.name,
         "corner_voltage": _voltage_label(point.vdd, tb.nominal_supply_v),
@@ -323,7 +753,12 @@ def build_record(
         "analysis_noise_params": tb.noise_params or "n/a",
         "analysis_runs": len(results),
         "seeds": seeds if seeds else "n/a (deterministic analysis)",
-        "raw_path": _relpath(repo_root, raw_dir) + "/",
+        # Additive (#574): absent (None) for analysis types with no measured
+        # replay limit, so their records render exactly as before.
+        "reproduction": reproduction_scope(tb.analysis_type),
+        "raw_path": "" if stored_manifest else _relpath(repo_root, raw_dir) + "/",
+        "stored_manifest": stored_manifest,
+        "stored_files": [],
         "raw_files": raw_files,
         # Not rendered: kept so the record can be re-verified against the
         # directory it was actually hashed from (see verify_record).
@@ -331,11 +766,29 @@ def build_record(
         "wall_time": _fmt_wall(wall_seconds),
         "measure_names": measure_names,
         "samples": samples,
+        "runs_attempted": len(results),
+        "runs_ok": sum(1 for r in results if r.status == "ok"),
         "results": results,
         "tb_slug": tb.slug,
         "netlist_rel": _relpath(repo_root, tb.dut_netlist),
         "manifest_rel": _relpath(repo_root, tb.manifest_path),
+        "manifest_snapshot": manifest_snapshot[0] if manifest_snapshot else "",
+        "manifest_sha256": manifest_snapshot[1] if manifest_snapshot else "",
+        "manifest_sha": git_blob_sha1(tb.manifest_bytes) if manifest_snapshot else "",
+        "testbench_snapshot": fragment_snapshot or "",
+        "testbench_sha256": snapshot_digest.get(fragment_snapshot, ""),
+        "netlist_snapshot": dut_snapshot or "",
+        "netlist_sha256": snapshot_digest.get(dut_snapshot, ""),
+        "netlist_dependencies": [name for name, _ in tb.design_dependencies],
     }
+
+
+def write_model_manifest(manifest: ModelManifest, raw_dir: Path, name: str = "") -> Path:
+    """Write ``manifest`` as ``raw_dir/pdk-models.json`` (or ``name``)."""
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    path = raw_dir / (name or pdk_models.MANIFEST_NAME)
+    _write_idempotent(path, manifest.to_json_bytes())
+    return path
 
 
 def _relpath(repo_root: Path, path: Path) -> str:
@@ -359,16 +812,55 @@ def render_frontmatter(record: dict) -> str:
         f"  path: {record['netlist_path']}",
         f"  sha: {record['netlist_sha']}",
         f"repo_commit: {record['repo_commit']}",
+    ]
+    # Additive: records predating the manifest snapshot (#510) have no
+    # ``manifest:`` block and stay valid as they are.
+    if record.get("manifest_sha256"):
+        lines += [
+            "manifest:",
+            f"  path: {record['manifest_rel']}",
+            f"  sha: {record['manifest_sha']}",
+            f"  snapshot: {record['manifest_snapshot']}",
+            f"  sha256: {record['manifest_sha256']}",
+        ]
+    # Additive: records predating the SPICE-input snapshots (#515) have no
+    # ``inputs:`` block and stay valid as they are.
+    if record.get("testbench_sha256"):
+        lines += [
+            "inputs:",
+            f"  testbench_snapshot: {record['testbench_snapshot']}",
+            f"  testbench_sha256: {record['testbench_sha256']}",
+            f"  netlist_snapshot: {record['netlist_snapshot']}",
+            f"  netlist_sha256: {record['netlist_sha256']}",
+        ]
+        if record.get("netlist_dependencies"):
+            lines.append(
+                f"  netlist_dependencies: {', '.join(record['netlist_dependencies'])}"
+            )
+    lines += [
         "",
         f"pdk: {_yaml_str(record['pdk'])}",
         "pdk.models:",
     ]
     for entry in record["pdk_models"]:
         lines.append(f"  - {entry}")
+    # Additive: records predating the model-content manifest (#562) have no
+    # ``pdk_content:`` block and stay valid as they are.
+    if record.get("pdk_content_sha256"):
+        lines += [
+            "pdk_content:",
+            f"  manifest_file: {record['pdk_content_manifest']}",
+            f"  sha256: {record['pdk_content_sha256']}",
+            f"  identity: {record['pdk_content_identity']}",
+            f"  file_count: {record['pdk_content_files']}",
+            f"  complete: {'true' if record['pdk_content_complete'] else 'false'}",
+            f"  problems: {len(record.get('pdk_content_problems') or [])}",
+        ]
     lines += [
         "",
         "tool:",
         f"  ngspice: {_yaml_str(record['tool_ngspice'])}",
+        *_startup_lines(record),
         f"  platform: {_yaml_str(record['tool_platform'])}",
         "",
         "corner:",
@@ -389,14 +881,26 @@ def render_frontmatter(record: dict) -> str:
         lines.append(f"seeds: [{', '.join(str(s) for s in seeds)}]")
     else:
         lines.append(f"seeds: {seeds}")
-    lines += [
-        "",
-        "raw:",
-        f"  path: {record['raw_path']}",
-        "  files:",
-    ]
-    for fname, digest in record["raw_files"]:
-        lines.append(f"    - {fname}  sha256:{digest}")
+    # Additive (#574, DR-0031): only tran-noise records carry it; records
+    # without the block (older ones, other analysis types) stay valid.
+    reproduction = record.get("reproduction")
+    if reproduction:
+        lines += [
+            "reproduction:",
+            f"  scope: {reproduction['scope']}",
+            "  trnoise_waveform_replay: "
+            f"{'true' if reproduction['trnoise_waveform_replay'] else 'false'}",
+            f"  basis: {reproduction['basis']}",
+            f"  decision: {reproduction['decision']}",
+        ]
+    if record.get("stored_manifest"):
+        lines += ["", "stored_evidence:", f"  manifest: {record['stored_manifest']}", "  files:"]
+        for fname, size, digest in record["stored_files"]:
+            lines.append(f"    - {fname}  size:{size}  sha256:{digest}")
+    else:
+        lines += ["", "raw:", f"  path: {record['raw_path']}", "  files:"]
+        for fname, digest in record["raw_files"]:
+            lines.append(f"    - {fname}  sha256:{digest}")
     lines += [
         f"wall_time: {record['wall_time']}",
         "---",
@@ -406,11 +910,24 @@ def render_frontmatter(record: dict) -> str:
 
 
 def render_result_section(record: dict) -> str:
+    """Render the "Result" prose.
+
+    Primary measurement lines summarize status-ok runs only. Measurements a
+    failed run happened to retain are listed afterward under an explicit
+    "Failed-run diagnostics" heading with the failure reason, and are never
+    folded into the means above.
+    """
+    results = record["results"]
+    attempted = record.get("runs_attempted", len(results))
+    ok = record.get("runs_ok", sum(1 for r in results if r.status == "ok"))
     lines = ["## Result", ""]
     for name in record["measure_names"]:
         values = record["samples"][name]
         if not values:
-            lines.append(f"- `{name}`: no data (all runs failed to converge)")
+            lines.append(
+                f"- `{name}`: no successful-run data "
+                f"({ok} of {attempted} runs succeeded)"
+            )
             continue
         if len(values) == 1:
             lines.append(f"- `{name}`: {_fmt(values[0])}")
@@ -427,16 +944,43 @@ def render_result_section(record: dict) -> str:
                 f"- `{name}`: mean {_fmt(mean)} over {len(values)} seeds "
                 f"(sd {_fmt(sd)}{rel}; min {_fmt(min(values))}, max {_fmt(max(values))})"
             )
-    failed = [r for r in record["results"] if r.status != "ok"]
+    lines.append("")
+    lines.append(
+        f"Runs: {ok} of {attempted} successful. Summaries above use "
+        "successful runs only."
+    )
+    failed = [r for r in results if r.status != "ok"]
     if failed:
         lines.append("")
-        lines.append("Run failures:")
+        lines.append(
+            "Run failures (nonzero exit, simulator error or analysis error, "
+            "missing or non-finite measurements, or timeout):"
+        )
         for r in failed:
             lines.append(f"- seed {r.seed}: {r.status} -- {r.message}")
+        retained = [r for r in failed if r.measurements]
+        if retained:
+            lines.append("")
+            lines.append(
+                "Failed-run diagnostics (values parsed from runs that did not "
+                "succeed; NOT included in the summaries above, not evidence "
+                "about the device):"
+            )
+            for r in retained:
+                lines.append(f"- seed {r.seed} ({r.status}: {r.message}):")
+                for name, value in r.measurements.items():
+                    lines.append(f"  - `{name}`: {_fmt(value)}")
     lines.append("")
     lines.append("Numbers only. No entropy-rate or spec-compliance claim is made by this record.")
     lines.append("")
     return "\n".join(lines)
+
+
+def _where(record: dict, name: str) -> str:
+    """Markdown naming where a raw artifact of ``record`` lives."""
+    if record.get("stored_manifest"):
+        return f"`{name}` in the stored evidence (`{record['stored_manifest']}`)"
+    return f"`{record['raw_path']}{name}`"
 
 
 def render_reproduce_section(record: dict, tb: Testbench) -> str:
@@ -470,6 +1014,43 @@ def render_reproduce_section(record: dict, tb: Testbench) -> str:
             f"--temps {_fmt(record['corner_temperature'])} {supply_args}{timeout_args}--no-write"
         )
     lines += ["```", ""]
+    reproduction = record.get("reproduction")
+    if reproduction and not reproduction["trnoise_waveform_replay"]:
+        lines += [
+            "These commands replay the deck and configuration with the recorded "
+            "seed(s). The seeds fix the netlist-parameter and control-language "
+            "random draws, but they do not reproduce the `trnoise` transient-noise "
+            "waveforms: on the ngspice-46 build measured in "
+            f"`{reproduction['basis']}` no seed or start-up control made them "
+            "repeat across simulator processes, so a re-run draws a fresh noise "
+            "realization and its measured values will differ from the ones "
+            "above. Exact waveform replay is not claimed. Agreement between a "
+            "re-run and this record is a statistical claim that needs its own "
+            "tolerance and evidence; this record does not demonstrate it. See "
+            f"`spec/decision-records/{reproduction['decision']}.md`.",
+            "",
+        ]
+    if record.get("manifest_sha256"):
+        lines += [
+            f"The manifest used is snapshotted as {_where(record, record['manifest_snapshot'])}"
+            f" (sha256 `{record['manifest_sha256']}`). "
+            f"The commands above read the CURRENT `{record['manifest_rel']}`; check "
+            "out `repo_commit` and, if the snapshot differs from the tree "
+            "(`diff`), restore the snapshot over it before re-running. See "
+            "`sim/README.md`.",
+            "",
+        ]
+    if record.get("testbench_sha256"):
+        lines += [
+            f"The SPICE inputs ngspice consumed are snapshotted next to the decks as "
+            f"{_where(record, record['testbench_snapshot'])} and "
+            f"{_where(record, record['netlist_snapshot'])} (the decks include "
+            "these copies, not the working-tree files). `testbench.sha`/`netlist.sha` "
+            "hash those same bytes; if they differ from the tree at `repo_commit`, "
+            "the run used dirty-tree input -- restore the snapshots over the "
+            "originals (in a scratch worktree) before re-running. See `sim/README.md`.",
+            "",
+        ]
     return "\n".join(lines)
 
 
@@ -503,6 +1084,12 @@ def write_record(record: dict, tb: Testbench, records_dir: Path, caveats: list[s
     Raises ``RawFilesMismatch`` if the raw output has changed underneath the
     record between hashing (``build_record``) and writing -- a record whose
     checksums are already wrong at birth must not reach the disk.
+
+    The early existence check gives a fast ``RecordExists`` that takes
+    precedence over a raw-file mismatch, but it is not the authority: the
+    rendered Markdown is published through ``publish_record_text``, whose
+    exclusive creation refuses a destination that appeared after the check
+    and removes its own partial file if the write fails.
     """
     records_dir.mkdir(parents=True, exist_ok=True)
     path = records_dir / f"{record['record']}.md"
@@ -517,135 +1104,5 @@ def write_record(record: dict, tb: Testbench, records_dir: Path, caveats: list[s
             "(another run_corners.py invocation writing into the same raw "
             "directory?)\n  " + "\n  ".join(problems)
         )
-    path.write_text(render_record(record, tb, caveats))
-    return path
-
-
-RAW_FILE_LINE = re.compile(r"^\s*-\s+(?P<name>\S+)\s+sha256:(?P<digest>[0-9a-f]{64})\s*$")
-
-
-class RawSectionError(ValueError):
-    """A record's frontmatter ``raw`` provenance is malformed or ambiguous."""
-
-
-def parse_raw_section(text: str) -> tuple[str, list[tuple[str, str]]]:
-    """Read ``raw.path`` and ``raw.files`` back out of a rendered record.
-
-    Deliberately a small line scanner over the shape ``render_frontmatter``
-    emits, not a YAML parse: the harness is stdlib-only (see README.md), and
-    this is the inverse of exactly one renderer.
-
-    Strict about that shape: only the initial ``---`` ... ``---`` frontmatter
-    block is read (a ``raw:`` example in the Markdown body is ignored), and
-    anything malformed raises ``RawSectionError`` rather than yielding a
-    parsed prefix: an unterminated frontmatter block, a duplicate ``raw:`` /
-    ``path:`` / ``files:`` declaration, an unknown line inside ``raw:``, or a
-    file entry that is not ``- <name>  sha256:<64 hex>``. A record with no
-    ``raw:`` section at all returns ``("", [])``.
-    """
-    lines = text.splitlines()
-    if not lines or lines[0] != "---":
-        return "", []
-    try:
-        end = lines.index("---", 1)
-    except ValueError:
-        raise RawSectionError(
-            "frontmatter is not terminated by a closing '---' line"
-        ) from None
-    front = lines[1:end]
-
-    raw_path = ""
-    files: list[tuple[str, str]] = []
-    seen_raw = seen_path = seen_files = False
-    i = 0
-    while i < len(front):
-        line = front[i]
-        i += 1
-        if line.rstrip() != "raw:":
-            if line.startswith("raw:"):
-                raise RawSectionError(f"unsupported raw declaration: {line!r}")
-            continue
-        if seen_raw:
-            raise RawSectionError("duplicate 'raw:' declaration in frontmatter")
-        seen_raw = True
-        while i < len(front) and front[i][:1] in (" ", "\t"):
-            line = front[i]
-            i += 1
-            if not line.strip():
-                continue
-            if line.startswith("  path:") and not line.startswith("   "):
-                if seen_path:
-                    raise RawSectionError("duplicate 'raw.path' declaration")
-                seen_path = True
-                raw_path = line.split(":", 1)[1].strip()
-            elif line.rstrip() == "  files:":
-                if seen_files:
-                    raise RawSectionError("duplicate 'raw.files' declaration")
-                seen_files = True
-                while i < len(front) and front[i][:1] in (" ", "\t"):
-                    entry = front[i]
-                    i += 1
-                    match = RAW_FILE_LINE.match(entry)
-                    if not match:
-                        raise RawSectionError(
-                            f"malformed raw.files entry (want '- <name>  "
-                            f"sha256:<64 hex>'): {entry.strip()!r}"
-                        )
-                    files.append((match.group("name"), match.group("digest")))
-            else:
-                raise RawSectionError(f"unexpected line inside raw: {line.strip()!r}")
-    return raw_path, files
-
-
-def verify_raw_files(
-    raw_dir: Path, raw_files: list[tuple[str, str]], *, check_unlisted: bool = True
-) -> list[str]:
-    """Re-hash ``raw_files`` against ``raw_dir``; return one line per problem.
-
-    Empty list means the record's checksums still describe the bytes on
-    disk. Three ways that can fail, all seen in the collision this guards
-    (#60): a listed file is gone, a listed file's digest has changed
-    (overwritten by another run), or the directory holds raw output the
-    record never listed (another run's decks/logs landed in it).
-    """
-    problems: list[str] = []
-    if not raw_dir.is_dir():
-        return [f"{raw_dir}: raw directory is missing"]
-    for fname, digest in raw_files:
-        path = raw_dir / fname
-        if not path.is_file():
-            problems.append(f"{fname}: listed in raw.files but not present in {raw_dir}")
-            continue
-        actual = sha256_file(path)
-        if actual != digest:
-            problems.append(
-                f"{fname}: sha256 on disk {actual} != {digest} recorded in raw.files"
-            )
-    if check_unlisted:
-        listed = {name for name, _ in raw_files}
-        for path in sorted(raw_dir.iterdir()):
-            if path.is_file() and path.name not in listed:
-                problems.append(
-                    f"{path.name}: present in {raw_dir} but absent from raw.files"
-                )
-    return problems
-
-
-def verify_record(record: dict, *, check_unlisted: bool = True) -> list[str]:
-    """``verify_raw_files`` for an in-memory record from ``build_record``."""
-    return verify_raw_files(
-        Path(record["raw_dir"]), list(record["raw_files"]), check_unlisted=check_unlisted
-    )
-
-
-def verify_record_file(path: Path, repo_root: Path, *, check_unlisted: bool = True) -> list[str]:
-    """``verify_raw_files`` for a record already written to disk."""
-    try:
-        raw_path, raw_files = parse_raw_section(path.read_text())
-    except RawSectionError as exc:
-        return [f"{path.name}: malformed raw provenance: {exc}"]
-    if not raw_path:
-        return [f"{path.name}: no raw.path in frontmatter"]
-    if not raw_files:
-        return [f"{path.name}: raw.files lists no files"]
-    return verify_raw_files(repo_root / raw_path, raw_files, check_unlisted=check_unlisted)
+    text = render_record(record, tb, caveats)
+    return publish_record_text(path, text)

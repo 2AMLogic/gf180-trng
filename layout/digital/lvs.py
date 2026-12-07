@@ -1,158 +1,28 @@
 #!/usr/bin/env python3
-"""Run `klt lvs` for the digital section against its own as-built netlist.
+"""Check the routed digital layout against its as-built gate-level Verilog.
 
-    python3 layout/digital/lvs.py          # (re)generate the reference,
-                                            # extract, compare, write the report
+Run `python3 layout/digital/lvs.py` to extract `trng_top.gds` into
+`trng_top.extracted.spice`. With `--abstract-cells`, each standard cell
+is a black box with named pins. This checks the wiring between placed
+instances while leaving transistor-level verification to the cell library.
 
-The reference netlist a digital-section LVS has to compare against is
-`trng_top.pnr.v` -- the *as-built* gate-level netlist `build.py` already
-commits (CTS buffers and resizer swaps included), not `design/trng_top/
-trng_top.synth.v`'s pre-place mapping (issue #170). `klt lvs`'s own reference
-side, though, is a SPICE netlist read via `NetlistSpiceReader` -- there is no
-verb that takes a Verilog reference directly (`docs/cli/lvs.md`'s "Machine-
-generated macro-scale fixture" section states this outright: "a true golden-
-reference check (translating `klt synthesize`'s gate-level Verilog netlist to
-SPICE) is out of scope -- no Verilog->SPICE bridge exists in this repo
-today"). This script is that bridge, built once, for this one netlist shape.
+`trng_top.lvs-request.json` tells `klt lvs` to compare the extracted SPICE
+against `trng_top.pnr.v` directly, using the `gf180mcu_fd_sc_mcu9t5v0`
+library. The full comparison report is written to `reports/lvs.json`.
 
-Why a **cell-instance-granularity** bridge, not a transistor-level one
------------------------------------------------------------------------
-A literal SPICE translation would have to expand every one of 2499 placed
-standard-cell instances into its own transistor-level `.SUBCKT` body (copied
-from the library's own CDL) and then rely on `klt extract`'s ordinary flat
-extraction to rebuild the same transistors from the merged GDS's drawn
-geometry -- workable in principle, intractable to get right for a first pass
-at this scale, and it re-derives something the standard-cell layouts
-presumably already got right on their own (which is not what this run is
-testing).
-
-`klt extract --abstract-cells` (klayout-tools#620, closed 2026-08-11 --
-resolved after `docs/cli/lvs.md`'s "no bridge" language above was written)
-changes the shape of the problem: every instantiated
-`gf180mcu_fd_sc_mcu9t5v0__*` cell extracts as an opaque, pinned black box --
-one empty `.SUBCKT <cell type>` per distinct type, one `X<instance>` card per
-placed instance -- instead of being flattened to its own transistors. That
-is structurally the *same* data `trng_top.pnr.v` already carries: a cell type
-name, an instance name, and a set of named-pin connections. So this script's
-reference netlist is a direct, mechanical transcription of the Verilog
-netlist into that same black-box SPICE shape, and the comparison this
-enables is exactly what a first digital LVS run needs to answer: does the
-routed layout's cell-to-cell connectivity match what P&R actually built?
-Not: is every standard cell's own internal transistor layout DRC/LVS-correct
-(that is each cell's own bring-up, out of scope for a 2505-instance macro
-netlist).
-
-Power/ground: compared, since #171
-------------------------------------------------------------------------
-Every standard cell's own GDS view draws real `VDD`/`VSS` pin labels on
-Metal1 (verified directly: `klt extract`'s in-cell-label pin resolution
-takes priority over `--abstract-cell-lef`, and every checked cell type in
-this library labels its functional pins plus `VDD`/`VSS` -- not `VNW`/`VPW`,
-which land on layers this deck does not scan for pin labels). So
-`--abstract-cells` resolves `VDD`/`VSS` as two more pins on every abstracted
-cell type whether this script accounts for them or not, and the only
-question is what the reference side says they are connected to.
-
-Until #171 the honest answer was "nothing checkable". That run built no PDN
-at all: `global_connect`/`pdngen` never ran, so each cell's local Metal1
-rail segment was wired to whatever it happened to physically abut, row by
-row, with no continuous net across the design -- and this script gave every
-instance's `VDD`/`VSS` its own dangling per-instance reference net, which
-reported as a 7694-mismatch `net.split`/`net.merged`/`topology` cascade
-attributable entirely to the missing PDN rather than to any signal-routing
-defect.
-
-#171 removed that. The committed DEF now carries a `SPECIALNETS` section
-with exactly two nets, and `global_connect` wires every cell's PG pin to
-them, so there *is* a single continuous power net and a single continuous
-ground net to compare against. This script now reads their names from
-`reports/place_and_route.json`'s own `power` block -- the record of what the
-committed GDS was actually built with, rather than a constant restated here
--- and ties every instance's `VDD` to the first and every `VSS` to the
-second. Power connectivity is therefore inside the comparison, not excluded
-from it, and a future regression that fragmented the grid would show up here
-as a `net.split` cascade instead of being invisible.
-
-The same run also inserts 6136 physical-only instances (tapcells, endcaps
-and fillers) that carry no logical function and that OpenROAD's
-`write_verilog` deliberately strips from `trng_top.pnr.v` via `-remove_cells`.
-They are real drawn geometry in the GDS, so `klt extract` sees them and the
-reference has to as well, or every one of their nine cell types is an
-unmatchable layout-side circuit. `_def_physical_only_instances()` reads them
-back out of the committed DEF's own `COMPONENTS` section and
-`_write_reference()` emits one two-pin card per instance onto the same two
-supply nets -- the only connection those cells have.
-
-`vddd`/`vss` are real top-level pins too, since gf180-trng#224
-------------------------------------------------------------------
-Through gf180-trng#221, neither side promoted a supply to a *top-level* pin:
-`run_extract`'s `--pins` declared only the 109 real chip I/O nets, so the
-DEF's own `vddd`/`vss` `PINS` entries stayed internal nets on both sides and
-the two `.SUBCKT trng_top` headers kept matching interfaces. That was a
-narrower interface than the real layout has: `trng_top.def`'s own `PINS`
-section has carried `vddd`/`vss` as real Metal5 PDN-strap pins since #171
-(111 entries, not 109 -- see this directory's own README, "Power"), and the
-composed floorplan (issue #219) needs a real pin to tie its own `vddd`/`vss`
-star branches into, not an internal net it cannot reach.
-
-gf180-trng#224 promotes both: `_top_pins()` now takes an `extra` argument,
-and `build()` passes it `power["power_net"]`/`power["ground_net"]` (`vddd`,
-`vss` as of the committed `place_and_route.json`) alongside the 109 Verilog
-ports. Nothing else about `_write_reference`'s own X-card generation
-changes -- every instance's `VDD`/`VSS` cell pin was already tied to those
-exact net-name strings (see "Power/ground" above), so promoting the two
-names to top-level pins wires the reference's already-complete internal PDN
-topology to the new pins for free; it does not change what any instance
-connects to. The standalone check below (this script's own `klt lvs` run)
-therefore now compares the *whole* PDN, top pins included, not just its
-internal topology.
-
-Pipeline
---------
-1. `_yosys_netlist()` -- `yosys -p "read_verilog ...; write_json ..."` turns
-   `trng_top.pnr.v` into a structured cell/net graph (issue #170 tried a
-   hand-rolled regex parser first and dropped it: Verilog's escaped-
-   identifier syntax -- a backslash-led name like escaped "u_conditioner/
-   _001_" with its *significant trailing space* -- is exactly the kind of
-   thing a text parser gets subtly wrong without a real front end behind
-   it).
-2. `klt extract --abstract-cells 'gf180mcu_fd_sc_mcu9t5v0__*' --top-cell-pins
-   --def-net-names` over the committed `trng_top.gds` -- the layout side,
-   written to `trng_top.extracted.spice` (`--def-net-names` recovers the
-   design's own net names from the DEF->GDS merge's own net-name shape
-   property instead of KLayout's synthesized `$<id>` placeholders, so a
-   mismatch report is readable against the same names `trng_top.pnr.v`
-   itself uses). This runs *before* the reference is written (issue #186):
-   see step 3.
-3. `_write_reference()` walks the graph from step 1 and writes
-   `trng_top.lvs_reference.spice`: one empty `.SUBCKT <cell type> <pins>`
-   per distinct instantiated cell type, with `<pins>` read straight out of
-   step 2's own `trng_top.extracted.spice` (`_library_cell_pins`) rather
-   than inferred from which ports this netlist's instances happen to
-   connect -- the latter broke for a cell type like `gf180mcu_fd_sc_
-   mcu9t5v0__inv_8`, whose sole instance in this netlist (`clkload13`, a
-   CTS clock-load dummy) leaves its `ZN` output pin unconnected by
-   construction, and so appeared to have a 3-pin interface instead of the
-   real 4-pin one (issue #186). Also writes one top-level `.SUBCKT trng_top
-   <109 chip pins> ... X<instance> ... .ENDS` transcribing every placed
-   cell instance's connections verbatim, plus the physical-only instances
-   read from the DEF, with `VDD`/`VSS` on the two supply nets per the
-   section above.
-4. `klt lvs` compares the two, `layout.top`/`reference.top` both pinned to
-   `trng_top` explicitly. The report lands at `reports/lvs.json` as the
-   **full `klt lvs` envelope** -- `schema_version`, `mismatches`,
-   `provenance` and all -- the same shape `build.py` commits for the DRC
-   side of this directory, and the same shape `layout/verify.py` has always
-   committed for the analog partition. Both sides of this directory used to
-   commit a reduced digest instead; `_committed_view`'s own docstring
-   records what that cost (#273).
+For floorplan composition, `design/floorplan_netlist.py` reads a separate
+SPICE netlist, `trng_top.lvs_reference.spice`. Yosys parses the placed
+Verilog for this file. The writer uses the extracted cell pin lists,
+physical-only instances from the DEF, and supply nets from the P&R report.
+See `layout/digital/README.md` under “Power pins in the SPICE reference”
+and “Clock-load pin history” for the supply pins and the unconnected
+`clkload13` output.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -164,8 +34,19 @@ REPORTS_DIR = DIGITAL_DIR / "reports"
 WORK_DIR = REPO_ROOT / "layout" / ".work" / "digital-lvs"
 
 sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(REPO_ROOT / "design"))
 
-from layout._klt import _run_klt, klt_origin, klt_version  # noqa: E402
+from layout._klt import (  # noqa: E402
+    _run_klt,
+    committed_pdk_provenance,
+    klt_origin,
+    klt_version,
+)
+from spice_text import SUBCKT_HEADER_RE, join_spice_continuations  # noqa: E402
+from layout.digital._physical_only import (  # noqa: E402
+    component_rows,
+    physical_only_masters,
+)
 
 PNR_NETLIST_PATH = DIGITAL_DIR / "trng_top.pnr.v"
 GDS_PATH = DIGITAL_DIR / "trng_top.gds"
@@ -180,27 +61,14 @@ HDL_TOPLEVEL = "trng_top"
 CELL_PREFIX = "gf180mcu_fd_sc_mcu9t5v0__"
 CELL_GLOB = f"{CELL_PREFIX}*"
 DECK = "gf180mcu"
+#: Standard-cell library `klt lvs` reads the gate-level reference's pin
+#: order from (and derives the power-pin universe of `power_connectivity`
+#: from) -- the same library `CELL_PREFIX` names the cells of.
+REFERENCE_LIBRARY = "gf180mcu_fd_sc_mcu9t5v0"
 
-#: See the module docstring's "Power/ground" section -- every abstracted cell
-#: type resolves these two pins from its own drawn GDS labels regardless of
-#: what this script does, so the reference has to declare them too, or every
-#: cell type is an instant `device.class_arity` mismatch (wrong pin count)
-#: before topology is even compared. These are the *cell pin* names, fixed by
-#: the library's own LEF/GDS; the *net* names they are tied to come from the
-#: committed P&R report -- see `_power_nets`.
+#: Every abstract cell has these supply pins in its GDS labels. The SPICE
+#: bridge connects them to the net names from the P&R report (see `_power_nets`).
 POWER_PINS = ("VDD", "VSS")
-
-#: Matches a `COMPONENTS` entry's `- <instance> <master>` opening line --
-#: `_def_physical_only_instances` reads the tapcell/endcap/filler instances
-#: back out of the committed DEF through this.
-_COMPONENT_ENTRY_RE = re.compile(r"^\s*-\s+(\S+)\s+(\S+)", re.M)
-
-#: Matches a `.SUBCKT <name> <pins...>` header line (SPICE keywords are
-#: case-insensitive, but every writer this script's output is compared
-#: against -- `klt extract`'s own -- emits upper-case, so this only matches
-#: that). `_library_cell_pins` reads each abstracted cell type's resolved
-#: interface back out of `trng_top.extracted.spice` through this.
-_SUBCKT_HEADER_RE = re.compile(r"^\.SUBCKT\s+(\S+)\s+(.*)$", re.M)
 
 
 class LvsFlowError(RuntimeError):
@@ -226,7 +94,7 @@ def _pnr_power() -> dict:
             f"{PNR_REPORT_PATH.relative_to(REPO_ROOT)} reports no "
             "`global_connect` -- the committed layout has no power delivery "
             "network, so this script cannot build a reference that describes "
-            "it (see this script's 'Power/ground' docstring section, #171)"
+            "it (see layout/digital/README.md#power, #171)"
         )
     return power
 
@@ -237,11 +105,10 @@ def _power_nets(power: dict) -> dict[str, str]:
 
 
 def _power_pin_names(power: dict) -> list[str]:
-    """The composed-net names `_power_nets` ties every instance's `VDD`/`VSS`
-    to (`vddd`/`vss` as of the committed `place_and_route.json`), sorted --
-    the `extra` `_top_pins()` promotes to a real top-level pin since #224 (see
-    this module's own docstring). Read from the same committed report rather
-    than restated as a literal here, for the same reason `_power_nets` is."""
+    """Return the supply net names from the P&R report in sorted order.
+
+    `_top_pins()` promotes both nets to top-level pins for composition (#224).
+    """
     names = sorted({power["power_net"], power["ground_net"]})
     if len(names) != 2:
         raise LvsFlowError(
@@ -250,18 +117,6 @@ def _power_pin_names(power: dict) -> list[str]:
             "-- cannot promote it as two distinct top-level pins"
         )
     return names
-
-
-def _physical_only_masters(power: dict) -> tuple[str, ...]:
-    """The tapcell/endcap/filler masters this layout was built with.
-
-    Named by `klt place-and-route`'s own response rather than pattern-matched
-    out of the DEF: which masters are physical-only is the tool's fact about
-    the cell library, not something a name is allowed to imply here.
-    """
-    named = [power.get("tapcell_master"), power.get("endcap_master")]
-    named += list(power.get("filler_masters") or ())
-    return tuple(name for name in named if name)
 
 
 def _def_physical_only_instances(
@@ -274,23 +129,23 @@ def _def_physical_only_instances(
     of `trng_top.pnr.v` (they carry no logical function) while leaving them
     in the DEF and therefore in the merged GDS -- so the DEF is the only
     place a reference generated from the netlist can learn about them.
+
+    The rows come from the shared physical-only reader
+    (`layout/digital/_physical_only.py`); the strictness is this caller's.
+    An empty master list means no read, and a DEF without a complete
+    `COMPONENTS` section, or one that instantiates none of the named masters,
+    cannot yield a reference that describes the layout.
     """
     if not masters:
         return []
-    text = def_path.read_text(errors="replace")
-    start = text.find("\nCOMPONENTS ")
-    end = text.find("\nEND COMPONENTS", start) if start != -1 else -1
-    if start == -1 or end == -1:
+    rows = component_rows(def_path.read_text(errors="replace"))
+    if rows is None:
         raise LvsFlowError(
             f"{def_path.relative_to(REPO_ROOT)} has no readable COMPONENTS "
             "section -- cannot recover this layout's physical-only instances"
         )
     wanted = set(masters)
-    found = [
-        (master, instance)
-        for instance, master in _COMPONENT_ENTRY_RE.findall(text[start:end])
-        if master in wanted
-    ]
+    found = [(master, instance) for instance, master in rows if master in wanted]
     if not found:
         raise LvsFlowError(
             f"{def_path.relative_to(REPO_ROOT)} instantiates none of the "
@@ -341,7 +196,10 @@ def _bit_names(module: dict) -> dict[int, str]:
     picking one deterministically is all correctness requires -- `klt lvs`
     compares topology, not text). A bit with no covering name at all (never
     observed in this netlist -- OpenROAD's `write_verilog` names every net
-    it emits -- but not structurally impossible) falls back to `net<id>`.
+    it emits -- but not structurally impossible) is deliberately left out of
+    the returned map rather than given an invented name; `_cell_instances`
+    raises `LvsFlowError` naming the instance, port and bit if a cell
+    connects one, so an unnamed net cannot silently mask a bad netlist.
     """
     names: dict[int, str] = {}
     for port, spec in module["ports"].items():
@@ -366,26 +224,6 @@ def _bit_names(module: dict) -> dict[int, str]:
     return names
 
 
-def _join_spice_continuations(text: str) -> str:
-    """Fold every SPICE `+`-prefixed continuation line into its predecessor.
-
-    None of this design's cell-type `.SUBCKT` headers happen to wrap (the
-    widest, `aoi222_1`, is 10 pins on one line, verified directly against
-    `trng_top.extracted.spice`) but the *top-level* `trng_top` header does
-    (109 pins), and nothing about SPICE's line-length convention guarantees
-    a future cell type stays under it either -- so `_library_cell_pins`
-    parses this joined form rather than assuming one physical line per
-    logical one.
-    """
-    joined: list[str] = []
-    for line in text.split("\n"):
-        if line.startswith("+") and joined:
-            joined[-1] = f"{joined[-1]} {line[1:].strip()}"
-        else:
-            joined.append(line)
-    return "\n".join(joined)
-
-
 def _library_cell_pins(
     extracted_path: Path, cell_types: set[str]
 ) -> dict[str, list[str]]:
@@ -406,10 +244,10 @@ def _library_cell_pins(
     `klt extract`'s own output instead means the reference always agrees
     with the layout side on what each cell type's pins are, by construction.
     """
-    text = _join_spice_continuations(extracted_path.read_text(errors="replace"))
+    text = join_spice_continuations(extracted_path.read_text(errors="replace"))
     found: dict[str, list[str]] = {
         name: pins.split()
-        for name, pins in _SUBCKT_HEADER_RE.findall(text)
+        for name, pins in SUBCKT_HEADER_RE.findall(text)
         if name in cell_types
     }
     missing = cell_types - found.keys()
@@ -426,17 +264,11 @@ def _library_cell_pins(
 def _top_pins(module: dict, extra: tuple[str, ...] = ()) -> list[str]:
     """Return `module`'s top-level chip pins plus `extra`, sorted.
 
-    Scalar ports stay bare; multi-bit ports expand to `"<port>[<index>]"` --
-    the same naming `trng_top.def`'s own `PINS` section uses for every one
-    of this design's 109 Verilog-port pins (verified directly). `extra` is
-    where `build()` folds in the two supply pins `_power_pin_names` names
-    (`vddd`/`vss`, since #224) -- they are not Verilog ports (`trng_top.pnr.v`
-    carries no power/ground port at all; see this module's own "vddd/vss are
-    real top-level pins too" docstring section), so they cannot come from
-    `module["ports"]` the way the other 109 do. Computed once and shared by
-    `run_extract` (the layout-side `--pins` argument) and `_write_reference`
-    (the reference `.SUBCKT trng_top` header) so both sides promote exactly
-    the same set.
+    Scalar ports keep their names and buses expand to `<port>[<index>]`,
+    matching the DEF. The Verilog supplies the chip I/Os and `build()` adds
+    the two supply nets from `_power_pin_names()` (#224). `run_extract()`
+    uses the resulting list for `--pins` and `_write_reference()` uses it
+    for the floorplan netlist's `.SUBCKT trng_top` header.
     """
     top_pins: list[str] = []
     for port, spec in module["ports"].items():
@@ -465,10 +297,7 @@ def _cell_instances(
     library's own declared interface for that type, resolved once by `klt
     extract --abstract-cells` over the committed layout (see
     `_library_cell_pins`) -- not from which ports this netlist's instances
-    happen to connect. `POWER_PINS` is not unioned in separately here:
-    every abstracted cell type's `library_pins` entry already carries
-    `VDD`/`VSS` (see the module docstring's "Power/ground" section), so
-    doing it again would be redundant, not defensive.
+    happen to connect. Each extracted pin list already includes `VDD` and `VSS`.
     """
     instances: list[tuple[str, str, dict[str, str]]] = []
     for inst_name, cell in module["cells"].items():
@@ -496,6 +325,13 @@ def _cell_instances(
                     "not observed in trng_top.pnr.v as of this script's "
                     "writing; add constant-net handling before trusting "
                     "this reference"
+                )
+            if bit not in bit_names:
+                raise LvsFlowError(
+                    f"instance '{inst_name}' port '{port}' is connected to "
+                    f"bit {bit}, which no top-level port or `netnames` entry "
+                    "names -- cannot give it a stable net name for the "
+                    "reference"
                 )
             connections[port] = bit_names[bit]
         library_type_pins = library_pins.get(cell_type)
@@ -649,8 +485,10 @@ def _lvs_request() -> dict:
         ),
         "layout": {"netlist": "trng_top.extracted.spice", "top": HDL_TOPLEVEL},
         "reference": {
-            "netlist": "trng_top.lvs_reference.spice",
+            "form": "gate-level-verilog",
+            "netlist": PNR_NETLIST_PATH.name,
             "top": HDL_TOPLEVEL,
+            "library": REFERENCE_LIBRARY,
         },
     }
 
@@ -660,6 +498,45 @@ def run_lvs() -> dict:
     return _run_klt(
         ["lvs", str(LVS_REQUEST_PATH.relative_to(REPO_ROOT))], timeout_s=1800
     )
+
+
+def _home_relative(path: str) -> str:
+    """`path` with the running user's home directory collapsed to `~`.
+
+    Returned unchanged when it is not under the home directory (including
+    every relative path), so this can only ever shorten a host-specific
+    prefix -- it never rewrites a repo-relative or already-anonymized value.
+    """
+    try:
+        home = Path.home()
+    except (RuntimeError, OSError):  # pragma: no cover - no home directory
+        return path
+    try:
+        return "~/" + str(Path(path).relative_to(home))
+    except ValueError:
+        return path
+
+
+def _anonymise_pin_order_sources(provenance):
+    """`provenance` with every `pin_order_sources[].path` made `~`-relative.
+
+    See `_committed_view`'s docstring for why. Shape-tolerant: a klt that
+    emits no `pin_order_sources`, or entries without a `path`, is returned
+    untouched.
+    """
+    if not isinstance(provenance, dict):
+        return provenance
+    sources = provenance.get("pin_order_sources")
+    if not isinstance(sources, list):
+        return provenance
+    restated = dict(provenance)
+    restated["pin_order_sources"] = [
+        {**s, "path": _home_relative(s["path"])}
+        if isinstance(s, dict) and isinstance(s.get("path"), str)
+        else s
+        for s in sources
+    ]
+    return restated
 
 
 def _committed_view(payload: dict, reference_summary: dict) -> dict:
@@ -700,22 +577,49 @@ def _committed_view(payload: dict, reference_summary: dict) -> dict:
     `environment.reference_sha256`, `provenance.input.content_hash`) are
     left exactly as `klt` wrote them.
 
+    **`provenance.pdk.source` / `.ambiguous_sources` are dropped** through
+    `layout/_klt.py`'s `committed_pdk_provenance` (issue #897), the same
+    shared helper every committed-report writer uses; the rest of the
+    envelope stays whole, which is what #170/#273 require of it.
+
+    **One more path field is anonymized: `provenance.pin_order_sources`.**
+    klt 0.9.x records which library SPICE file it read the gate-level
+    reference's pin order from, and writes that path **absolute** --
+    `/home/<user>/.ciel/gf180mcuA/libs.ref/.../gf180mcu_fd_sc_mcu9t5v0.spice`
+    -- while every neighbouring provenance path field is already anonymized
+    (`provenance.pdk.source`, now dropped, was `"search root: ~/.ciel"`). Committed
+    verbatim it fails this repo's own `npm run check:no-host-paths`, and it
+    names the machine rather than what was verified. A path under the
+    current user's home is restated `~`-relative, which is the form klt
+    itself uses next door; anything else is left exactly as klt wrote it.
+    The `library` and `cells` fields beside it, which say *what* was read,
+    are untouched. Filed upstream as a tool gap (CLAUDE.md's friction
+    protocol), 2AMLogic/klayout-tools.
+
     **`reference_generation` is additive, and is not `klt`'s.** The
     envelope's own top-level `reference` field is the reference netlist's
-    path, so this script's record of *how that netlist was generated* (which
-    Verilog it transcribes, how many instances, which supply nets) cannot
-    share the key -- before #273 it did, and shadowed the envelope field.
-    It moves to its own key rather than being dropped: it is the only record
-    of the fact that this reference is a mechanical transcription of
-    `trng_top.pnr.v` rather than a hand-written schematic netlist, which is
-    the single most important caveat on this item's `match` verdict.
+    path, so this script's record of *what that reference is* cannot share
+    the key. It is the only record of the fact that the reference is the
+    as-built `trng_top.pnr.v` itself (read as `form: "gate-level-verilog"`,
+    so `klt lvs` computes `power_connectivity` from the library's own pin
+    data, issue #662) rather than an independently captured schematic
+    netlist, which is the single most important caveat on this item's
+    `match` verdict. The counts are those of the SPICE transcription
+    `_write_reference` still writes for the floorplan composition
+    (`design/floorplan_netlist.py`); that file is no longer what `klt lvs`
+    compares against.
     """
-    restated = dict(payload)
+    restated = committed_pdk_provenance(payload)
     restated["layout"] = str(EXTRACTED_PATH.relative_to(REPO_ROOT))
-    restated["reference"] = str(REFERENCE_PATH.relative_to(REPO_ROOT))
+    restated["reference"] = str(PNR_NETLIST_PATH.relative_to(REPO_ROOT))
+    restated["provenance"] = _anonymise_pin_order_sources(
+        restated.get("provenance")
+    )
     restated["reference_generation"] = {
-        "path": str(REFERENCE_PATH.relative_to(REPO_ROOT)),
+        "path": str(PNR_NETLIST_PATH.relative_to(REPO_ROOT)),
         "source": str(PNR_NETLIST_PATH.relative_to(REPO_ROOT)),
+        "form": "gate-level-verilog",
+        "library": REFERENCE_LIBRARY,
         "generator": "layout/digital/lvs.py",
         **reference_summary,
     }
@@ -754,7 +658,7 @@ def build() -> int:
     try:
         power = _pnr_power()
         physical_only = _def_physical_only_instances(
-            DEF_PATH, _physical_only_masters(power)
+            DEF_PATH, physical_only_masters(power)
         )
         module = _yosys_netlist(PNR_NETLIST_PATH, yosys_json_path)["modules"][
             HDL_TOPLEVEL

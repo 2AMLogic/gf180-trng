@@ -102,19 +102,21 @@ declined to do with an ngspice run, one level removed.
 the `set_input_transition` / `max_transition` domain check behind
 `SlewConvention`, on demand.
 
-**The trunk-only Metal4 arithmetic below is a floor, not the measured
-load (#232, #242).** `InterfaceTrunk.cap_fF`/`res_ohm` price only the
-Metal4 trunk itself; they omit the Metal3 risers and vias that a real
-full-chip extraction includes. Issue #232's `ro1`/`ro2` full-chip
-`klt extract --parasitics` measurement -- the only case in this repository
-where a trunk-only estimate and a real extraction can be compared
+**The estimate is a floor, not the measured load (#232, #242, #456).**
+`InterfaceTrunk.cap_fF`/`res_ohm` price the Metal4 trunk and, since #456,
+the stub/track/riser legs of the #315 top-edge endpoints
+(`interregion.json`'s per-endpoint `legs`, emitted by
+`layout/floorplan/interregion.py`'s `top_edge_legs`), each at its own
+layer's coefficients (`LAYER_RC`, from the `klt` gf180mcu deck's
+`PARASITICS` table). Vias and landing pads are not priced. Issue #232's
+`ro1`/`ro2` full-chip `klt extract --parasitics` measurement -- the only
+case where an estimate and a real extraction can be compared
 like-for-like -- found the trunk-only arithmetic undercounts real added
-capacitance by ~14 % and real added resistance by ~48 % on those two
-(the *shortest* measured) trunks; see
-`sim/characterization-post-layout-extracted.md` §8.5 for the full table
-and why the ratio is not extrapolated onto the six trunks below. See
-`InterfaceTrunk`'s own docstring for the disclosure at its computation
-site.
+capacitance by ~14 % and real added resistance by ~48 % on those two (the
+*shortest* measured) trunks; see `sim/characterization-post-layout-
+extracted.md` §8.5 and why the ratio is not extrapolated. DR-0027's
+trunk-only table stays available as `trunk_cap_fF`/`trunk_res_ohm`, and
+DR-0028 pins the with-legs table.
 
 What this is not
 ----------------
@@ -139,6 +141,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import platform
 import re
 import shutil
@@ -262,16 +265,75 @@ INTERREGION_REPORT = REPO_ROOT / "layout" / "floorplan" / "reports" / "interregi
 #: cap_area/cap_perim/0.007602` before touching these numbers to confirm
 #: that is still true.
 #:
-#: Metal4-only: these coefficients omit the Metal3 riser/via R and C a real
-#: full-chip extraction includes, which is why `InterfaceTrunk.cap_fF`/
-#: `res_ohm` computed from them are a **floor**, not the measured load --
-#: see `InterfaceTrunk`'s own docstring, `sim/characterization-post-layout-
-#: extracted.md` §8.5, and issue #232/#242 for the ~14 %/~48 % undercount
-#: this arithmetic carries on the shortest measured trunks.
+#: Metal4 row only: Metal3/Metal5 have their own rows in `LAYER_RC` below.
+#: Vias and pads are unpriced, which is why `InterfaceTrunk.cap_fF`/
+#: `res_ohm` are a **floor**, not the measured load -- see `InterfaceTrunk`'s
+#: own docstring, `sim/characterization-post-layout-extracted.md` §8.5, and
+#: issue #232/#242 for the ~14 %/~48 % undercount the trunk-only arithmetic
+#: carries on the shortest measured trunks.
 METAL4_SHEET_RES_OHM_PER_SQ = 0.09
 METAL4_CAP_AREA_FF_PER_UM2 = 0.007602
 METAL4_CAP_PERIM_FF_PER_UM = 0.028153
 METAL4_WIRE_W_UM = 0.30
+
+
+@dataclass(frozen=True)
+class LayerRC:
+    """First-order lumped-RC coefficients of one routing layer: sheet
+    resistance (ohm/sq), area capacitance (fF/um^2) and per-edge fringe
+    capacitance (fF/um; a wire has two edges)."""
+
+    sheet_res_ohm_sq: float
+    cap_area_ff_um2: float
+    cap_perim_ff_um: float
+
+
+#: Per-layer coefficients for the conductor `InterfaceTrunk` prices (#456).
+#: The source is `PARASITICS` in `klayout_tools/decks/gf180mcu.py` -- the
+#: `klt` gf180mcu deck's `klt extract --parasitics` table, itself
+#: transcribed (nominal corner, 5-metal stack) from the public
+#: `gf180mcu.tech` magic file of the open PDK. Read off klt 0.7.0 on the
+#: sweep host; the Metal4 row is the pair of numbers DR-0025 already cites.
+#: The deck's own caveat applies: order-of-magnitude and not calibrated to
+#: silicon.
+#:
+#:   layer    sheet (ohm/sq)  area (fF/um^2)  fringe (fF/um)
+#:   Metal3   0.09            0.010094        0.030021
+#:   Metal4   0.09            0.007602        0.028153
+#:   Metal5   0.06            0.005798        0.030386
+#:
+#: Each layer keeps its own row (the Metal4 numbers are not reused for the
+#: others). Plate coupling between layers (`metal_overlaps`) and neighbour
+#: coupling are not in this lumped model, and neither are vias or the
+#: Metal4 landing pad: the legs are priced as bare wire.
+LAYER_RC: dict[str, LayerRC] = {
+    "metal3": LayerRC(0.09, 0.010094, 0.030021),
+    "metal4": LayerRC(METAL4_SHEET_RES_OHM_PER_SQ, METAL4_CAP_AREA_FF_PER_UM2,
+                      METAL4_CAP_PERIM_FF_PER_UM),
+    "metal5": LayerRC(0.06, 0.005798, 0.030386),
+}
+
+
+@dataclass(frozen=True)
+class WireLeg:
+    """One straight conductor of a net, as `interregion.json` reports it
+    (`layout/floorplan/interregion.py`'s `top_edge_legs`): layer, drawn
+    length and drawn width."""
+
+    layer: str
+    length_um: float
+    width_um: float = METAL4_WIRE_W_UM
+
+    @property
+    def cap_fF(self) -> float:
+        rc = LAYER_RC[self.layer]
+        return self.length_um * (
+            rc.cap_area_ff_um2 * self.width_um + 2 * rc.cap_perim_ff_um
+        )
+
+    @property
+    def res_ohm(self) -> float:
+        return LAYER_RC[self.layer].sheet_res_ohm_sq * self.length_um / self.width_um
 
 #: 10-90 % is the transition convention most RC hand-calculations are quoted
 #: in (`t = ln(9) * R * C`), including DR-0025's own prose. It is *not* the
@@ -332,38 +394,65 @@ class InterfaceTrunk:
     `ring_bit[1]`) against `INTERREGION_REPORT`'s net names (`ring_bit1`/
     `ring_bit2`) without a hand-maintained lookup table.
 
-    **`cap_fF`/`res_ohm` are a floor, not the measured load (#232, #242).**
-    Both properties price only the trunk's own Metal4 sheet (see
-    `METAL4_SHEET_RES_OHM_PER_SQ` et al.); neither includes the Metal3
-    risers and vias a real full-chip extraction picks up. Issue #232's
-    full-chip `klt extract --parasitics` measurement on `ro1`/`ro2` -- the
-    two nets where a trunk-only estimate and a real extraction can be
-    compared like-for-like -- found this same Metal4-only arithmetic
-    undercounts real added capacitance by ~14 % and real added resistance
-    by ~48 % on those two (the *shortest* measured) trunks; see
-    `sim/characterization-post-layout-extracted.md` §8.5 for the full
-    measured table and why that ratio is not extrapolated onto the six
-    trunks `digital_facing_trunks()` returns (they are 2-4x longer, where
-    the fixed riser/via cost is a *smaller* share of the total, not
-    necessarily the same share).
+    **`cap_fF`/`res_ohm` are an estimate, and still a floor, not the measured
+    load (#232, #242, #456).** They price the Metal4 trunk plus the legs
+    `interregion.json` reports for a `digital_pin_top` endpoint (the #315
+    Metal4 stub, Metal5 track and Metal3 east-flank riser), each at its own
+    layer's coefficients (`LAYER_RC`). They omit vias and landing pads, and
+    the Metal3 riser at the *other* endpoint, which a real full-chip
+    extraction includes. Issue #232's `ro1`/`ro2` measurement found the
+    trunk-only arithmetic undercounts real added capacitance by ~14 % and
+    real added resistance by ~48 % on those two (the *shortest* measured)
+    trunks; see `sim/characterization-post-layout-extracted.md` §8.5. That
+    ratio is not extrapolated onto the six nets here. `trunk_cap_fF`/
+    `trunk_res_ohm`/`trunk_transition_ns` keep the trunk-only figures
+    DR-0027 pinned, so the two can be compared.
     """
 
     net: str
     def_pin: str
     chip_pin: bool
     trunk_length_um: float
+    #: The `digital_pin_top` endpoint's Metal4 stub, Metal5 track and Metal3
+    #: east-flank riser (#315, priced by #456), read from the report. Empty
+    #: for a net with no such endpoint, whose totals are then trunk-only.
+    legs: tuple[WireLeg, ...] = ()
+
+    @property
+    def trunk_cap_fF(self) -> float:
+        """Trunk-only lumped capacitance (DR-0027's table): area term +
+        both-side fringe term, Metal4."""
+        return WireLeg("metal4", self.trunk_length_um).cap_fF
+
+    @property
+    def trunk_res_ohm(self) -> float:
+        """Trunk-only resistance (DR-0027's table), Metal4."""
+        return WireLeg("metal4", self.trunk_length_um).res_ohm
+
+    @property
+    def leg_length_um(self) -> float:
+        return sum(leg.length_um for leg in self.legs)
 
     @property
     def cap_fF(self) -> float:
-        """Lumped trunk capacitance: area term + both-side fringe term."""
-        return self.trunk_length_um * (
-            METAL4_CAP_AREA_FF_PER_UM2 * METAL4_WIRE_W_UM
-            + 2 * METAL4_CAP_PERIM_FF_PER_UM
-        )
+        """Lumped capacitance of the trunk plus every reported leg, each at
+        its own layer's coefficients. Vias and the landing pad are not
+        priced."""
+        return self.trunk_cap_fF + sum(leg.cap_fF for leg in self.legs)
 
     @property
     def res_ohm(self) -> float:
-        return METAL4_SHEET_RES_OHM_PER_SQ * self.trunk_length_um / METAL4_WIRE_W_UM
+        """Series resistance of the trunk plus every reported leg."""
+        return self.trunk_res_ohm + sum(leg.res_ohm for leg in self.legs)
+
+    @property
+    def trunk_rc_ns(self) -> float:
+        return 1e-6 * self.trunk_res_ohm * self.trunk_cap_fF
+
+    def trunk_transition_ns(self, slew: "SlewConvention") -> float:
+        """The trunk-only stated transition (DR-0027's basis), for the
+        with-legs vs trunk-only comparison."""
+        return slew.rc_factor * self.trunk_rc_ns
 
     @property
     def rc_ns(self) -> float:
@@ -397,16 +486,16 @@ class InterfaceTrunk:
           netlist in this repository models at all (#233). Neither can be
           priced here without inventing it, so neither is. (Makes this
           number larger than reality.)
-        * **Metal4-only, so a floor on `R` and `C` themselves.** `res_ohm`
-          and `cap_fF` omit the Metal3 risers and vias a real full-chip
-          extraction includes -- issue #232's `ro1`/`ro2` full-chip
-          measurement shows this arithmetic undercounts real added
-          capacitance by ~14 % and real added resistance by ~48 % on the
-          shortest measured trunks (`sim/characterization-post-layout-
-          extracted.md` §8.5, #242). (Makes the *inputs* to this number
-          smaller than reality, which pulls the other way from the first
-          two conservatisms above -- the net effect on `transition_ns`
-          itself is not derived here.)
+        * **Bare wire, so a floor on `R` and `C` themselves.** `res_ohm`
+          and `cap_fF` cover the trunk and the reported legs but omit vias,
+          landing pads and neighbour coupling that a real full-chip
+          extraction includes -- issue #232's `ro1`/`ro2` measurement shows
+          the trunk-only arithmetic undercounts real added capacitance by
+          ~14 % and real added resistance by ~48 % on the shortest measured
+          trunks (`sim/characterization-post-layout-extracted.md` §8.5,
+          #242). (Makes the *inputs* to this number smaller than reality,
+          which pulls the other way from the first two conservatisms above
+          -- the net effect on `transition_ns` itself is not derived here.)
         """
         return slew.rc_factor * self.rc_ns
 
@@ -449,12 +538,27 @@ def digital_facing_trunks(report_path: Path | None = None) -> list[InterfaceTrun
         )
         if digital_ep is None:
             continue
+        legs = tuple(
+            WireLeg(
+                layer=leg["layer"],
+                length_um=float(leg["length_um"]),
+                width_um=float(leg.get("width_um", METAL4_WIRE_W_UM)),
+            )
+            for leg in digital_ep.get("legs", ())
+        )
+        for leg in legs:
+            if leg.layer not in LAYER_RC:
+                raise StaError(
+                    f"{route['net']}: report leg on {leg.layer!r}, which has "
+                    "no coefficients in LAYER_RC"
+                )
         trunks.append(
             InterfaceTrunk(
                 net=route["net"],
                 def_pin=digital_ep["pin"],
                 chip_pin=bool(route["chip_pin"]),
                 trunk_length_um=float(route["trunk_length_um"]),
+                legs=legs,
             )
         )
     return trunks
@@ -542,15 +646,6 @@ class Point:
 # --------------------------------------------------------------------------- #
 
 
-def openroad_version() -> str | None:
-    if shutil.which("openroad") is None:
-        return None
-    done = subprocess.run(
-        ["openroad", "-version"], capture_output=True, text=True, check=False
-    )
-    return done.stdout.strip().splitlines()[0].strip() if done.stdout.strip() else None
-
-
 def resolve_pdk():
     try:
         return pdk_mod.find_pdk()
@@ -586,7 +681,7 @@ def rcx_rules_path(pdk, rc: str) -> Path:
 
 def check_environment(pdk) -> list[str]:
     missing: list[str] = []
-    if openroad_version() is None:
+    if report.tool_version(["openroad", "-version"]) is None:
         missing.append(
             "openroad is not on PATH (see layout/digital/README.md's 'OpenROAD' "
             "section for the pinned ORFS image, or install a native build)"
@@ -687,8 +782,17 @@ def _tcl(
     period_ns: float,
     spef_path: Path,
     bisect: bool,
+    activity_block: list[str] | None = None,
 ) -> str:
     """One OpenROAD session's script: read the committed DEF, extract, time.
+
+    ``activity_block`` is the opt-in observed-activity mode (#453, see
+    `activity_power.py`): when given, the session reads the SPEF the default
+    flow already wrote for this corner (no re-extraction, so the observed and
+    uniform numbers see identical parasitics), propagates the clock, runs the
+    caller's `read_vcd`/`report_power` lines and returns. It never touches the
+    default path: with ``activity_block=None`` the script is byte-identical
+    to what it was before this parameter existed.
 
     One session per (corner, clock period) on purpose. OpenSTA caches a
     design's clock-derived activity densities on the first power query, so a
@@ -738,15 +842,20 @@ def _tcl(
         f"# slew_derate_from_library {slew.derate:g}) a single-pole RC edge is",
         f"# {slew.rc_factor:.4f} * R * C in the table domain set_input_transition and",
         "# max_transition both use -- lumped R and C, ideal source, so an",
-        "# upper bound on the trunk's own contribution (see InterfaceTrunk).",
+        "# upper bound on the net's own contribution (see InterfaceTrunk).",
     ]
     for trunk in trunks:
         lines.append(
             f"set_input_transition {trunk.transition_ns(slew):.6f} "
             f"[get_ports {{{trunk.def_pin}}}]"
-            f"  ;# {trunk.net}: {trunk.trunk_length_um:.2f} um, "
+            f"  ;# {trunk.net}: trunk {trunk.trunk_length_um:.2f} um + "
+            f"legs {trunk.leg_length_um:.2f} um, "
             f"{trunk.res_ohm:.2f} ohm, {trunk.cap_fF:.3f} fF"
         )
+    if activity_block is not None:
+        return "\n".join(
+            lines + ["", f"read_spef {spef_path}", "set_propagated_clock [all_clocks]", *activity_block]
+        ) + "\n"
     lines += [
         "",
         "define_process_corner -ext_model_index 0 X",
@@ -1236,13 +1345,23 @@ def _frontmatter(stem: str, point: Point, values: dict, pdk, git: dict,
         "    input/output direction alone: all six ports are DIRECTION INPUT on",
         "    trng_top with no driver inside this netlist, so there is no driver arc",
         "    for a load to attach to, and OpenSTA reports bit-identical slack, slew",
-        "    and power whether these ports carry no set_load, their as-built",
-        "    15.6-30.7 fF, or 10 pF. sdc_treatment_probe.py re-runs that comparison.",
-        "    Metal4 coefficients per DR-0025 (spec/decision-records/",
-        "    DR-0025-full-chip-pex-scope.md): sheet_res "
-        f"{METAL4_SHEET_RES_OHM_PER_SQ:g} ohm/sq, cap_area "
-        f"{METAL4_CAP_AREA_FF_PER_UM2:g} fF/um^2, cap_perim "
-        f"{METAL4_CAP_PERIM_FF_PER_UM:g} fF/um at WIRE_W {METAL4_WIRE_W_UM:g} um.",
+        "    and power whether these ports carry no set_load, a trunk-sized load",
+        "    (15.6-30.7 fF at depth 8; see the ports below for this geometry), or",
+        "    10 pF. sdc_treatment_probe.py re-runs that comparison.",
+        "    Priced since #456: the Metal4 trunk plus, for each top-edge",
+        "    endpoint (#315), the Metal4 stub, Metal5 track and Metal3 east-flank",
+        "    riser that interregion_json reports per endpoint (`legs`). Lumped",
+        "    series R and summed C; vias and landing pads are NOT priced.",
+        "    Per-layer coefficients, from the klt gf180mcu deck's PARASITICS table",
+        "    (klayout_tools/decks/gf180mcu.py; DR-0025 cites the Metal4 row),",
+        "    at the drawn width of 0.30 um:",
+    ]
+    for layer, rc in sorted(LAYER_RC.items()):
+        lines.append(
+            f"      {layer}: sheet_res {rc.sheet_res_ohm_sq:g} ohm/sq, cap_area "
+            f"{rc.cap_area_ff_um2:g} fF/um^2, cap_perim {rc.cap_perim_ff_um:g} fF/um"
+        )
+    lines += [
         f"  interregion_json: {INTERREGION_REPORT.relative_to(REPO_ROOT)} "
         f"(sha256:{report.sha256_file(INTERREGION_REPORT)})",
     ]
@@ -1268,13 +1387,30 @@ def _frontmatter(stem: str, point: Point, values: dict, pdk, git: dict,
             if point.slew_convention is not None
             else "n/a"
         )
+        legs = ", ".join(
+            f"{leg.layer} {leg.length_um:.2f} um" for leg in trunk.legs
+        ) or "none"
         lines.append(
             f"    - {trunk.def_pin}: net {trunk.net}, trunk "
-            f"{trunk.trunk_length_um:.2f} um, R {trunk.res_ohm:.2f} ohm, "
+            f"{trunk.trunk_length_um:.2f} um, legs [{legs}], "
+            f"R {trunk.res_ohm:.2f} ohm, "
             f"C {trunk.cap_fF:.3f} fF, R*C {trunk.rc_ns * 1e3:.3f} ps, "
             f"set_input_transition {stated} ns "
             f"(10-90% reference {trunk.transition_10_90_ns:.6f} ns)"
         )
+        if point.slew_convention is not None:
+            limit = point.metrics.get("max_slew_limit_ns")
+            ratio = (
+                f", {limit / trunk.transition_ns(point.slew_convention):.0f}x "
+                f"below this corner's max_transition {limit:g} ns"
+                if limit else ""
+            )
+            lines.append(
+                f"      trunk-only (DR-0027 basis): C {trunk.trunk_cap_fF:.3f} fF, "
+                f"R {trunk.trunk_res_ohm:.2f} ohm, transition "
+                f"{trunk.trunk_transition_ns(point.slew_convention):.6f} ns; "
+                f"with legs {stated} ns{ratio}"
+            )
     lines += [
         "",
         "raw:",
@@ -1438,6 +1574,170 @@ def write_record(point: Point, values: dict, pdk, git: dict, openroad: str,
 # --------------------------------------------------------------------------- #
 
 
+# --------------------------------------------------------------------------- #
+# `klt sta` envelope (#699): the same 15-point analysis as a graded response
+# --------------------------------------------------------------------------- #
+
+#: Where the `klt sta` request, its native response and the comparison against
+#: the Markdown records are committed (T1 item 5, digital column).
+KLT_STA_EVIDENCE_DIR = REPO_ROOT / "signoff" / "evidence" / "digital-sta"
+
+# The producer: `klayout-tools` 0.8.0 is the first release whose `klt sta` takes
+# per-port `input_transitions` (klayout-tools#3227) and a `spef` map keyed by
+# interconnect corner (#3228); `constraints.propagated_clock` is #2739. Nothing
+# here enforces that floor -- the `klt` on PATH is run as found, overridable
+# with `TRNG_STA_KLT` (e.g. a `uvx` venv's binary).
+
+#: A klt-vs-record disagreement larger than this, on any of the 15 points'
+#: worst setup or worst hold slack, means the two are not the same analysis.
+KLT_STA_SLACK_TOLERANCE_NS = 1e-3
+
+
+def _spef_tcl(pdk, rc: str, spef_path: Path) -> str:
+    """One OpenRCX extraction at interconnect corner ``rc``, written as SPEF.
+
+    The same `define_process_corner` / `extract_parasitics` / `write_spef`
+    lines `_tcl()` runs per point. A SPEF is a property of the DEF and the
+    interconnect deck alone, so one extraction per ``rc`` serves all five
+    liberty corners (the liberty read here only lets `read_def` resolve cells).
+    """
+    paths = deck_paths(pdk)
+    return "\n".join([
+        f"read_liberty {liberty_path(pdk, 'tt_025C_3v30')}",
+        f"read_lef {paths['tech_lef']}",
+        f"read_lef {paths['cell_lef']}",
+        f"read_def {DEF_PATH}",
+        "define_process_corner -ext_model_index 0 X",
+        f"extract_parasitics -ext_model_file {rcx_rules_path(pdk, rc)}",
+        f"write_spef {spef_path}",
+    ]) + "\n"
+
+
+def klt_sta_request(pdk, spef_files: dict[str, str]) -> dict:
+    """The `klt sta` request for the whole sweep: propagated CTS clock, the six
+    trunk transitions (in the table domain, identical for every deck here --
+    asserted), and a 5 liberty x 3 interconnect grid in one response."""
+    slews = {liberty_slew_convention(liberty_path(pdk, lib)) for lib in LIBERTY_CORNERS}
+    if len(slews) != 1:
+        raise StaError(
+            "the five liberty decks declare different slew conventions; one "
+            "`input_transitions` map cannot state the trunks for all of them"
+        )
+    (slew,) = slews
+    return {
+        "def": str(DEF_PATH.relative_to(REPO_ROOT)),
+        "pdk": {
+            "cell_library": CELL_LIBRARY,
+            "corners": list(LIBERTY_CORNERS),
+        },
+        "spef": dict(spef_files),
+        "constraints": {
+            "clock_port": CLOCK_PORT,
+            "clock_period_ns": CONSTRAINT_PERIOD_NS,
+            "propagated_clock": True,
+            "input_transitions": {
+                t.def_pin: round(t.transition_ns(slew), 6)
+                for t in digital_facing_trunks()
+                if t.def_pin != CLOCK_PORT  # klt sta refuses a transition on the clock port
+            },
+        },
+    }
+
+
+def record_slacks(records_dir: Path) -> dict[tuple[str, str], tuple[float, float]]:
+    """(liberty, interconnect) -> (worst setup, worst hold) in ns, for the
+    fifteen points of the *current-layout* `digital-sta-power` family.
+
+    The selection is not done here. `sim/tools/digital_corner_characterization`
+    is the one reader of this family: its `load` goes through
+    `current_records` (so `status: superseded` is honoured), requires every
+    record to carry a `netlist.sha` equal to the committed routed DEF, and
+    raises naming the offending stems rather than substituting an earlier DUT
+    revision's slacks into the comparison below. Imported inside this
+    `klt sta`-only path so `run_sta`'s record-*minting* path, which must run
+    before any of those records exist, gains no dependency on `sim/tools`.
+    """
+    sys.path.insert(0, str(SIM_DIR / "tools"))
+    import digital_corner_characterization as dcc  # noqa: PLC0415
+
+    try:
+        return {
+            (r.liberty, r.rc): (r.v("worst_setup_slack_ns"), r.v("worst_hold_slack_ns"))
+            for r in dcc.load(records_dir)
+        }
+    except dcc.RecordError as exc:
+        raise StaError(str(exc)) from exc
+
+
+def compare_envelope(response: dict, records: dict) -> list[dict]:
+    """One row per envelope corner: klt's worst setup/hold against the record's."""
+    rows = []
+    for entry in response["corners"]:
+        key = (entry["corner"].removeprefix(f"{CELL_LIBRARY}__"), entry["interconnect_corner"])
+        setup, hold = records[key]
+        rows.append({
+            "liberty": key[0], "interconnect": key[1],
+            "timing_status": entry["timing_status"],
+            "klt_setup_ns": entry["worst_slack_ns"], "record_setup_ns": setup,
+            "klt_hold_ns": entry["worst_hold_slack_ns"], "record_hold_ns": hold,
+        })
+    return rows
+
+
+def run_klt_sta(write: bool) -> int:
+    pdk = resolve_pdk()
+    missing = check_environment(pdk)
+    if missing:
+        for reason in missing:
+            print(f"ERROR  {reason}", file=sys.stderr)
+        return 3
+    klt = os.environ.get("TRNG_STA_KLT") or "klt"
+    work = WORK_DIR / "klt-sta"
+    work.mkdir(parents=True, exist_ok=True)
+    spefs = {}
+    for rc in RC_CORNERS:
+        spef = work / f"{HDL_TOPLEVEL}.{rc}.spef"
+        script = work / f"spef-{rc}.tcl"
+        script.write_text(_spef_tcl(pdk, rc, spef))
+        _run_openroad(script, work / f"spef-{rc}.log")
+        spefs[rc] = spef.name
+    request = klt_sta_request(pdk, spefs)
+    request["def"] = os.path.relpath(DEF_PATH, work)  # portable: resolved against the request's directory
+    request_path = work / "request.json"
+    request_path.write_text(json.dumps(request, indent=2) + "\n")
+    out = work / "response.json"
+    done = subprocess.run(
+        [klt, "sta", "--pdk", pdk.variant, "--format", "json", str(request_path)],
+        capture_output=True, text=True, cwd=str(REPO_ROOT), check=False,
+    )
+    out.write_text(done.stdout)
+    if done.returncode != 0:
+        print(done.stderr, file=sys.stderr)
+        raise StaError(f"klt sta exited {done.returncode}; see {out}")
+    response = json.loads(done.stdout)
+    rows = compare_envelope(response, record_slacks(SIM_DIR / "records"))
+    worst = max(
+        max(abs(r["klt_setup_ns"] - r["record_setup_ns"]), abs(r["klt_hold_ns"] - r["record_hold_ns"]))
+        for r in rows
+    )
+    for r in rows:
+        print(f"{r['liberty']:14s} {r['interconnect']:4s} {r['timing_status']:12s} "
+              f"setup {r['klt_setup_ns']:9.4f} vs {r['record_setup_ns']:9.4f}  "
+              f"hold {r['klt_hold_ns']:8.4f} vs {r['record_hold_ns']:8.4f}")
+    print(f"max |klt - record| = {worst:.6f} ns (tolerance {KLT_STA_SLACK_TOLERANCE_NS})")
+    if write:
+        KLT_STA_EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(request_path, KLT_STA_EVIDENCE_DIR / "request.json")
+        shutil.copyfile(out, KLT_STA_EVIDENCE_DIR / "klt_sta_response.json")
+        (KLT_STA_EVIDENCE_DIR / "comparison.json").write_text(json.dumps({
+            "tolerance_ns": KLT_STA_SLACK_TOLERANCE_NS,
+            "max_abs_difference_ns": worst,
+            "rows": rows,
+        }, indent=2) + "\n")
+        print(f"wrote {KLT_STA_EVIDENCE_DIR.relative_to(REPO_ROOT)}/")
+    return 0 if worst <= KLT_STA_SLACK_TOLERANCE_NS else 1
+
+
 def grid(liberty: list[str] | None, rc: list[str] | None) -> list[Corner]:
     libs = liberty or list(LIBERTY_CORNERS)
     rcs = rc or list(RC_CORNERS)
@@ -1460,6 +1760,18 @@ def main(argv: list[str] | None = None) -> int:
                     help="run and print without minting evidence records")
     ap.add_argument("--list", action="store_true", help="print the corner grid and exit")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
+    ap.add_argument(
+        "--klt-sta", action="store_true",
+        help="(#699) run the 15-point sweep as ONE `klt sta` request (propagated "
+             "clock, per-corner SPEF, trunk input transitions) and compare its "
+             "worst setup/hold against the committed records; no records minted")
+    ap.add_argument(
+        "--activity", nargs="?", const="", default=None, metavar="MANIFEST",
+        help="opt-in (#453): instead of the uniform-activity sweep, run the "
+             "observed-activity flow over the traces in MANIFEST (default: "
+             "layout/.work/digital-sta-activity/manifest.json, from "
+             "`activity.py capture`) and mint digital-sta-activity records. "
+             "The default flow is unchanged without this flag.")
     args = ap.parse_args(argv)
 
     try:
@@ -1468,10 +1780,24 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
+    if args.klt_sta:
+        try:
+            return run_klt_sta(write=not args.no_write)
+        except StaError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+
     if args.list:
         for c in corners:
             print(f"{c.label:32s} process={c.process} temp={c.temp_c:g}C vdd={c.vdd:.2f}V")
         return 0
+
+    if args.activity is not None:
+        import activity_power  # noqa: E402  (opt-in path only)
+
+        manifest = Path(args.activity) if args.activity else (
+            WORK_DIR.parent / "digital-sta-activity" / "manifest.json")
+        return activity_power.main(corners, manifest, no_write=args.no_write)
 
     pdk = resolve_pdk()
     missing = check_environment(pdk)
@@ -1480,7 +1806,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ERROR  {reason}", file=sys.stderr)
         return 3
 
-    openroad = openroad_version() or "unknown"
+    openroad = report.tool_version(["openroad", "-version"]) or "unknown"
     WORK_DIR.mkdir(parents=True, exist_ok=True)
     git = report.git_provenance(REPO_ROOT)
     records_dir = SIM_DIR / "records"

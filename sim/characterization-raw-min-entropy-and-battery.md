@@ -1,6 +1,6 @@
 # Raw min-entropy estimation and statistical test battery (issue #12)
 
-Status: analysis complete for issue #12, applying the #10/[DR-0012] methodology
+Status: analysis complete for issue #12, applying the #10/[DR-0012-noise] methodology
 contract to the real design. **No non-trivial raw min-entropy figure is
 reported as a design estimate.** Sections 1–3 below explain, quantitatively
 and from evidence already committed under `sim/records/`, why that is the
@@ -24,7 +24,7 @@ Covered: the two things issue #12 was scoped to do —
 
 1. a min-entropy point estimate on the one transistor-derived raw bitstream
    this repository has (`sim/tb/sampler-array-digitize`, issue #9), with the
-   confidence-degradation discussion [DR-0012] §2 requires, plus a physical
+   confidence-degradation discussion [DR-0012-noise] §2 requires, plus a physical
    cross-check against the design's own jitter-energy sizing law
    ([DR-0007] §2, [DR-0010]);
 2. a statistical test battery on the CRC-32-conditioned output, at the one
@@ -52,7 +52,7 @@ closed-form target (issue #10, closed via #50) to within 0.02 bit. Nothing
 here re-derives or re-validates the estimator; it is applied, unmodified, to
 real bits instead of the calibration testbench's idealized Gaussian source.
 
-**Why 3 seeds, not [DR-0012] §1's 4-seed default.** This analysis does not
+**Why 3 seeds, not [DR-0012-noise] §1's 4-seed default.** This analysis does not
 mine a fourth seed. §1 permits a stated reduction from the default, and the
 reason here is direct rather than a cost excuse: the three already-run seeds
 produce **bit-identical output** at both corners (see the "Effective
@@ -73,7 +73,7 @@ stronger route.
 | `tt`/27 °C/3.30 V | 10 | 3 | 6 | 0.600 | 0.7370 | 0.1549 | 0.3725 |
 | `ss`/−40 °C/3.63 V (entropy-binding) | 10 | 3 | 7 | 0.700 | 0.5146 | 0.1449 | 0.2987 |
 
-The "naive" standard errors are [DR-0012] §2's own stated formula
+The "naive" standard errors are [DR-0012-noise] §2's own stated formula
 (binomial SE on `p1_hat`, propagated through the estimator's local
 sensitivity `1/(p_max ln 2)`), applied honestly at the achieved N = 10. They
 are already large — order 0.3–0.4 bit on an `H_hat` of order 0.5–0.7 bit —
@@ -106,7 +106,7 @@ this is exactly the expected outcome and not a simulation anomaly.
 
 ### Physical cross-check: is this the rate that entropy lives at, or not?
 
-[`DR-0007`](spec/decision-records/DR-0007-multi-ro-xor-combined-entropy-source.md)
+[`DR-0007`](../spec/decision-records/DR-0007-multi-ro-xor-combined-entropy-source.md)
 §2 sizes the shipped array against `Q_array(T_s) = kappa^2 * T_s / T0^2`,
 summed over rings, and states the array needs `Q_array >= M * Q_H0 =
 1.5 * 4.0e-3 = 6.0e-3` for `H = 0.5` to be a supportable design point.
@@ -165,7 +165,7 @@ those records as inflated by concurrent-job contention, so read as an
 order of magnitude, not a benchmark) — extrapolating linearly puts a single
 run of the *same ten bits* at `T_s = 2` ms at **roughly 4–8 years** of
 ngspice time. That is the same order of magnitude as
-[`DR-0009`](spec/decision-records/DR-0009-behavioral-vs-transistor-verification-split.md)'s
+[`DR-0009`](../spec/decision-records/DR-0009-behavioral-vs-transistor-verification-split.md)'s
 independently-derived cost table (~1.9 days for one 256-bit conditioner
 block at the *ratified* 1 Mbps rate; DR-0004 Tier 2's 10⁶-sample dataset at
 ~20 years), arrived at here from a different starting record family. There
@@ -181,7 +181,7 @@ not support").
 
 - **Does**: apply the calibrated MCV estimator, honestly, to the only
   transistor-derived raw bits this repository has, at both corners they
-  exist for, with the confidence-degradation figure [DR-0012] §2 requires.
+  exist for, with the confidence-degradation figure [DR-0012-noise] §2 requires.
   Explains, quantitatively rather than by assertion, why those bits are
   seed-invariant and why that is expected rather than anomalous.
 - **Does not**: support the `H_hat` figures in the Result table as a
@@ -190,10 +190,10 @@ not support").
   samples at a rate ~4–5 orders of magnitude below the array's own
   entropy-sufficiency threshold; reporting either number as *the* raw
   min-entropy would be exactly the "review-blocking defect" [DR-0004]/
-  [DR-0012] name — quoting an estimator at an unsupported N (or, here, an
+  [DR-0012-noise] name — quoting an estimator at an unsupported N (or, here, an
   unsupported physical regime) as if it were the real answer.
 - **Does not** attempt the SP 800-90B non-IID suite or the restart dataset,
-  per [DR-0012] §2's explicit exclusion.
+  per [DR-0012-noise] §2's explicit exclusion.
 
 ## 2. Statistical battery on the conditioned stream
 
@@ -208,7 +208,7 @@ cross-validated against the closed-form identity `Q(1/2, x) = erfc(sqrt(x))`
 (`--check`; also `sim/tests/test_statistical_battery.py`).
 
 **This is explicitly not the SP 800-90B non-IID entropy-source suite
-[DR-0012] §2 forbids running at an unsupported N.** SP 800-22 is a different
+[DR-0012-noise] §2 forbids running at an unsupported N.** SP 800-22 is a different
 standard aimed at a different, much cheaper question — does a stream that is
 *supposed* to already look uniform (post-conditioning) show a classical
 statistical defect — with a sample-size floor (hundreds to low thousands of
@@ -276,8 +276,31 @@ number**. The README's "Raw min-entropy per bit" and "Quality" rows remain
 the placeholders they already were, now pointing at this document rather
 than only at "owed by #12/#13" — #13's worst-corner analysis inherits the
 same ceiling this document derives (Section 1 already evaluates DR-0010's
-own entropy-binding corner, `ss`/−40 °C/3.63 V, alongside nominal) and does
-not change the conclusion that no affordable transistor-level simulation
+own entropy-binding corner, `ss`/−40 °C/3.63 V, alongside nominal), and the
+re-run at #13's measured worst corner, `ss`/+125 °C/3.63 V (#406, record
+`2026-10-09-sampler-array-digitize-01`, seeds 1001..1003), is now a computed
+row of `sim/tools/raw_min_entropy_estimate.py` (`--check` fails if any of the
+three corners lacks a record). That row reads `ones = 10 / 10`, `p1_hat = 1.0`,
+`H_hat = 0` at every seed (per-bit seed-to-seed spread zero): ten identical
+`1` bits at the same 10 ns sample interval. It is a ten-bit observation of a
+stuck-high pattern, not an entropy measurement. It is consistent with, but
+not evidence of, the array not having accumulated enough phase noise at this
+`T_s` for any seed to move a bit (the explanation offered at the other two
+corners); a fixed all-ones pattern cannot distinguish that from a sampler
+bias at the hot/slow corner. The record's generated Caveats section says
+`ones_count` is reported "so a reader can see the bits are not all
+identical"; that boilerplate is inverted for this result, where all ten bits
+are identical (`1`). Records are append-only, so the correction lives here
+rather than in the record. The Q_array cross-check has
+no row for this corner because no `ro-array-core-power` record exists at it.
+Ring 1's period metrics are `no data` in that record: at `ss`/+125 °C the
+rings are slower (ring 2: 9.58 ns), so ring 1's 14th rising edge falls after
+`tstop` = 132 ns and the testbench's period measure is out of interval; the
+bits and ring 2's period are unaffected. (The record labels those metrics
+"no data (all runs failed to converge)"; that is the harness's generic
+no-data wording, and here it means the measure fell outside the simulated
+interval, not that the transient failed to converge.) The result does not change the
+conclusion that no affordable transistor-level simulation
 reaches the entropy-supporting rate. A non-placeholder number for this row
 becomes available only from measured silicon (DR-0004 Tier 3) or from a
 superseding decision that changes the rate/power/cell trade-off DR-0010
@@ -288,6 +311,8 @@ already argues through.
 - **#13** (worst-corner min-entropy) inherits this document's ceiling; its
   job is confirming the entropy-binding corner over the full grid, not
   producing a number this issue could not.
+  The re-run at that corner (`ss`/+125 °C/3.63 V) landed in #406; see the
+  note under "No spec row is edited by this issue".
 - **If DR-0010's proposed 500 bps rate is ratified**, the array-sizing
   cross-check in Section 1 (`Q_array` ≈ 8.6× the required margin at `ss`,
   using the more favorable starved-cell constant) is the number to revisit —
@@ -299,10 +324,10 @@ already argues through.
   by [DR-0010]'s own "Revisit if" as the kind of change that would move this
   conclusion; nothing in this repository's toolchain provides one today.
 
-[DR-0002]: spec/decision-records/DR-0002-health-test-parameters-and-failure-behavior.md
-[DR-0003]: spec/decision-records/DR-0003-throughput-defined-at-the-raw-tap.md
-[DR-0004]: spec/decision-records/DR-0004-sp-800-90b-path-pre-silicon.md
-[DR-0007]: spec/decision-records/DR-0007-multi-ro-xor-combined-entropy-source.md
-[DR-0009]: spec/decision-records/DR-0009-behavioral-vs-transistor-verification-split.md
-[DR-0010]: spec/decision-records/DR-0010-raw-rate-moves-to-the-measured-jitter-energy-limit.md
-[DR-0012]: spec/decision-records/DR-0012-transient-noise-simulation-methodology.md
+[DR-0002]: ../spec/decision-records/DR-0002-health-test-parameters-and-failure-behavior.md
+[DR-0003]: ../spec/decision-records/DR-0003-throughput-defined-at-the-raw-tap.md
+[DR-0004]: ../spec/decision-records/DR-0004-sp-800-90b-path-pre-silicon.md
+[DR-0007]: ../spec/decision-records/DR-0007-multi-ro-xor-combined-entropy-source.md
+[DR-0009]: ../spec/decision-records/DR-0009-behavioral-vs-transistor-verification-split.md
+[DR-0010]: ../spec/decision-records/DR-0010-raw-rate-moves-to-the-measured-jitter-energy-limit.md
+[DR-0012-noise]: ../spec/decision-records/DR-0012-transient-noise-simulation-methodology.md

@@ -1,0 +1,472 @@
+#!/usr/bin/env python3
+"""Active power of the shipped per-ring liveness samplers (issue #463).
+
+    python3 sim/tools/liveness_sampler_power.py plan             # declared grid, method, runtime note
+    python3 sim/tools/liveness_sampler_power.py emit             # (re)write the committed request
+    python3 sim/tools/liveness_sampler_power.py emit --check     # fail if it drifted from the grid
+    python3 sim/tools/liveness_sampler_power.py run --outdir DIR # OPT-IN: one klt sim submit
+    python3 sim/tools/liveness_sampler_power.py analyze REPORT [--json]
+    python3 sim/tools/liveness_sampler_power.py record REPORT... [--note TEXT]   # mint append-only records
+
+What this is
+------------
+``design/sampler_core.spice`` instantiates four ``sampler_dff`` cells: ``xsb``
+(raw bit), ``xsv`` (raw valid, D tied high) and the DR-0016 per-ring liveness
+samplers ``xsr1``/``xsr2`` whose D inputs are the BUFFERED ring outputs
+``ro1``/``ro2``. ``power_rollup.py`` accounted for the first two only. The deck
+``sim/tb/sampler-core-liveness-active/`` puts every flop on its own supply
+branch next to an in-run control array without the ``xsr`` taps, and records raw
+branch charges over four ring periods per PVT point. This module turns those raw
+charges into the terms the ledger needs, with the arithmetic in code rather than
+in ``.meas`` expressions so it can be unit-tested.
+
+Terms (all per PVT point, V = the unit's supply):
+
+    Q_d1 = Q(xsr1) - Q(xsv)      ring-1 data charge, 2 * N_PER transitions
+    Q_d2 = Q(xsr2) - Q(xsv)      ring-2 data charge (xsv read in ring 2's window)
+    I_data  = Q_d1 / W1 + Q_d2 / W2
+    I_clk   = 2 * f_clk * q_clk                 q_clk = one clock-cycle charge
+    P_live  = V * (I_data + I_clk)              the flops themselves
+    dP_load = V * [(I_r1 + I_r2 + I_tree) - (I_r1c + I_r2c + I_treec)]
+                                                 what the taps do to the array
+
+``xsv`` is a pure clock-cycle load (D tied high), so subtracting its window
+charge from ``xsr``'s removes the clock term INSIDE the run, over the same
+window and clock phases. That leaves ``xsr``'s data-driven charge. ``q_clk``
+for the ledger's clock term is taken from ``sampler-dff-active-current``'s
+directly measured one-period charge (the same value ``power_rollup.py`` uses for
+``xsb``/``xsv``) so a fractional clock cycle in the window never enters it; the
+in-run per-cycle estimate is reported only as a cross-check.
+
+Why ``dP_load`` is a separate, signed term: the array records the ledger already
+reads (``ro-array-core-pvt-q``) were taken WITHOUT the ``xsr`` taps, so the
+taps' extra load on ``ro1``/``ro2`` and the buffers is not in them. The control
+array in the same run isolates exactly that delta. It is added to ``P_array``'s
+side of the ledger, never folded into ``P_live``, so neither is counted twice.
+
+Nothing here relaxes a spec target or changes DR-0016's status (Proposed); this
+measures circuitry the netlist already contains. The simulations go to the batch
+fleet through ``klt sim`` -- never to a hand-rolled local loop.
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import platform
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from harness.corners import CORNERS  # noqa: E402
+import _power_cli as _pc  # noqa: E402
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+TB_DIR = REPO_ROOT / "sim" / "tb" / "sampler-core-liveness-active"
+DECK = "tb_sampler_core_liveness_active.sp"
+REQUEST_NAME = "request-grid.json"
+
+# --------------------------------------------------------------------------
+# Declared grid (chosen before any run)
+# --------------------------------------------------------------------------
+
+PROCESSES = ("tt", "ff", "ss")
+PROCESS_SECTIONS = {p: list(CORNERS[p].sections) for p in PROCESSES}
+TEMPS_C = (-40, 27, 125)
+SUPPLIES_V = (2.97, 3.30, 3.63)
+
+TSTEP_S = 5e-12
+TSTOP_S = 120e-9
+#: Rising mid-supply crossings that open and close the charge window (the same
+#: 2nd..6th convention as sim/tb/ro-array-core-pvt-q/), i.e. four ring periods.
+RISE_A, RISE_B = 2, 6
+N_PER = RISE_B - RISE_A
+#: The deck's local clock period (see the deck header: not DR-0012's 1 MHz).
+TCLK_DECK_S = 10e-9
+
+#: Sample-clock rates the ledger is evaluated at: DR-0003's ratified 1 MHz and
+#: a half-rate point so the rate dependence of the clock term is visible. The
+#: data term is set by the ring rates and does not move with either.
+DECLARED_RATES_HZ = (1.0e6, 5.0e5)
+
+# Raw measurement names ------------------------------------------------------
+#: (node, window) pairs read at the window's two crossings. Window "1"/"2" are
+#: the tapped array's ring 1/ring 2; "c1"/"c2" the control array's.
+CHARGES = (
+    ("q1", "1"), ("qt", "1"), ("qsb", "1"), ("qsv", "1"), ("qs1", "1"),
+    ("q2", "2"), ("qsv", "2"), ("qs2", "2"),
+    ("cq1i", "c1"), ("cqt", "c1"), ("cqsb", "c1"), ("cqsv", "c1"),
+    ("cq2i", "c2"),
+)
+
+
+def measurements() -> list[dict]:
+    m: list[dict] = []
+
+    def add(name: str, spice: str, unit: str) -> None:
+        m.append({"name": name, "spice": spice, "unit": unit})
+
+    ring_node = {"1": "ro1", "2": "ro2", "c1": "cro1", "c2": "cro2"}
+    for win, node in ring_node.items():
+        tag = "t" + win
+        for ab, k in (("a", RISE_A), ("b", RISE_B)):
+            add(f"{tag}{ab}", f".meas tran {tag}{ab} when v({node})=v(vth) rise={k}", "s")
+    for node, win in CHARGES:
+        ring = ring_node[win]
+        for ab, k in (("a", RISE_A), ("b", RISE_B)):
+            add(f"{node}_{win}{ab}", f".meas tran {node}_{win}{ab} find v({node}) when v({ring})=v(vth) rise={k}", "V")
+    add("ring1_max", ".meas tran ring1_max max v(ro1) from=60n to=118n", "V")
+    add("ring1_min", ".meas tran ring1_min min v(ro1) from=60n to=118n", "V")
+    add("ring2_max", ".meas tran ring2_max max v(ro2) from=60n to=118n", "V")
+    add("ring2_min", ".meas tran ring2_min min v(ro2) from=60n to=118n", "V")
+    return m
+
+
+def parse_only(spec: str) -> tuple[str, int, float]:
+    """``tt/27/3.30`` -> ("tt", 27, 3.3); must be a point of the declared grid."""
+    try:
+        proc, temp, vdd = spec.split("/")
+        key = (proc, int(temp), float(vdd))
+    except ValueError as exc:
+        raise ValueError(f"--only expects PROCESS/TEMP_C/VDD like tt/27/3.30, got {spec!r}") from exc
+    if key[0] not in PROCESSES or key[1] not in TEMPS_C or not any(abs(key[2] - v) < 1e-9 for v in SUPPLIES_V):
+        raise ValueError(f"{spec!r} is not a point of the declared grid")
+    return key
+
+
+def build_request(only: str | None = None) -> dict:
+    """The declared request; ``only`` restricts it to ONE grid point (a debug
+    probe, which is the only thing allowed to run locally on a shared worker)."""
+    req = _pc.build_full_request(
+        issue=463, title="liveness-sampler active-power", script="liveness_sampler_power",
+        deck=DECK, processes=PROCESSES, process_sections=PROCESS_SECTIONS,
+        supply_param="vsupply", supplies_v=SUPPLIES_V, temps_c=TEMPS_C,
+        analysis_args=f"{TSTEP_S * 1e12:g}p {TSTOP_S * 1e9:g}n",
+        measurements=measurements(), timeout_s=7200,
+        ngspice_init=["set measureprec=12"])
+    if only is None:
+        return req
+    return _pc.restrict_to_point(req, only, parse_only=parse_only, supply_param="vsupply",
+                                 issue=463)
+
+
+render = _pc.render
+
+
+def request_path() -> Path:
+    return TB_DIR / REQUEST_NAME
+
+
+def n_units() -> int:
+    return len(PROCESSES) * len(TEMPS_C) * len(SUPPLIES_V)
+
+
+# --------------------------------------------------------------------------
+# Arithmetic (pure; unit-tested)
+# --------------------------------------------------------------------------
+
+CQ = 1e-9  # the deck's integrator capacitor, farads
+
+
+class DerivationError(ValueError):
+    """A required raw measurement is missing or non-physical."""
+
+
+def _need(v: dict, *names: str) -> None:
+    missing = [n for n in names if n not in v]
+    if missing:
+        raise DerivationError(f"missing raw measurements: {', '.join(missing)}")
+
+
+def charge(v: dict, node: str, win: str) -> float:
+    """Charge delivered on a branch over a window, coulombs (positive).
+
+    The 0 V sense sources report charge INTO the branch as a negative number
+    under ngspice's branch-current convention (design/README.md, 'Reading the
+    recorded currents'), so the sign is flipped here once.
+    """
+    a, b = f"{node}_{win}a", f"{node}_{win}b"
+    _need(v, a, b)
+    return -CQ * (v[b] - v[a])
+
+
+def window(v: dict, win: str) -> float:
+    ta, tb = f"t{win}a", f"t{win}b"
+    _need(v, ta, tb)
+    w = v[tb] - v[ta]
+    if not w > 0:
+        raise DerivationError(f"window {win}: non-positive length {w!r}")
+    return w
+
+
+def derive(v: dict, vdd: float, q_clk_c: float | None = None) -> dict:
+    """Ledger terms for one PVT point from the raw measurements ``v``.
+
+    ``q_clk_c`` is the one-period clock charge from sampler-dff-active-current
+    for the same corner (the ledger's clock-term source). When absent the
+    in-run per-cycle estimate is used instead and ``clk_source`` says so.
+    """
+    w1, w2 = window(v, "1"), window(v, "2")
+    cw1, cw2 = window(v, "c1"), window(v, "c2")
+    qs1, qs2 = charge(v, "qs1", "1"), charge(v, "qs2", "2")
+    qsv1, qsv2 = charge(v, "qsv", "1"), charge(v, "qsv", "2")
+    qd1, qd2 = qs1 - qsv1, qs2 - qsv2
+    n_trans = 2 * N_PER
+    i_data = qd1 / w1 + qd2 / w2
+    # In-run cross-check of the clock-cycle charge: xsv's window charge over the
+    # window's (possibly fractional) number of deck clock periods.
+    q_clk_run = 0.5 * (qsv1 / (w1 / TCLK_DECK_S) + qsv2 / (w2 / TCLK_DECK_S))
+    clk_source = "sampler-dff-active-current" if q_clk_c is not None else "in-run xsv (fractional-cycle windows)"
+    q_clk = q_clk_c if q_clk_c is not None else q_clk_run
+
+    i_arr_tapped = charge(v, "q1", "1") / w1 + charge(v, "q2", "2") / w2 + charge(v, "qt", "1") / w1
+    i_arr_ctl = charge(v, "cq1i", "c1") / cw1 + charge(v, "cq2i", "c2") / cw2 + charge(v, "cqt", "c1") / cw1
+    out = {
+        "vdd": vdd,
+        "w1_s": w1, "w2_s": w2, "cw1_s": cw1, "cw2_s": cw2,
+        "f_r1_hz": N_PER / w1, "f_r2_hz": N_PER / w2,
+        "f_r1_ctl_hz": N_PER / cw1, "f_r2_ctl_hz": N_PER / cw2,
+        "q_xsr1_c": qs1, "q_xsr2_c": qs2, "q_xsv1_c": qsv1, "q_xsv2_c": qsv2,
+        "q_data1_c": qd1, "q_data2_c": qd2,
+        "q_per_transition1_c": qd1 / n_trans, "q_per_transition2_c": qd2 / n_trans,
+        "i_data_a": i_data,
+        "q_clk_c": q_clk, "q_clk_run_c": q_clk_run, "clk_source": clk_source,
+        "i_arr_tapped_a": i_arr_tapped, "i_arr_ctl_a": i_arr_ctl,
+        "dp_load_w": vdd * (i_arr_tapped - i_arr_ctl),
+        "p_live_data_w": vdd * i_data,
+    }
+    for f in DECLARED_RATES_HZ:
+        out[f"p_live_w@{f:g}"] = live_power(out, f)
+    return out
+
+
+def live_power(d: dict, f_clk: float) -> float:
+    """Liveness-sampler power at sample-clock rate ``f_clk`` (the flops only)."""
+    return d["vdd"] * (d["i_data_a"] + 2.0 * f_clk * d["q_clk_c"])
+
+
+def checks(d: dict) -> list[str]:
+    """Sanity problems with one derived point; empty means it is usable."""
+    bad = []
+    if d["q_data1_c"] <= 0 or d["q_data2_c"] <= 0:
+        bad.append("non-positive ring-data charge: xsr is not drawing more than the tied-D xsv")
+    if d["q_xsv1_c"] <= 0 or d["q_xsv2_c"] <= 0:
+        bad.append("non-positive xsv window charge: the clock never ran")
+    qr = d["q_clk_run_c"]
+    if d["q_clk_c"] > 0 and qr > 0 and not (0.2 < qr / d["q_clk_c"] < 5):
+        bad.append(f"in-run clock charge {qr:.3e} C disagrees with the record's {d['q_clk_c']:.3e} C by >5x")
+    return bad
+
+
+# --------------------------------------------------------------------------
+# Report reading
+# --------------------------------------------------------------------------
+
+
+_vals = _pc.vals
+
+
+def analyse_report(report: dict, q_clk_by_corner: dict[str, float] | None = None) -> list[dict]:
+    rows = []
+    for c in report.get("corners", []):
+        v = _vals(c)
+        sv = c.get("supply_v", {})
+        vdd = float(sv.get("vsupply", 3.3))
+        key = f"{c.get('process')}/{c.get('temperature_c')}/{vdd:.2f}"
+        row = {"corner": key, "process": c.get("process"), "temperature_c": c.get("temperature_c"),
+               "vdd": vdd, "status": c.get("status")}
+        try:
+            qc = (q_clk_by_corner or {}).get(key)
+            row.update(derive(v, vdd, qc))
+            row["problems"] = checks(row)
+            row["verdict"] = "OK" if not row["problems"] else "SUSPECT"
+        except DerivationError as exc:
+            row["problems"] = [str(exc)]
+            row["verdict"] = "UNMEASURED"
+        rows.append(row)
+    return rows
+
+
+def _uw(x: float) -> str:
+    return f"{x * 1e6:8.3f} uW"
+
+
+def table(rows: list[dict]) -> str:
+    out = ["| corner | verdict | f_r1 MHz | f_r2 MHz | q/trans fC | P_live 1MHz | P_live 500kHz | dP_load |",
+           "|---|---|---|---|---|---|---|---|"]
+    for r in sorted(rows, key=lambda r: (r["process"], r["temperature_c"], r["vdd"])):
+        if r["verdict"] == "UNMEASURED":
+            out.append(f"| {r['corner']} | UNMEASURED | | | | | | |")
+            continue
+        out.append(
+            f"| {r['corner']} | {r['verdict']} | {r['f_r1_hz'] / 1e6:.1f} | {r['f_r2_hz'] / 1e6:.1f} |"
+            f" {0.5 * (r['q_per_transition1_c'] + r['q_per_transition2_c']) * 1e15:.2f} |"
+            f" {_uw(r['p_live_w@1e+06'])} | {_uw(r['p_live_w@500000'])} | {_uw(r['dp_load_w'])} |"
+        )
+    return "\n".join(out)
+
+
+def plan_text() -> str:
+    return "\n".join([
+        "liveness-sampler active power (issue #463)",
+        f"  deck        : sim/tb/sampler-core-liveness-active/{DECK}",
+        f"  units       : {n_units()} = {len(PROCESSES)} MOS corners {PROCESSES} x {len(TEMPS_C)} temps {TEMPS_C} C"
+        f" x {len(SUPPLIES_V)} supplies {SUPPLIES_V} V",
+        f"  window      : ring crossings {RISE_A}..{RISE_B} ({N_PER} ring periods), tstop {TSTOP_S * 1e9:g} ns",
+        f"  deck clock  : {TCLK_DECK_S * 1e9:g} ns (local; per-event charges, rate applied by the ledger)",
+        f"  rates       : {', '.join(f'{f:g} Hz' for f in DECLARED_RATES_HZ)}",
+        "  backend     : batch via klt sim (KLT_SIM_BACKEND=batch); never a local loop",
+    ])
+
+
+# --------------------------------------------------------------------------
+# CLI
+# --------------------------------------------------------------------------
+
+
+def cmd_emit(check: bool) -> int:
+    return _pc.cmd_emit(check, path=request_path(), text=render(build_request()), repo_root=REPO_ROOT, n_units=n_units())
+
+
+def cmd_run(outdir: str, backend: str, klt_cmd: str, only: str | None = None) -> int:
+    return _pc.cmd_run(outdir, backend, klt_cmd, only, request=request_path(), tb_dir=TB_DIR, build_request=build_request)
+
+
+#: The measured-record slug. Attempt records (batch refused, runner skew, ...)
+#: carry no measurement; `_power_cli.cmd_record` derives their slug as
+#: `f"{SLUG}-attempt"`, which deliberately does not match
+#: power_rollup.LIVENESS_GLOB's `-[0-9]` rule, so a record without numbers can
+#: never be read as a measured corner.
+SLUG = "sampler-core-liveness-active"
+
+#: Result bullets a measured record carries (the ledger and the tests read these).
+RECORD_FIELDS = (
+    "i_data_a", "dp_load_w", "p_live_data_w", "q_clk_run_c",
+    "q_xsr1_c", "q_xsr2_c", "q_xsv1_c", "q_xsv2_c", "q_data1_c", "q_data2_c",
+    "q_per_transition1_c", "q_per_transition2_c",
+    "f_r1_hz", "f_r2_hz", "f_r1_ctl_hz", "f_r2_ctl_hz",
+    "i_arr_tapped_a", "i_arr_ctl_a", "w1_s", "w2_s", "cw1_s", "cw2_s",
+)
+
+
+def _fmt(x: float) -> str:
+    return f"{x:.6e}"
+
+
+def _pdk_label(prov: dict, default_name: str = "gf180mcuD") -> str:
+    """The ``pdk:`` value: the report's PDK name and version, ``open_pdks`` prefix dropped."""
+    pdk = prov.get("pdk", {})
+    return (f"{pdk.get('name', default_name)} @ "
+            f"{str(pdk.get('version', 'unknown')).replace('open_pdks ', '')}")
+
+
+def render_measured(stem: str, row: dict, corner: dict, rep: dict, raw_files: list[tuple[str, str]],
+                    now: _dt.datetime, git: dict) -> str:
+    env, prov = rep.get("environment", {}), rep.get("provenance", {})
+    remote = env.get("remote")
+    where = (f"fleet job {remote['job_id']}" if remote else "local ngspice (single-point debug probe)")
+    lines = _pc.render_header(
+        stem=stem, now=now, repo_root=REPO_ROOT, testbench=TB_DIR / DECK,
+        netlist=REPO_ROOT / "design" / "sampler_core.spice", git=git, raw_files=raw_files,
+        pdk=_pdk_label(prov),
+        pdk_models=[f"  - ~/.volare/gf180mcuD/{_pc.MODELS_LIB} "
+                    f"(sha256:{env.get('models_lib_sha256')})"],
+        tool=[f"  klt: {prov.get('klt_version', 'unknown')}",
+              f"  ngspice: ngspice-{env.get('engine_version', 'unknown')}",
+              f"  platform: {platform.platform()}"],
+        corner=_pc.corner_lines(row),
+        analysis=["  type: tran (deterministic)", f"  tstop: {TSTOP_S * 1e9:g}n",
+                  f"  tstep: {TSTEP_S * 1e12:g}p (print step)", "  tmax: n/a", "  noise_params: n/a",
+                  "  runs: 1"],
+        wall_time=f"{corner.get('runtime_s', 'n/a')}s")
+    lines += [
+        "## Result", "",
+        f"Executed by {where}. Raw branch charges are read at the 2nd and 6th rising ring crossings "
+        "(four ring periods); the derived terms below are `sim/tools/liveness_sampler_power.py`'s "
+        "arithmetic on them.", "",
+    ]
+    for k in RECORD_FIELDS:
+        lines.append(f"- `{k}`: {_fmt(row[k])}")
+    lines += [
+        "",
+        f"At this corner the shipped liveness samplers cost {row['p_live_data_w'] * 1e6:.3f} uW of "
+        "ring-data power (flops only, before the 2*f_clk*q_clk clock term, which the ledger adds from "
+        "`sampler-dff-active-current`) and change the array's own supply power by "
+        f"{row['dp_load_w'] * 1e6:+.3f} uW (tapped array minus the in-run control).",
+        "", "Numbers only. No entropy-rate or spec-compliance claim is made by this record.", "",
+        "## How to reproduce", "", "```sh",
+        f"python3 sim/tools/liveness_sampler_power.py run --outdir DIR --backend local --only "
+        f"{row['process']}/{row['temperature_c']}/{row['vdd']:.2f}",
+        f"python3 sim/tools/liveness_sampler_power.py analyze DIR/probe-{row['process']}_{row['temperature_c']}_{row['vdd']:.2f}.report.json",
+        "```", "",
+        "## Caveats", "",
+        "- The clock is a LOCAL 10 ns clock, not the ratified 1 MHz; the term is per-event charge and the "
+        "ledger applies the declared rate (see the testbench header).",
+        "- The clock charge is removed by in-run subtraction of `xsv` (D tied high); the output-node "
+        "charge of `xsr` stays in the data term, which over-states a per-clock-cycle cost: a conservative "
+        "direction.",
+        "- Pre-layout, schematic-level; one window of four ring periods; no mismatch or noise.",
+        "- The raw deck and log have this host's absolute paths replaced by `<repo>` and `~` before hashing.",
+        "",
+        *_pc.record_footer("liveness_sampler_power"),
+    ]
+    return "\n".join(lines)
+
+
+def render_unmeasured(stem: str, corners: list[dict], rep: dict, raw_files: list[tuple[str, str]],
+                      now: _dt.datetime, git: dict, note: str) -> str:
+    env, prov = rep.get("environment", {}), rep.get("provenance", {})
+    remote = env.get("remote") or {}
+    codes = sorted({d.get("code", "?") for c in corners for d in c.get("diagnostics", [])})
+    runner = sorted({d.get("runner_code") for c in corners for d in c.get("diagnostics", []) if d.get("runner_code")})
+    lines = _pc.render_header(
+        stem=stem, now=now, repo_root=REPO_ROOT, testbench=TB_DIR / DECK,
+        netlist=REPO_ROOT / "design" / "sampler_core.spice", git=git, raw_files=raw_files,
+        pdk=_pdk_label({"pdk": {"version": prov.get("pdk", {}).get("version", "unknown")}}),
+        tool=[f"  klt: {prov.get('klt_version', 'unknown')} (client)",
+              f"  platform: {platform.platform()}"],
+        corner=[f"  process: {', '.join(PROCESSES)} -- NOT SIMULATED",
+                f"  voltage: {' / '.join(f'{v:.2f}' for v in SUPPLIES_V)} V -- NOT SIMULATED",
+                f"  temperature: {' / '.join(str(x) for x in TEMPS_C)} -- NOT SIMULATED"],
+        analysis=["  type: tran (deterministic)", f"  tstop: {TSTOP_S * 1e9:g}n",
+                  f"  tstep: {TSTEP_S * 1e12:g}p (print step)", "  runs: 0 (nothing executed)"],
+        wall_time="n/a (batch submission failed)")
+    lines += [
+        "## Result", "",
+        f"**Outcome: UNMEASURED.** {len(corners)} of {n_units()} grid units were submitted to the batch "
+        "fleet and none produced a measurement, so this record carries no measurement and no pass.", "",
+        f"- fleet job: `{remote.get('job_id', 'n/a')}` ({remote.get('instance_type', 'n/a')}, "
+        f"{remote.get('lifecycle', 'n/a')}), diagnostics `{', '.join(codes)}`"
+        + (f", runner code `{', '.join(runner)}`" if runner else ""),
+        f"- runner klt {remote.get('runner_klt_version', 'n/a')} vs client {remote.get('client_klt_version', 'n/a')} "
+        f"(`runner_compatibility: {remote.get('runner_compatibility', 'n/a')}`)",
+        "", note.strip(), "",
+        "The grid was **not** run as a local loop (shared-worker rule). Every corner not covered by a "
+        "`valid` measured record of this family is an explicit gap in `power_rollup.py`.", "",
+        "## How to reproduce", "", "```sh",
+        "python3 sim/tools/liveness_sampler_power.py emit --check",
+        "python3 sim/tools/liveness_sampler_power.py run --outdir DIR --backend batch", "```", "",
+        *_pc.record_footer("liveness_sampler_power"),
+    ]
+    return "\n".join(lines)
+
+
+def cmd_record(paths: list[str], note: str, records_dir: Path | None = None) -> int:
+    return _pc.cmd_record(paths, note, records_dir, repo_root=REPO_ROOT, slug=SLUG, analyse_report=analyse_report,
+                          render_measured=render_measured, render_unmeasured=render_unmeasured)
+
+
+def cmd_analyze(paths: list[str], as_json: bool) -> int:
+    return _pc.cmd_analyze(paths, as_json, analyse_report=analyse_report, table=table)
+
+
+def main(argv: list[str] | None = None) -> int:
+    return _pc.main(argv, doc=__doc__, only_example="tt/27/3.30", plan_text=plan_text,
+                    cmd_emit=cmd_emit, cmd_run=cmd_run, cmd_record=cmd_record,
+                    cmd_analyze=cmd_analyze)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -382,7 +382,7 @@ pins against the stated `repair_design` targets, down from 720 and 3.
 These are all still at the 1.62 V/1.80 V decks or on the inserted buffers,
 as §0a describes, and none is a library violation at any of the fifteen
 swept corners. The design's worst-fanout net moved again, to
-`u_interface/net75` at 34 loads.
+`u_interface/net75` at 34 loads (and to `u_interface/net64`, 41 loads, after #709).
 
 **Reproducing the control column:**
 
@@ -395,6 +395,155 @@ cd /tmp/ctrl && python3 layout/digital/build.py && python3 sim/tb/digital-sta-po
 `sim/tools/digital_corner_characterization.py`'s `RECORDED` table and
 `sim/tb/digital-sta-power/max_transition_probe.py`'s `RECORDED` table now
 describe the #293 DEF.
+
+## 0c. Rebuild after the interface `raw_shift` / `raw_bit_count` change (#709)
+
+`design/interface/trng_interface.v` no longer resets or clears `raw_shift` and
+sizes `raw_bit_count` from `TRNG_RAW_PACK_BITS` (5 bits instead of 6; DR-0013's
+regmap and streaming behaviour unchanged). The whole digital chain was re-run on
+the new RTL: `design/synth.py`, `layout/digital/build.py`, `lvs.py`,
+`gen_sdf.py`, `run_sta.py` (new record family `2026-10-29-digital-sta-power-01..15`;
+earlier families stay as append-only evidence) and `layout/floorplan/floorplan.py
+--write`. `klt` was the 0.6.0 release and OpenROAD the same 26Q3-1510 build as
+§0b. The host's Yosys is 0.67+post where the previous netlist recorded 0.69, so
+the synthesized netlist carries that engine version in `trng_top.synth.json`.
+
+| | #293 DEF | **#709 DEF** |
+|---|---:|---:|
+| Synthesized instances / area | 1459 / 57 435.84 µm² | **1395 / 56 464.93 µm²** |
+| Placed logical instances | 1490 | **1423** |
+| DEF `COMPONENTS` | 4960 | **4788** |
+| Die | 398.93 µm square, 159 145 µm² | **395.715 µm square, 156 590 µm²** |
+| Achieved utilization | 43.38 % | **43.41 %** |
+| Routed wirelength | 77 781 µm | **72 506 µm** |
+| Placed cell area | 62 081.5 µm² | **60 743.7 µm²** |
+| vs the pre-synthesis inventory | ×1.845 | **×1.828** |
+| Setup binding slack (`ss_125C_3v00`/`max`) | +31.220 ns | **+30.841 ns** |
+| Hold binding slack (`ff_n40C_3v60`/`min`) | +0.6946 ns | **+0.6958 ns** |
+| Fmax floor (`ss_125C_3v00`/`max`) | 53.249 MHz | **52.195 MHz** |
+| Active power @ 1 MHz, max (`ff_125C_3v60`/`max`) | 348.2 µW | **339.4 µW** |
+| Leakage, max (`ff_125C_3v60`) | 7.842 µW / 2.178 µA | **7.617 µW / 2.116 µA** |
+| Library `max_transition` violations | 0 of 15 corners | **0 of 15 corners** |
+
+Place-and-route is a single stochastic sample, so the Fmax floor and slack
+columns moving the other way from the area is not evidence either build places
+better. Every ratified-row verdict is unchanged: timing closes at all fifteen
+corners, `max_transition` is clean, and the worst-slack corner for it is
+`ff_n40C_3v60`/`max` at +3.107 ns. The Area and idle rows are still missed (see
+`README.md`'s Power and Area rows); `sim/tools/digital_corner_characterization.py`'s
+`RECORDED` table describes this DEF.
+
+---
+
+## 0d. Re-run after the stacked-`digital` floorplan (#803, [DR-0034]; issue #808)
+
+`layout/floorplan/` now stacks `digital` above the analog strip with a wide
+multi-cut PDN tie (#803), which changes the as-built inter-region geometry
+that `run_sta.py` reads at run time from
+`layout/floorplan/reports/interregion.json` (§2a). The routed digital DEF
+`layout/digital/trng_top.def` is **unchanged**, so the sweep was re-run as is
+(no code change), minting `sim/records/2026-11-09-digital-sta-power-01..15`
+and, because `sim/tools/activity_power_characterization.py --check` ties the
+activity family's uniform baseline to the default flow, the matching
+`2026-11-09-digital-sta-activity-01..15` (traces re-captured with
+`activity.py capture`). The `2026-10-29-*` families are untouched
+append-only history.
+
+Result: **every verdict is unchanged and the numbers barely move.** Setup
+binding slack is +30.841 ns (`ss_125C_3v00`/`max`) before and after; hold
+binding slack is +0.6958 ns (`ff_n40C_3v60`/`min`) before and after, moving
+by at most 1 fs at any corner. Total power at 1 MHz moves by at most
+0.03 µW out of 208–339 µW. Total negative slack is 0 ns on both sides at all
+fifteen corners. The stack's effect on the six digital-facing trunks is below
+what this sweep resolves; the floorplan geometry itself is #803's and #807's
+evidence, not this section's.
+
+| corner | setup slack (20 MHz) | **hold slack** | Fmax | power @ 1 MHz |
+|---|---:|---:|---:|---:|
+| `ss_125C_3v00` / `min` | +31.563 ns | +2.372 ns | 54.24 MHz | 0.209 mW |
+| `ss_125C_3v00` / `nom` | +31.238 ns | +2.379 ns | 53.30 MHz | 0.211 mW |
+| **`ss_125C_3v00` / `max`** — setup binds | **+30.841 ns** | +2.388 ns | **52.19 MHz** | 0.214 mW |
+| `ss_n40C_3v00` / `min` | +37.306 ns | +1.651 ns | 78.77 MHz | 0.195 mW |
+| `ss_n40C_3v00` / `nom` | +37.075 ns | +1.654 ns | 77.36 MHz | 0.197 mW |
+| `ss_n40C_3v00` / `max` | +36.789 ns | +1.661 ns | 75.69 MHz | 0.200 mW |
+| `tt_025C_3v30` / `min` | +40.616 ns | +1.199 ns | 106.56 MHz | 0.248 mW |
+| `tt_025C_3v30` / `nom` | +40.450 ns | +1.203 ns | 104.71 MHz | 0.251 mW |
+| `tt_025C_3v30` / `max` | +40.246 ns | +1.207 ns | 102.52 MHz | 0.255 mW |
+| `ff_125C_3v60` / `min` | +42.057 ns | +1.001 ns | 125.89 MHz | 0.330 mW |
+| `ff_125C_3v60` / `nom` | +41.917 ns | +1.004 ns | 123.70 MHz | 0.334 mW |
+| `ff_125C_3v60` / `max` | +41.747 ns | +1.008 ns | 121.16 MHz | 0.339 mW |
+| **`ff_n40C_3v60` / `min`** — hold binds | +44.505 ns | **+0.696 ns** | 181.97 MHz | 0.302 mW |
+| `ff_n40C_3v60` / `nom` | +44.405 ns | +0.698 ns | 178.73 MHz | 0.306 mW |
+| `ff_n40C_3v60` / `max` | +44.284 ns | +0.701 ns | 174.94 MHz | 0.310 mW |
+
+Hold slack is positive at every one of the 15 corners. Each figure is read
+from the corresponding `2026-11-09-digital-sta-power-NN` record.
+
+---
+
+## 0e. Rebuild under the toolchain the nightly installs (#866)
+
+`design/trng_top/trng_top.synth.{v,json}` had been regenerated by PR #729 on
+a host whose `yosys` was a local **0.67+post** source build, while
+`.github/workflows/pdk-nightly.yml` installs
+`yowasp-yosys==0.69.0.0.post1233`. The nightly re-synthesizes from the same
+RTL with 0.69, got a different netlist, and its **Digital synthesis staleness
+guard** step was red from 2026-11-04 onward — taking the two report-freshness
+steps that follow it down with it, since a failed step skips the rest of the
+job. #866 re-ran the chain under the toolchain that workflow actually
+installs: Yosys **0.69** and the latest tagged **klayout-tools 0.9.1** release
+with `klayout==0.30.10`, from a throwaway virtual environment built out of the
+workflow's own two install lines. OpenROAD is the same 26Q3-1510 build as §0b
+through §0d.
+
+The RTL did not change, so this is a pure toolchain re-baseline: Yosys 0.69
+maps the same design to the same **1395** instances with a different cell mix
+(−443 µm² synthesized area).
+
+| | #709 netlist, #803 sweep | **#866 DEF** |
+|---|---:|---:|
+| Yosys / klayout-tools | 0.67+post / 0.6.0 | **0.69 / 0.9.1** |
+| Synthesized instances / area | 1395 / 56 464.93 µm² | **1395 / 56 021.82 µm²** |
+| Placed logical instances | 1423 | **1424** |
+| DEF `COMPONENTS` | 4788 | **4816** |
+| Die | 395.715 µm square, 156 590 µm² | **394.24 µm square, 155 425 µm²** |
+| Achieved utilization | 43.41 % | **43.24 %** |
+| Routed wirelength | 72 506 µm | **73 059 µm** |
+| Placed cell area | 60 743.7 µm² | **60 323.2 µm²** |
+| vs the pre-synthesis inventory | ×1.828 | **×1.815** |
+| Setup binding slack (`ss_125C_3v00`/`max`) | +30.841 ns | **+31.907 ns** |
+| Hold binding slack (`ff_n40C_3v60`/`min`) | +0.6958 ns | **+0.6953 ns** |
+| Fmax floor (`ss_125C_3v00`/`max`) | 52.195 MHz | **55.270 MHz** |
+| Active power @ 1 MHz, max (`ff_125C_3v60`/`max`) | 339.4 µW | **338.1 µW** |
+| Leakage, max (`ff_125C_3v60`) | 7.617 µW / 2.116 µA | **7.579 µW / 2.105 µA** |
+| Library `max_transition` violations | 0 of 15 corners | **0 of 15 corners** |
+
+Every ratified-row verdict is unchanged: timing closes at all fifteen corners
+with positive setup *and* hold slack, `max_transition` is clean at every
+corner (worst slack +3.065 ns at `ff_n40C_3v60`/`max`), and the Area and idle
+rows are still missed. The largest single move is the Fmax floor, +5.9 %;
+place-and-route is one stochastic sample, so that is not evidence either
+toolchain places better.
+
+New record families `sim/records/2026-11-13-digital-sta-power-01..15` and
+`2026-11-13-digital-sta-activity-01..15` (traces re-captured with `activity.py
+capture`), plus `2026-11-13-trng-top-post-route-01`. The `2026-10-29-*` and
+`2026-11-09-*` families are untouched append-only history.
+`sim/tools/digital_corner_characterization.py`'s `RECORDED` table describes
+this DEF.
+
+One placement detail moved with the rebuild and is worth stating, because the
+composed floorplan reads it: `place_pins` put `trng_top`'s six inter-region
+signal pins (`clk`, `rst_n`, `raw_bit`, `raw_valid`, `ring_bit[0..1]`) on the
+block's **bottom** edge, where the previous DEF had them on the top edge.
+`layout/floorplan/interregion.py` routes both (gf180-trng#315), so each pin
+now drops straight into the `combiner_sampler | digital` isolation channel
+instead of wrapping around the east flank on a Metal5 track and a 442 µm
+Metal3 riser. The composed stream is still DRC-clean against each region's own
+standalone DRC and still LVS-matches, DR-0012-clock's constraint still holds
+(no `clk`/`rst_n` conductor west of `combiner_sampler`'s own west edge, so
+none over either ring channel), and §2b's top-edge leg pricing is therefore
+inactive for this DEF.
 
 ---
 
@@ -912,6 +1061,46 @@ the sweep outright if `interregion.json` is missing rather than quietly
 timing the design without its interface load.
 
 ---
+
+## 2b. Update — the top-edge legs are priced ([#456], [DR-0028])
+
+§2a's trunk-only arithmetic (and the 8.202 ps figure) describes the depth-8
+geometry. After [#256] regenerated `interregion.json` for the depth-2
+place-and-route, each of the six `digital`-facing nets also carries the
+[#315] Metal4 stub, Metal5 track and Metal3 east-flank riser, about 544 to
+637 um per net, which [DR-0027] recorded as unpriced. The sweep now prices
+them. The leg lengths come from the report itself (`legs` on each
+`digital_pin_top` endpoint, emitted by `layout/floorplan/interregion.py`'s
+`top_edge_legs`), and each layer uses its own row of the `klt` gf180mcu
+deck's `PARASITICS` table (Metal3 0.09 ohm/sq, 0.010094 fF/um^2, 0.030021
+fF/um; Metal4 0.09, 0.007602, 0.028153; Metal5 0.06, 0.005798, 0.030386).
+Vias, landing pads and coupling are still not priced, so this remains a
+floor on the real load, not a measurement.
+
+New records: `sim/records/2026-10-10-digital-sta-power-01` to `-15`, all 15
+corners, against the committed depth-2 DEF. They supersede the 2026-10-07
+family for the current-layout reads (newest record per corner wins); the
+older records are unchanged.
+
+| net | trunk-only C / R / transition (DR-0027) | with legs C / R | with legs, stated transition |
+|---|---|---|---|
+| `raw_bit` | 35.8 fF / 183 ohm / 11.1 ps | 74.4 fF / 347 ohm | **43.8 ps** |
+| `raw_valid` | 32.3 / 165 / 9.0 ps | 71.2 / 331 | 39.9 ps |
+| `ring_bit[0]` (`ring_bit1`) | 28.8 / 147 / 7.2 ps | 65.4 / 306 | 33.9 ps |
+| `clk` | 25.4 / 130 / 5.6 ps | 59.6 / 280 | 28.3 ps |
+| `rst_n` | 25.4 / 130 / 5.6 ps | 61.5 / 286 | 29.8 ps |
+| `ring_bit[1]` (`ring_bit2`) | 25.2 / 129 / 5.5 ps | 65.3 / 299 | 33.0 ps |
+
+The worst case is 43.8 ps (`raw_bit`), checked against the computation and
+not carried over from [DR-0027]'s crude 45 ps all-Metal4 bound. Against the
+library's `max_transition` it is a factor of about 100 below the tightest
+deck (4.4 ns at `ff_n40C_3v60`; margin 4.356 ns) and about 300 below the
+loosest (13.2 ns at `ss_125C_3v00`; margin 13.156 ns), per each record's
+`interface_load_transition_margin_ns`. No trunk port violates at any of the 15
+corners (`interface_load_max_slew_violations: 0`). Relative to the 2026-10-07
+family, pricing the legs moved worst setup slack by at most 10 fs, worst
+hold slack by at most 1 fs, the Fmax not at all and 1 MHz total power by at
+most 0.004 %, for the structural reason §2a gives.
 
 ## 3. Area: 118 975 µm² placed, 1.60× the inventory estimate
 
@@ -1434,3 +1623,8 @@ but no longer describe `layout/digital/`'s current artefacts (§1, [#183]).
 [DR-0022]: ../spec/decision-records/DR-0022-post-route-gate-level-simulation-records.md
 [DR-0023]: ../spec/decision-records/DR-0023-power-rollup-digital-term-becomes-measured-gate-level-power.md
 [DR-0025]: ../spec/decision-records/DR-0025-full-chip-pex-scope.md
+[#315]: https://github.com/2AMLogic/gf180-trng/issues/315
+[#456]: https://github.com/2AMLogic/gf180-trng/issues/456
+[DR-0027]: ../spec/decision-records/DR-0027-digital-facing-trunk-estimates-follow-the-regenerated-geometry.md
+[DR-0028]: ../spec/decision-records/DR-0028-top-edge-legs-are-priced-in-the-sta-interface-load.md
+[DR-0034]: ../spec/decision-records/DR-0034-digital-facing-trunk-estimates-follow-the-stacked-floorplan.md

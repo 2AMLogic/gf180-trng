@@ -6,13 +6,12 @@
 
 Why
 ---
-The drawn layout has no n-well ties, so `klt extract` leaves every PMOS body
-on an anonymous, floating well net, and `klt pex` reports the committed
-envelope's `body_bias.status` as "unbiased" (23 of 23 devices, 11 wells).
-signoff/evidence/post-layout/ro_ring11.extracted.spice is therefore a netlist
-`klt` itself calls physically wrong to re-simulate. This script builds the
-counterfactual in which each of those bodies is tied to `vddr`, which is what
-the schematic does, so the two can be compared at every corner.
+The October 2026 layout had no n-well ties, so `klt extract` left every PMOS body
+on an anonymous, floating well net. The archived envelope reports
+`body_bias.status` as "unbiased" (23 of 23 devices, 11 wells). The matching
+netlist in floating-baseline/ supplied the floating-well comparison. This
+script ties each of those bodies to `vddr` as in the schematic, so the
+effect on the ring can be compared at every corner.
 
 What it does
 ------------
@@ -57,9 +56,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[2]
-ENVELOPE = REPO_ROOT / "signoff/evidence/post-layout/ro_ring11.pex.json"
-SOURCE_NETLIST = REPO_ROOT / "signoff/evidence/post-layout/ro_ring11.extracted.spice"
-SOURCE_TB = REPO_ROOT / "sim/tb/ro-ring11-pex/tb_ro_ring11_pex.sp"
+# Inputs from the recorded run's base (84a135fb), before #705 drew well taps.
+BASELINE = HERE / "floating-baseline"
+ENVELOPE = BASELINE / "ro_ring11.pex.json"
+SOURCE_NETLIST = BASELINE / "ro_ring11.extracted.spice"
+SOURCE_TB = BASELINE / "tb_ro_ring11_pex.sp"
 OUT_NETLIST = HERE / "ro_ring11.welltied.extracted.spice"
 OUT_TB = HERE / "tb_ro_ring11_pex_welltied.sp"
 TIE_NET = "vddr"

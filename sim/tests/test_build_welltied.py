@@ -2,7 +2,7 @@
 
 import contextlib
 import copy
-import importlib.util
+import runpy
 import io
 import json
 import tempfile
@@ -10,11 +10,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location(
-    "build_welltied", ROOT / "sim/tb/ro-ring11-pex-welltied/build_welltied.py"
-)
-bw = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(bw)
+runpy.run_path(str(ROOT / "sim/tools/repo_bootstrap.py"), run_name="__repo_bootstrap__")
+from sim.tools.pathload import load_module_from_path
+
+FIXTURE = ROOT / "sim/tb/ro-ring11-pex-welltied"
+bw = load_module_from_path("build_welltied", FIXTURE / "build_welltied.py")
+wr = load_module_from_path("write_records_welltied", FIXTURE / "write_records.py")
 
 BODY_BIAS = {
     "status": "unbiased",
@@ -93,20 +94,21 @@ class CommittedFiles(unittest.TestCase):
         self.assertEqual(bw.OUT_NETLIST.read_text(), netlist)
         self.assertEqual(bw.OUT_TB.read_text(), tb)
 
-    def test_request_matches_sibling_except_testbench_and_artifacts(self):
-        a = json.loads((ROOT / "sim/tb/ro-ring11-pex/request.json").read_text())
+    def test_record_writer_quotes_the_october_reference(self):
+        envelope = json.loads(wr.ENVELOPE.read_text())
+        nominal = next(row for row in envelope["delta"]
+                       if row["spec_row"] == "period_s" and row["corner_id"] == "tt/3.300V/27C")
+        self.assertEqual(envelope["body_bias"]["status"], "unbiased")
+        self.assertEqual(nominal["schematic_value"], 6.40316e-9)
+        self.assertEqual(nominal["extracted_value"], 1.20774e-8)
+
+    def test_request_matches_baseline_except_testbench_and_artifacts(self):
+        a = json.loads((bw.BASELINE / "request.json").read_text())
         b = json.loads((bw.HERE / "request.json").read_text())
         for r in (a, b):
             r.pop("netlist")
             r["options"].pop("keep_artifacts")
         self.assertEqual(a, b)
-
-
-_wr_spec = importlib.util.spec_from_file_location(
-    "write_records_welltied", ROOT / "sim/tb/ro-ring11-pex-welltied/write_records.py"
-)
-wr = importlib.util.module_from_spec(_wr_spec)
-_wr_spec.loader.exec_module(wr)
 
 
 class BatchJobProvenance(unittest.TestCase):

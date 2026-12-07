@@ -7,29 +7,40 @@
 #                                    written)
 #   sim/selftest.sh --record        also mint real evidence records under sim/records/
 #   sim/selftest.sh --require-pdk   fail (instead of skipping) if ngspice/PDK are absent
+#   sim/selftest.sh --skip-unit-tests
+#                                    omit stage 1 (the harness unit tests), for a
+#                                    caller that has just run them itself:
+#                                    sim/check.sh, right after its `npm run test`
+#                                    step (#1191)
 #
 # Exit codes: 0 pass (or skipped sim stage), 1 something failed.
 
 set -uo pipefail
 
 SIM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SIM_DIR}/.." && pwd)"
 
 RECORD=0
 REQUIRE_PDK=0
+SKIP_UNIT_TESTS=0
 for arg in "$@"; do
   case "${arg}" in
     --record) RECORD=1 ;;
     --require-pdk) REQUIRE_PDK=1 ;;
-    -h|--help) sed -n '2,10p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --skip-unit-tests) SKIP_UNIT_TESTS=1 ;;
+    -h|--help) sed -n '2,15p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown option: ${arg}" >&2; exit 1 ;;
   esac
 done
 
-echo "== 1/5 harness unit tests (no PDK required) =="
-if ! python3 -m unittest discover -s "${SIM_DIR}/tests" -t "${SIM_DIR}/tests"; then
-  echo "FAIL: harness unit tests"
-  exit 1
+# Stage 1 is the same discovery command as `npm run test`. A caller that has
+# already run it (sim/check.sh, both groups) passes --skip-unit-tests so the
+# suite is not paid for twice; run alone, all five stages run.
+if [ "${SKIP_UNIT_TESTS}" -eq 0 ]; then
+  echo "== 1/5 harness unit tests (no PDK required) =="
+  if ! python3 -m unittest discover -s "${SIM_DIR}/tests" -t "${SIM_DIR}/tests"; then
+    echo "FAIL: harness unit tests"
+    exit 1
+  fi
 fi
 
 echo
@@ -54,8 +65,13 @@ if ! python3 "${SIM_DIR}/run_corners.py" --check-env; then
   fi
   echo
   echo "SKIP: simulation stages -- ngspice and/or the gf180mcu PDK are not available."
-  echo "      Unit tests passed. Install the PDK (see the hint above) to run the"
-  echo "      end-to-end smoke test and corner-sanity check."
+  if [ "${SKIP_UNIT_TESTS}" -eq 1 ]; then
+    echo "      Unit tests skipped (--skip-unit-tests). Install the PDK (see the hint"
+    echo "      above) to run the end-to-end smoke test and corner-sanity check."
+  else
+    echo "      Unit tests passed. Install the PDK (see the hint above) to run the"
+    echo "      end-to-end smoke test and corner-sanity check."
+  fi
   exit 0
 fi
 

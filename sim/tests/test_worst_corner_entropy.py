@@ -20,6 +20,11 @@ Two halves, the same contract as ``layout/tests/test_verify.py``:
    two record families disagree by more than ``FAMILY_AGREEMENT_TOL``, or the
    minimum-Q corner is not ``MEASURED_MIN_Q_CORNER``.
 
+3. Lifecycle filtering (issue #427) in the two Monte Carlo readers that glob
+   records themselves: ``report_mc_ro_freq`` and ``_sampler_offset`` read
+   synthetic records from a temporary directory and must skip a record whose
+   frontmatter says ``status: superseded``, unless asked for a historical read.
+
 Needs no ngspice, no PDK, and reads nothing under ``sim/records/``.
 """
 
@@ -28,6 +33,7 @@ from __future__ import annotations
 import contextlib
 import io
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -227,6 +233,201 @@ class GateTests(unittest.TestCase):
         _code, _out, err = run_check(records, power_records())
         self.assertNotIn("incomplete", err)
         self.assertNotIn("record families differ", err)
+
+
+def _frontmatter(status: str | None, *, extra: str = "") -> str:
+    head = "---\n" + (f"status: {status}\n" if status is not None else "")
+    return head + extra + "---\n\n## Result\n\n"
+
+
+class LifecycleTestCase(unittest.TestCase):
+    """A temporary repo root holding ``sim/records`` and its raw logs."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.records = self.root / "sim" / "records"
+        self.records.mkdir(parents=True)
+        for name, value in (("REPO_ROOT", self.root), ("RECORDS", self.records)):
+            p = mock.patch.object(wce, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+
+class McFreqLifecycleTests(LifecycleTestCase):
+    def write_mc_freq(self, stem: str, status: str | None, *, body: str = "") -> None:
+        raw_rel = f"sim/records/raw/{stem}"
+        raw = self.root / raw_rel
+        raw.mkdir(parents=True)
+        for i, (p1, p2) in enumerate(((2.0e-9, 1.9e-9), (2.02e-9, 1.89e-9))):
+            (raw / f"seed{i}.log").write_text(f"m_period_r1 = {p1!r}\nm_period_r2 = {p2!r}\n")
+        text = _frontmatter(status, extra=f"raw:\n  path: {raw_rel}/\n") + body
+        (self.records / f"{stem}.md").write_text(text)
+
+    def report(self, **kwargs) -> str:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            wce.report_mc_ro_freq(**kwargs)
+        return out.getvalue()
+
+    def test_superseded_record_is_omitted_by_default(self) -> None:
+        self.write_mc_freq("2026-01-01-ro-array-core-mc-freq-01", "valid")
+        self.write_mc_freq("2026-01-02-ro-array-core-mc-freq-01", "superseded")
+        out = self.report()
+        self.assertIn("2026-01-01-ro-array-core-mc-freq-01: 2 mismatch seeds", out)
+        self.assertNotIn("2026-01-02-ro-array-core-mc-freq-01", out)
+
+    def test_historical_read_lists_superseded_records(self) -> None:
+        self.write_mc_freq("2026-01-01-ro-array-core-mc-freq-01", "valid")
+        self.write_mc_freq("2026-01-02-ro-array-core-mc-freq-01", "superseded")
+        out = self.report(include_superseded=True)
+        self.assertIn("2026-01-01-ro-array-core-mc-freq-01: 2 mismatch seeds", out)
+        self.assertIn("2026-01-02-ro-array-core-mc-freq-01: 2 mismatch seeds", out)
+
+    def test_superseded_only_family_reports_no_valid_record(self) -> None:
+        self.write_mc_freq("2026-01-01-ro-array-core-mc-freq-01", "superseded")
+        out = self.report()
+        self.assertIn("no valid sim/records/*-ro-array-core-mc-freq-[0-9]*.md", out)
+        self.assertNotIn("mismatch seeds", out)
+
+    def test_body_status_line_does_not_override_frontmatter(self) -> None:
+        self.write_mc_freq("2026-01-01-ro-array-core-mc-freq-01", "valid",
+                           body="Quoted from an older record:\n\nstatus: superseded\n")
+        self.assertIn("2 mismatch seeds", self.report())
+
+    def test_unreadable_lifecycle_names_the_record(self) -> None:
+        for status in (None, "draft"):
+            with self.subTest(status=status):
+                for old in self.records.glob("*.md"):
+                    old.unlink()
+                stem = f"2026-01-01-ro-array-core-mc-freq-0{1 if status is None else 2}"
+                self.write_mc_freq(stem, status)
+                with self.assertRaisesRegex(RuntimeError, stem):
+                    self.report()
+
+    def test_duplicate_status_names_the_record(self) -> None:
+        stem = "2026-01-01-ro-array-core-mc-freq-01"
+        self.write_mc_freq(stem, "valid\nstatus: valid")
+        with self.assertRaisesRegex(RuntimeError, f"{stem}.*exactly one"):
+            self.report()
+
+
+class SamplerOffsetLifecycleTests(LifecycleTestCase):
+    CORNER = "tt/27/3.30"
+
+    def write_offset(self, stem: str, status: str | None, mean: float, *,
+                     body: str = "", temperature: str = "27") -> None:
+        corner = ("corner:\n  process: tt\n"
+                  f"  temperature: {temperature}\n  voltage: 3.30\n")
+        text = (_frontmatter(status, extra=corner) + body
+                + f"- `dtrip_v`: mean {mean!r} over 30 seeds (sd 0.01, 1% of mean)\n")
+        (self.records / f"{stem}.md").write_text(text)
+
+    def test_lexically_newer_superseded_record_is_not_selected(self) -> None:
+        self.write_offset("2026-01-01-sampler-dff-mc-offset-01", "valid", 1.70)
+        self.write_offset("2026-01-02-sampler-dff-mc-offset-01", "superseded", 1.80)
+        offset, _sd, vdd, n, stem = wce._sampler_offset(self.CORNER)
+        self.assertEqual(stem, "2026-01-01-sampler-dff-mc-offset-01")
+        self.assertAlmostEqual(offset, 1.70 - 0.5 * vdd)
+        self.assertEqual(n, 30)
+
+    def test_historical_read_selects_the_superseded_record(self) -> None:
+        self.write_offset("2026-01-01-sampler-dff-mc-offset-01", "valid", 1.70)
+        self.write_offset("2026-01-02-sampler-dff-mc-offset-01", "superseded", 1.80)
+        stem = wce._sampler_offset(self.CORNER, include_superseded=True)[4]
+        self.assertEqual(stem, "2026-01-02-sampler-dff-mc-offset-01")
+
+    def test_superseded_only_corner_is_missing_evidence(self) -> None:
+        self.write_offset("2026-01-01-sampler-dff-mc-offset-01", "superseded", 1.70)
+        with self.assertRaisesRegex(
+            RuntimeError, r"no valid record matches .*\(every match is superseded\)"
+        ):
+            wce._sampler_offset(self.CORNER)
+
+    def test_record_at_another_corner_is_not_selected(self) -> None:
+        # Valid and current, but `tt/125/3.30` -- not the requested corner.
+        self.write_offset("2026-01-01-sampler-dff-mc-offset-01", "valid", 1.70,
+                          temperature="125")
+        with self.assertRaisesRegex(RuntimeError, f"no valid .* record at {self.CORNER}"):
+            wce._sampler_offset(self.CORNER)
+
+    def test_malformed_corner_on_newest_record_names_it(self) -> None:
+        # The pre-#861 hand-rolled selection skipped a record whose corner it
+        # could not parse, silently falling back to the OLDER record and
+        # reporting its number as if it were current. The shared reader's
+        # frontmatter-only `parse_corner` raises instead, naming the record.
+        self.write_offset("2026-01-01-sampler-dff-mc-offset-01", "valid", 1.70)
+        self.write_offset("2026-01-02-sampler-dff-mc-offset-01", "valid", 1.80,
+                          temperature="twenty-seven")
+        with self.assertRaisesRegex(
+            RuntimeError,
+            r"2026-01-02-sampler-dff-mc-offset-01: malformed `temperature: twenty-seven`",
+        ):
+            wce._sampler_offset(self.CORNER)
+
+    def test_body_status_line_does_not_override_frontmatter(self) -> None:
+        # The pre-#427 regex matched `status: superseded` anywhere in the file.
+        self.write_offset("2026-01-01-sampler-dff-mc-offset-01", "valid", 1.70,
+                          body="An earlier draft said:\n\nstatus: superseded\n\n")
+        self.assertEqual(wce._sampler_offset(self.CORNER)[4],
+                         "2026-01-01-sampler-dff-mc-offset-01")
+
+    def test_missing_unknown_and_duplicate_status_name_the_record(self) -> None:
+        for status in (None, "draft", "valid\nstatus: superseded"):
+            with self.subTest(status=status):
+                for old in self.records.glob("*.md"):
+                    old.unlink()
+                stem = "2026-01-01-sampler-dff-mc-offset-01"
+                self.write_offset(stem, status, 1.70)
+                with self.assertRaisesRegex(RuntimeError, stem):
+                    wce._sampler_offset(self.CORNER)
+
+
+class SupplySweepTests(unittest.TestCase):
+    """``--supply-sweep`` is a read-only report over the committed records."""
+
+    def test_sweep_prints_every_corner_and_power_returned(self) -> None:
+        out = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(wce, "load", lambda glob: grid_records()))
+            stack.enter_context(mock.patch.object(wce, "shipped_ring_count", lambda: RINGS))
+            stack.enter_context(mock.patch.object(wce, "starved_cell_constants",
+                                                  lambda: (1.8, 1.9)))
+            stack.enter_context(contextlib.redirect_stdout(out))
+            wce.report_supply_sweep(2000.0)
+        text = out.getvalue()
+        self.assertIn("not an SP 800-90B entropy assessment", text)
+        self.assertIn("held fixed", text)
+        rows = [l for l in text.splitlines() if l[:2] in ("tt", "ff", "ss")]
+        self.assertEqual(len(rows), 27)
+        # Power returned is zero at the 3.63 V reference and positive below it.
+        ref = next(l for l in rows if l.startswith("ss/125") and " 3.63 " in l).split()
+        low = next(l for l in rows if l.startswith("ss/125") and " 2.97 " in l).split()
+        self.assertEqual(float(ref[4]), 0.0)
+        self.assertGreater(float(low[4]), 0.0)
+
+
+class DefaultRateTests(unittest.TestCase):
+    """The ``--rate`` default is the ratified 2 kbps; DR-0010's 500 bps stays
+    reachable explicitly so committed 500 bps tables remain reproducible (#585)."""
+
+    def _rate_default(self) -> float:
+        import argparse  # noqa: PLC0415
+        captured = {}
+
+        def spy(self_, args=None, namespace=None):
+            captured["defaults"] = {a.dest: a.default for a in self_._actions}
+            raise SystemExit(0)
+
+        with mock.patch.object(argparse.ArgumentParser, "parse_args", spy):
+            with contextlib.suppress(SystemExit):
+                wce.main([])
+        return captured["defaults"]["rate"]
+
+    def test_default_is_the_ratified_rate_and_500_is_explicit(self) -> None:
+        self.assertEqual(self._rate_default(), 2000.0)
+        self.assertEqual(wce.DR0010_RATE_BPS, 500.0)
 
 
 if __name__ == "__main__":

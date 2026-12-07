@@ -1,0 +1,1346 @@
+{
+  "device_class": {
+    "gate_polygons": 17848,
+    "gates_outside_dualgate": 0,
+    "limit_column_applied": "MV (5 V/6 V)"
+  },
+  "geometry_inventory": {
+    "dnwell_shapes": 0,
+    "latchup_mk_shapes": 0,
+    "nat_shapes": 0,
+    "ncomp_outside_nwell_polygons": 2072,
+    "ntap_polygons": 262,
+    "nwell_islands": 37,
+    "pcomp_in_nwell_polygons": 2240,
+    "ptap_polygons": 262
+  },
+  "input": {
+    "database_unit_um": 0.0005,
+    "extent_um": [
+      0.0,
+      0.0,
+      394.24,
+      394.24
+    ],
+    "gds": "layout/digital/trng_top.gds",
+    "gds_sha256": "338a16684ecd4381bb9ea898c9b98e234c4f5c33700b6eac106d80f157b711a6",
+    "spec": "layout/digital/tap-distance-spec.json",
+    "spec_sha256": "8adf9376eb2a780109b5a52e550b47b1ae418da20a30095da39605163d7f7de6",
+    "top_cell": "trng_top"
+  },
+  "kind": "tap-distance",
+  "provenance": {
+    "klayout_version": "0.30.10",
+    "tool": "layout/digital/tap_distance.py"
+  },
+  "rule_source": {
+    "document": "GF180MCU Design Rule Manual, 14.3.1 Core Latch-up Rules and Guidelines",
+    "executable_deck_coverage": "partial: klt's curated gf180mcu deck codes the MV tie-distance rules comp.tap_distance.nwell.mv.1 and comp.tap_distance.psub.mv.1, first observed here under klayout-tools 0.9.0 against deck content_hash sha256:cf44de63f0a5b01c1d09c4d58e0535e990aa4b070bcaae17fd3a94a67a1d97e1 (see reports/drc.json for that deck's current verdict on this stream; the counts there are geometry, not deck coverage, and move with #449/#717). No deck available to this flow coded any tie-distance rule before 0.9.0, which is why these limits are transcribed from the DRM text rather than read from a deck. Whether that deck codes the remaining 14.3.1/14.3.2 rules below is not established here, so a deck-clean result would not retire the rules this report still reads as unsupported.",
+    "url": "https://gf180mcu-pdk.readthedocs.io/en/latest/physical_verification/design_manual/drm_14_3_1.html"
+  },
+  "rules": [
+    {
+      "coverage_profile": [
+        {
+          "radius_um": 7.5,
+          "uncovered_boundary_um": 24020.995
+        },
+        {
+          "radius_um": 15.0,
+          "uncovered_boundary_um": 19221.887
+        },
+        {
+          "radius_um": 30.0,
+          "uncovered_boundary_um": 10148.176
+        },
+        {
+          "radius_um": 45.0,
+          "uncovered_boundary_um": 2098.872
+        },
+        {
+          "radius_um": 60.0,
+          "uncovered_boundary_um": 0.0
+        }
+      ],
+      "description": "Max Nwell tap space to every point on the boundary of PCOMP inside Nwell (outside DNWELL)",
+      "geometry_only_max_distance_um": 49.727,
+      "groups": [
+        {
+          "bbox_um": [
+            7.15,
+            12.345,
+            387.09,
+            17.895
+          ],
+          "group": "nwell_island_0",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 72,
+          "tap_polygons": 8,
+          "violating_edge_length_um": 561.928,
+          "violating_subject_polygons": 55,
+          "worst_locations": [
+            {
+              "x_um": 160.076,
+              "y_um": 17.295
+            },
+            {
+              "x_um": 259.884,
+              "y_um": 17.295
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            22.425,
+            387.09,
+            27.975
+          ],
+          "group": "nwell_island_1",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 75,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 647.341,
+          "violating_subject_polygons": 56,
+          "worst_locations": [
+            {
+              "x_um": 160.204,
+              "y_um": 23.025
+            },
+            {
+              "x_um": 259.884,
+              "y_um": 27.375
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            32.505,
+            387.09,
+            38.055
+          ],
+          "group": "nwell_island_2",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 77,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 711.316,
+          "violating_subject_polygons": 63,
+          "worst_locations": [
+            {
+              "x_um": 259.756,
+              "y_um": 33.105
+            },
+            {
+              "x_um": 259.88,
+              "y_um": 37.355
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            42.585,
+            387.09,
+            48.135
+          ],
+          "group": "nwell_island_3",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.669,
+          "status": "over_limit",
+          "subject_polygons": 75,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 654.654,
+          "violating_subject_polygons": 60,
+          "worst_locations": [
+            {
+              "x_um": 259.8,
+              "y_um": 45.719
+            },
+            {
+              "x_um": 60.453,
+              "y_um": 44.185
+            },
+            {
+              "x_um": 259.8,
+              "y_um": 45.705
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            52.665,
+            387.09,
+            58.215
+          ],
+          "group": "nwell_island_4",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 86,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 683.691,
+          "violating_subject_polygons": 69,
+          "worst_locations": [
+            {
+              "x_um": 160.204,
+              "y_um": 53.265
+            },
+            {
+              "x_um": 259.76,
+              "y_um": 53.365
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            62.745,
+            387.09,
+            68.295
+          ],
+          "group": "nwell_island_5",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 72,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 649.164,
+          "violating_subject_polygons": 57,
+          "worst_locations": [
+            {
+              "x_um": 160.076,
+              "y_um": 67.695
+            },
+            {
+              "x_um": 60.524,
+              "y_um": 67.69
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            72.825,
+            387.09,
+            78.375
+          ],
+          "group": "nwell_island_6",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 90,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 790.335,
+          "violating_subject_polygons": 68,
+          "worst_locations": [
+            {
+              "x_um": 259.756,
+              "y_um": 73.425
+            },
+            {
+              "x_um": 259.884,
+              "y_um": 77.775
+            },
+            {
+              "x_um": 60.524,
+              "y_um": 77.77
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            82.905,
+            387.09,
+            88.455
+          ],
+          "group": "nwell_island_7",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 77,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 717.703,
+          "violating_subject_polygons": 64,
+          "worst_locations": [
+            {
+              "x_um": 60.524,
+              "y_um": 87.855
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            92.985,
+            387.09,
+            98.535
+          ],
+          "group": "nwell_island_8",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 91,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 742.7,
+          "violating_subject_polygons": 64,
+          "worst_locations": [
+            {
+              "x_um": 259.756,
+              "y_um": 93.585
+            },
+            {
+              "x_um": 259.884,
+              "y_um": 97.935
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            103.065,
+            387.09,
+            108.615
+          ],
+          "group": "nwell_island_9",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.669,
+          "status": "over_limit",
+          "subject_polygons": 80,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 701.124,
+          "violating_subject_polygons": 62,
+          "worst_locations": [
+            {
+              "x_um": 60.453,
+              "y_um": 104.585
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            113.145,
+            387.09,
+            118.695
+          ],
+          "group": "nwell_island_10",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 77,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 713.692,
+          "violating_subject_polygons": 58,
+          "worst_locations": [
+            {
+              "x_um": 60.524,
+              "y_um": 118.095
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            123.225,
+            387.09,
+            128.775
+          ],
+          "group": "nwell_island_11",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 80,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 667.344,
+          "violating_subject_polygons": 59,
+          "worst_locations": [
+            {
+              "x_um": 160.076,
+              "y_um": 128.175
+            },
+            {
+              "x_um": 160.204,
+              "y_um": 123.825
+            },
+            {
+              "x_um": 259.756,
+              "y_um": 123.825
+            },
+            {
+              "x_um": 259.884,
+              "y_um": 128.175
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            133.305,
+            387.09,
+            138.855
+          ],
+          "group": "nwell_island_12",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 84,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 785.036,
+          "violating_subject_polygons": 68,
+          "worst_locations": [
+            {
+              "x_um": 60.524,
+              "y_um": 138.25
+            },
+            {
+              "x_um": 160.079,
+              "y_um": 138.17
+            },
+            {
+              "x_um": 160.201,
+              "y_um": 133.99
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            143.385,
+            387.09,
+            148.935
+          ],
+          "group": "nwell_island_13",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 81,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 638.159,
+          "violating_subject_polygons": 59,
+          "worst_locations": [
+            {
+              "x_um": 60.524,
+              "y_um": 148.335
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            153.465,
+            387.09,
+            159.015
+          ],
+          "group": "nwell_island_14",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 83,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 748.413,
+          "violating_subject_polygons": 65,
+          "worst_locations": [
+            {
+              "x_um": 160.204,
+              "y_um": 154.065
+            },
+            {
+              "x_um": 259.756,
+              "y_um": 154.065
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            163.545,
+            387.09,
+            169.095
+          ],
+          "group": "nwell_island_15",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 76,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 656.203,
+          "violating_subject_polygons": 58,
+          "worst_locations": [
+            {
+              "x_um": 160.076,
+              "y_um": 168.495
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            173.625,
+            387.09,
+            179.175
+          ],
+          "group": "nwell_island_16",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.72,
+          "status": "over_limit",
+          "subject_polygons": 77,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 769.904,
+          "violating_subject_polygons": 66,
+          "worst_locations": [
+            {
+              "x_um": 160.083,
+              "y_um": 178.39
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            183.705,
+            387.09,
+            189.255
+          ],
+          "group": "nwell_island_17",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 85,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 760.488,
+          "violating_subject_polygons": 67,
+          "worst_locations": [
+            {
+              "x_um": 60.524,
+              "y_um": 188.655
+            },
+            {
+              "x_um": 259.884,
+              "y_um": 188.655
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            193.785,
+            387.09,
+            199.335
+          ],
+          "group": "nwell_island_18",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 60,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 680.533,
+          "violating_subject_polygons": 46,
+          "worst_locations": [
+            {
+              "x_um": 160.076,
+              "y_um": 198.735
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            203.865,
+            387.09,
+            209.415
+          ],
+          "group": "nwell_island_19",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 60,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 606.441,
+          "violating_subject_polygons": 44,
+          "worst_locations": [
+            {
+              "x_um": 160.076,
+              "y_um": 208.815
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            213.945,
+            387.09,
+            219.495
+          ],
+          "group": "nwell_island_20",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.724,
+          "status": "over_limit",
+          "subject_polygons": 60,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 495.851,
+          "violating_subject_polygons": 47,
+          "worst_locations": [
+            {
+              "x_um": 259.88,
+              "y_um": 218.795
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            224.025,
+            387.09,
+            229.575
+          ],
+          "group": "nwell_island_21",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 59,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 529.335,
+          "violating_subject_polygons": 46,
+          "worst_locations": [
+            {
+              "x_um": 160.076,
+              "y_um": 228.975
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            234.105,
+            387.09,
+            239.655
+          ],
+          "group": "nwell_island_22",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 56,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 497.659,
+          "violating_subject_polygons": 41,
+          "worst_locations": [
+            {
+              "x_um": 259.756,
+              "y_um": 234.705
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            244.185,
+            387.09,
+            249.735
+          ],
+          "group": "nwell_island_23",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 72,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 533.724,
+          "violating_subject_polygons": 49,
+          "worst_locations": [
+            {
+              "x_um": 259.884,
+              "y_um": 249.135
+            },
+            {
+              "x_um": 160.08,
+              "y_um": 249.035
+            },
+            {
+              "x_um": 160.2,
+              "y_um": 244.885
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            254.265,
+            387.09,
+            259.815
+          ],
+          "group": "nwell_island_24",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 67,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 463.571,
+          "violating_subject_polygons": 48,
+          "worst_locations": [
+            {
+              "x_um": 160.204,
+              "y_um": 254.865
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            264.345,
+            387.09,
+            269.895
+          ],
+          "group": "nwell_island_25",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.717,
+          "status": "over_limit",
+          "subject_polygons": 47,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 385.076,
+          "violating_subject_polygons": 32,
+          "worst_locations": [
+            {
+              "x_um": 160.194,
+              "y_um": 265.23
+            },
+            {
+              "x_um": 259.767,
+              "y_um": 265.23
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            274.425,
+            387.09,
+            279.975
+          ],
+          "group": "nwell_island_26",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.727,
+          "status": "over_limit",
+          "subject_polygons": 35,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 230.585,
+          "violating_subject_polygons": 21,
+          "worst_locations": [
+            {
+              "x_um": 160.204,
+              "y_um": 275.025
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            284.505,
+            387.09,
+            290.055
+          ],
+          "group": "nwell_island_27",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.724,
+          "status": "over_limit",
+          "subject_polygons": 43,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 382.129,
+          "violating_subject_polygons": 33,
+          "worst_locations": [
+            {
+              "x_um": 160.08,
+              "y_um": 289.355
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            294.585,
+            387.09,
+            300.135
+          ],
+          "group": "nwell_island_28",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.717,
+          "status": "over_limit",
+          "subject_polygons": 50,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 393.576,
+          "violating_subject_polygons": 38,
+          "worst_locations": [
+            {
+              "x_um": 160.087,
+              "y_um": 299.25
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            304.665,
+            387.09,
+            310.215
+          ],
+          "group": "nwell_island_29",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 48.434,
+          "status": "over_limit",
+          "subject_polygons": 48,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 353.026,
+          "violating_subject_polygons": 34,
+          "worst_locations": [
+            {
+              "x_um": 158.78,
+              "y_um": 309.577
+            },
+            {
+              "x_um": 158.777,
+              "y_um": 309.615
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            314.745,
+            387.09,
+            320.295
+          ],
+          "group": "nwell_island_30",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.482,
+          "status": "over_limit",
+          "subject_polygons": 32,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 270.495,
+          "violating_subject_polygons": 24,
+          "worst_locations": [
+            {
+              "x_um": 160.34,
+              "y_um": 318.022
+            },
+            {
+              "x_um": 160.344,
+              "y_um": 317.865
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            324.825,
+            387.09,
+            330.375
+          ],
+          "group": "nwell_island_31",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.724,
+          "status": "over_limit",
+          "subject_polygons": 26,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 204.966,
+          "violating_subject_polygons": 18,
+          "worst_locations": [
+            {
+              "x_um": 160.08,
+              "y_um": 329.675
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            334.905,
+            387.09,
+            340.455
+          ],
+          "group": "nwell_island_32",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 47.314,
+          "status": "over_limit",
+          "subject_polygons": 36,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 235.609,
+          "violating_subject_polygons": 24,
+          "worst_locations": [
+            {
+              "x_um": 257.34,
+              "y_um": 335.564
+            },
+            {
+              "x_um": 257.336,
+              "y_um": 335.505
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            344.985,
+            387.09,
+            350.535
+          ],
+          "group": "nwell_island_33",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.717,
+          "status": "over_limit",
+          "subject_polygons": 36,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 282.581,
+          "violating_subject_polygons": 27,
+          "worst_locations": [
+            {
+              "x_um": 160.194,
+              "y_um": 345.87
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            355.065,
+            387.09,
+            360.615
+          ],
+          "group": "nwell_island_34",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 35.723,
+          "status": "over_limit",
+          "subject_polygons": 8,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 39.48,
+          "violating_subject_polygons": 3,
+          "worst_locations": [
+            {
+              "x_um": 245.72,
+              "y_um": 355.714
+            },
+            {
+              "x_um": 245.716,
+              "y_um": 355.665
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            365.145,
+            387.09,
+            370.695
+          ],
+          "group": "nwell_island_35",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 26.143,
+          "status": "over_limit",
+          "subject_polygons": 3,
+          "tap_polygons": 7,
+          "violating_edge_length_um": 19.82,
+          "violating_subject_polygons": 3,
+          "worst_locations": [
+            {
+              "x_um": 236.3,
+              "y_um": 369.645
+            },
+            {
+              "x_um": 236.297,
+              "y_um": 370.095
+            },
+            {
+              "x_um": 236.297,
+              "y_um": 369.195
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            375.225,
+            387.09,
+            380.775
+          ],
+          "group": "nwell_island_36",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 39.843,
+          "status": "over_limit",
+          "subject_polygons": 4,
+          "tap_polygons": 9,
+          "violating_edge_length_um": 18.24,
+          "violating_subject_polygons": 4,
+          "worst_locations": [
+            {
+              "x_um": 269.64,
+              "y_um": 376.275
+            },
+            {
+              "x_um": 269.643,
+              "y_um": 376.725
+            },
+            {
+              "x_um": 269.643,
+              "y_um": 375.825
+            }
+          ]
+        }
+      ],
+      "groups_over_limit": 37,
+      "groups_total": 37,
+      "groups_without_qualifying_tap": 0,
+      "id": "LU.4",
+      "kind": "max_tap_distance",
+      "limit_column": "MV",
+      "limit_um": 15,
+      "limit_um_all_columns": {
+        "LV": [
+          50,
+          30,
+          15
+        ],
+        "MV": 15
+      },
+      "max_distance_um": 49.727,
+      "measurement_error_bound_um": 0.02,
+      "measurement_resolution_um": 0.005,
+      "status": "fail",
+      "subject_extent_um": [
+        11.48,
+        12.945,
+        382.78,
+        380.175
+      ],
+      "supply": "VDD",
+      "tap_identity": {
+        "on_neither_rail": 0,
+        "on_other_rail": 0,
+        "on_required_rail": 262,
+        "on_shorted_rails": 0,
+        "required_rail": "VDD",
+        "rule": "only taps on the required rail count toward coverage",
+        "tap_polygons_total": 262
+      },
+      "worst_groups": [
+        {
+          "bbox_um": [
+            7.15,
+            12.345,
+            387.09,
+            17.895
+          ],
+          "group": "nwell_island_0",
+          "max_distance_um": 49.727,
+          "worst_locations": [
+            {
+              "x_um": 160.076,
+              "y_um": 17.295
+            },
+            {
+              "x_um": 259.884,
+              "y_um": 17.295
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            22.425,
+            387.09,
+            27.975
+          ],
+          "group": "nwell_island_1",
+          "max_distance_um": 49.727,
+          "worst_locations": [
+            {
+              "x_um": 160.204,
+              "y_um": 23.025
+            },
+            {
+              "x_um": 259.884,
+              "y_um": 27.375
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            113.145,
+            387.09,
+            118.695
+          ],
+          "group": "nwell_island_10",
+          "max_distance_um": 49.727,
+          "worst_locations": [
+            {
+              "x_um": 60.524,
+              "y_um": 118.095
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            123.225,
+            387.09,
+            128.775
+          ],
+          "group": "nwell_island_11",
+          "max_distance_um": 49.727,
+          "worst_locations": [
+            {
+              "x_um": 160.076,
+              "y_um": 128.175
+            },
+            {
+              "x_um": 160.204,
+              "y_um": 123.825
+            },
+            {
+              "x_um": 259.756,
+              "y_um": 123.825
+            },
+            {
+              "x_um": 259.884,
+              "y_um": 128.175
+            }
+          ]
+        },
+        {
+          "bbox_um": [
+            7.15,
+            133.305,
+            387.09,
+            138.855
+          ],
+          "group": "nwell_island_12",
+          "max_distance_um": 49.727,
+          "worst_locations": [
+            {
+              "x_um": 60.524,
+              "y_um": 138.25
+            },
+            {
+              "x_um": 160.079,
+              "y_um": 138.17
+            },
+            {
+              "x_um": 160.201,
+              "y_um": 133.99
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "coverage_profile": [
+        {
+          "radius_um": 7.5,
+          "uncovered_boundary_um": 22240.033
+        },
+        {
+          "radius_um": 15.0,
+          "uncovered_boundary_um": 17759.005
+        },
+        {
+          "radius_um": 30.0,
+          "uncovered_boundary_um": 9381.694
+        },
+        {
+          "radius_um": 45.0,
+          "uncovered_boundary_um": 1942.927
+        },
+        {
+          "radius_um": 60.0,
+          "uncovered_boundary_um": 0.0
+        }
+      ],
+      "description": "Max Psub (LVPWELL) tap space to every point on the boundary of NCOMP outside Nwell (outside DNWELL)",
+      "geometry_only_max_distance_um": 49.691,
+      "groups": [
+        {
+          "bbox_um": [
+            11.38,
+            10.355,
+            382.86,
+            382.035
+          ],
+          "group": "global",
+          "max_distance_resolution_um": 0.005,
+          "max_distance_um": 49.691,
+          "status": "over_limit",
+          "subject_polygons": 2072,
+          "tap_polygons": 262,
+          "violating_edge_length_um": 17759.005,
+          "violating_subject_polygons": 1571,
+          "worst_locations": [
+            {
+              "x_um": 60.483,
+              "y_um": 78.98
+            },
+            {
+              "x_um": 60.483,
+              "y_um": 89.055
+            },
+            {
+              "x_um": 60.483,
+              "y_um": 119.295
+            },
+            {
+              "x_um": 60.483,
+              "y_um": 149.535
+            },
+            {
+              "x_um": 60.483,
+              "y_um": 169.695
+            }
+          ]
+        }
+      ],
+      "groups_over_limit": 1,
+      "groups_total": 1,
+      "groups_without_qualifying_tap": 0,
+      "id": "LU.3",
+      "kind": "max_tap_distance",
+      "limit_column": "MV",
+      "limit_um": 15,
+      "limit_um_all_columns": {
+        "LV": [
+          50,
+          30,
+          15
+        ],
+        "MV": 15
+      },
+      "max_distance_um": 49.691,
+      "measurement_error_bound_um": 0.02,
+      "measurement_resolution_um": 0.005,
+      "status": "fail",
+      "subject_extent_um": [
+        11.38,
+        10.355,
+        382.86,
+        382.035
+      ],
+      "supply": "VSS",
+      "tap_identity": {
+        "on_neither_rail": 0,
+        "on_other_rail": 0,
+        "on_required_rail": 262,
+        "on_shorted_rails": 0,
+        "required_rail": "VSS",
+        "rule": "only taps on the required rail count toward coverage",
+        "tap_polygons_total": 262
+      },
+      "worst_groups": [
+        {
+          "bbox_um": [
+            11.38,
+            10.355,
+            382.86,
+            382.035
+          ],
+          "group": "global",
+          "max_distance_um": 49.691,
+          "worst_locations": [
+            {
+              "x_um": 60.483,
+              "y_um": 78.98
+            },
+            {
+              "x_um": 60.483,
+              "y_um": 89.055
+            },
+            {
+              "x_um": 60.483,
+              "y_um": 119.295
+            },
+            {
+              "x_um": 60.483,
+              "y_um": 149.535
+            },
+            {
+              "x_um": 60.483,
+              "y_um": 169.695
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": "Max Nwell/DNWELL tap space for PCOMP inside DNWELL",
+      "id": "LU.1",
+      "kind": "requires_layer",
+      "layer_present_in_stream": false,
+      "reason": "no DNWELL (12/0) geometry in the stream",
+      "status": "not_applicable",
+      "trigger_layer": "12/0",
+      "trigger_shapes": 0
+    },
+    {
+      "description": "Max LVPWELL tap space for NCOMP inside LVPWELL within DNWELL",
+      "id": "LU.2",
+      "kind": "requires_layer",
+      "layer_present_in_stream": false,
+      "reason": "no DNWELL (12/0) geometry in the stream",
+      "status": "not_applicable",
+      "trigger_layer": "12/0",
+      "trigger_shapes": 0
+    },
+    {
+      "description": "Native-Vt NMOS (NAT) must be surrounded by a PCOMP guard ring",
+      "id": "LU.5",
+      "kind": "requires_layer",
+      "layer_present_in_stream": false,
+      "reason": "no NAT (5/0) geometry in the stream",
+      "status": "not_applicable",
+      "trigger_layer": "5/0",
+      "trigger_shapes": 0
+    },
+    {
+      "id": "LU.7",
+      "kind": "unsupported",
+      "reason": "Guideline (contact count / 3% equivalent contact area); not coded by the DRM (Appendix B) and not measured here.",
+      "status": "unsupported"
+    },
+    {
+      "id": "LU.8",
+      "kind": "unsupported",
+      "reason": "Guideline (butted substrate contact to source); not coded by the DRM and not measured here.",
+      "status": "unsupported"
+    },
+    {
+      "id": "LU.9",
+      "kind": "unsupported",
+      "reason": "Guideline (Nwell taps at the highest potential). Rail identity is used as an input to LU.3/LU.4, but potential ordering is not proven.",
+      "status": "unsupported"
+    },
+    {
+      "id": "LU.10",
+      "kind": "unsupported",
+      "reason": "Guideline (Psub at the lowest potential). Rail identity is used as an input to LU.3/LU.4, but potential ordering is not proven.",
+      "status": "unsupported"
+    },
+    {
+      "id": "DRM-14.3.2",
+      "kind": "unsupported",
+      "reason": "I/O latch-up rules (Latchup_MK-marked diffusions) are not evaluated by this tool.",
+      "status": "unsupported"
+    }
+  ],
+  "schema_version": 1,
+  "summary": {
+    "fail": 2,
+    "not_applicable": 3,
+    "pass": 0,
+    "unsupported": 5
+  },
+  "verdict": "fail",
+  "verdict_meaning": "pass: every rule decided and none failed. fail: at least one measured rule is over its limit. incomplete: no measured rule failed but at least one rule is unsupported (never a pass)."
+}

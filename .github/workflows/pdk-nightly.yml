@@ -17,6 +17,11 @@ name: PDK nightly
 # to xschem and resolves the gf180mcu xschem symbol library through the PDK, so
 # it cannot run on the PR path.
 #
+# The unit-test suite (`npm run test`) runs here too, with Icarus Verilog
+# installed and REQUIRE_RTL_TOOLS=1 set, so its RTL equivalence and ngspice
+# probe tests -- which skip on the PR path for want of those tools -- must run
+# rather than skip (#618; see the step's own comment).
+#
 # It has no `push` / `pull_request` trigger by construction: a pull request
 # must never block on a source build plus a PDK download.
 #
@@ -24,19 +29,32 @@ name: PDK nightly
 # than silent drift:
 #
 #   NGSPICE_VERSION / NGSPICE_SHA256  the ngspice release tarball and its digest
+#   XSCHEM_VERSION / XSCHEM_COMMIT    the xschem tag and the commit the tag must
+#                                     resolve to -- the fleet's one xschem
+#                                     version (2am#7275), whose master pin is
+#                                     klayout-tools' docker/eda-sim/
+#                                     pdk-versions.json tools.xschem. Until
+#                                     klayout-tools#6219 publishes that build
+#                                     as a release asset, this workflow builds
+#                                     it from source
+#                                     (.github/scripts/install-xschem).
 #   PDK_VERSION                       the open_pdks commit the PDK build is cut from
 #   CIEL_VERSION                      the PDK version manager itself
 #
 # Every pin is part of the cache key it belongs to, so a stale cache cannot mask
 # a bump.
 #
-# xschem is the one exception: it comes from the runner's distro rather than a
-# pin, because it is a netlister and not a numerical tool. Its output formatting
-# is an input to the staleness comparison, so a distro version bump can turn
-# this job red without any schematic having changed. That is the intended
-# failure mode -- loud rather than silent. The fix in that case is to regenerate
-# with `python3 design/netlist.py` and commit the diff, noting the version bump.
-# The step below prints the version it used.
+# xschem -- the schematic netlister feeding `design/netlist.py --check` -- is
+# built from source at the pinned commit. Its output formatting is an input to
+# the staleness comparison, so a version bump can turn this job red without any
+# schematic having changed. That is the intended failure mode -- loud rather
+# than silent. netlist.py canonicalises the continuation-line wrapping that
+# moved between releases (3.4.4 breaks a device line after `as=`, 3.4.7 after
+# `pd=`), so the 3.4.7 pin is expected to pass --check with no netlist
+# regeneration; a change in what xschem actually *emits* still fires the
+# guard, and the fix is to regenerate with `python3 design/netlist.py` and
+# commit the diff, noting the version bump. The install steps print the
+# version they used and fail if it is not the pin.
 #
 # This job writes no evidence records. `sim/records/` is append-only and minted
 # deliberately by a human or agent with the PDK installed (sim/README.md), never
@@ -72,6 +90,14 @@ jobs:
       # this is a source build of the pinned release.
       NGSPICE_VERSION: "46"
       NGSPICE_SHA256: "a0d1699af1940b06649276dcd6ff5a566c8c0cad01b2f7b5e99dedbb4d64c19b"
+      # xschem pin (the schematic netlister): the fleet's one xschem version,
+      # whose master pin is klayout-tools' docker/eda-sim/pdk-versions.json
+      # tools.xschem. XSCHEM_COMMIT must be the commit the XSCHEM_VERSION tag
+      # resolves to -- .github/scripts/install-xschem asserts it before
+      # building. Grep XSCHEM_COMMIT when bumping. Until klayout-tools#6219
+      # publishes the pinned build as a release asset, this is a source build.
+      XSCHEM_VERSION: "3.4.7"
+      XSCHEM_COMMIT: "92dd8fe5f4d5c1057489710d8a22f18fdc9d7ed0"
       CIEL_VERSION: "2.6.1"
       # open_pdks commit; the matching PDK build is published as
       # https://github.com/fossi-foundation/ciel-releases/releases/tag/gf180mcu-<PDK_VERSION>
@@ -90,18 +116,29 @@ jobs:
       # --help`).
       PDK_LIBRARIES: "gf180mcu_fd_pr gf180mcu_fd_sc_mcu9t5v0 gf180mcu_fd_sc_mcu7t5v0"
     steps:
-      - uses: actions/checkout@v4
+      - id: checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Full history, as in ci.yml. test_report's changed-record discovery
+          # test diffs `origin/main...HEAD`, so it needs `origin/main` and a
+          # merge-base with HEAD. The default shallow checkout of a
+          # workflow_dispatch run on a non-default branch fetches only that
+          # branch, and the test then errors before anything is exercised
+          # (#621).
+          fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.13"
 
       - name: Resolve install prefix
-        run: echo "NGSPICE_PREFIX=${HOME}/.local/ngspice-${NGSPICE_VERSION}" >> "${GITHUB_ENV}"
+        run: |
+          echo "NGSPICE_PREFIX=${HOME}/.local/ngspice-${NGSPICE_VERSION}" >> "${GITHUB_ENV}"
+          echo "XSCHEM_PREFIX=${HOME}/.local/xschem-${XSCHEM_VERSION}" >> "${GITHUB_ENV}"
 
       - name: Cache ngspice build
         id: cache-ngspice
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.NGSPICE_PREFIX }}
           key: ngspice-${{ env.NGSPICE_VERSION }}-${{ runner.os }}-${{ runner.arch }}
@@ -143,7 +180,7 @@ jobs:
 
       - name: Cache gf180mcu PDK
         id: cache-pdk
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.ciel
           key: pdk-gf180mcu-${{ env.PDK_VERSION }}-${{ env.PDK_LIBRARIES }}-ciel${{ env.CIEL_VERSION }}
@@ -175,12 +212,34 @@ jobs:
       - name: Environment probe (must report ngspice OK and PDK OK)
         run: python3 sim/run_corners.py --check-env
 
-      - name: Install xschem (the schematic netlister)
+      - name: Cache xschem build
+        id: cache-xschem
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.XSCHEM_PREFIX }}
+          key: xschem-${{ env.XSCHEM_VERSION }}-${{ env.XSCHEM_COMMIT }}-${{ runner.os }}-${{ runner.arch }}
+
+      # Build the pinned xschem (skipped on a cache hit -- the step below still
+      # verifies whatever the cache restored). See .github/scripts/
+      # install-xschem for why a source build and not apt: the script refuses
+      # to build anything but the commit the pinned tag resolves to, and fails
+      # if the binary does not report the pinned version.
+      - name: Install xschem ${{ env.XSCHEM_VERSION }} from source (the schematic netlister)
+        if: steps.cache-xschem.outputs.cache-hit != 'true'
+        run: .github/scripts/install-xschem
+
+      # Unconditional, so a broken or stale cache entry is caught too: put the
+      # prefix on PATH and fail unless the binary reports the pinned version.
+      # The verdict goes through the script's --check, which greps the full
+      # `--version` output -- xschem prints its runtime-dir/rc startup lines
+      # (stderr) before the version line (stdout), so head-ing the first lines
+      # would read the preamble, not the version. The explicit PATH prefix
+      # covers same-step resolution: GITHUB_PATH applies only to later steps.
+      - name: Put xschem on PATH and enforce the pin
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xschem
-          xschem --version 2>&1 | head -n 2
+          echo "${XSCHEM_PREFIX}/bin" >> "${GITHUB_PATH}"
+          PATH="${XSCHEM_PREFIX}/bin:${PATH}" .github/scripts/install-xschem --check
 
       # Fails if design/*.spice no longer matches design/xschem/*.sch. Writes
       # nothing: --check exports to a temp dir and diffs. The gf180mcu symbol
@@ -319,7 +378,7 @@ jobs:
       # that module's own docstring, "Routing-level composition", for how
       # each assembled block's true external ports are identified.
       #
-      # klayout-tools==0.6.0 (#281, per DR-0026 as amended) supersedes the
+      # klayout-tools==0.6.0 (#281, per DR-0026 as amended; klt-pin: historical) supersedes the
       # 3fbb4478 git pin above -- and ends this file's git-SHA era: 0.6.0 is a
       # tagged PyPI release (tag v0.6.0 -> commit
       # c622e8addb362491664d44ba4d717f354ca88bbd, 469 commits forward of
@@ -346,19 +405,34 @@ jobs:
       # and a future KLayout release would move `provenance.klayout_version`
       # in every committed report. Measured: 0.30.10 vs 0.30.12 changes only
       # those two version fields, nothing else.
+      #
+      # #705, DR-0026's 2026-11-09 amendment: this repo no longer pins one
+      # klayout-tools build. It tracks the fleet's release, so this
+      # step installs the latest tagged PyPI release and prints what it got;
+      # every committed report names the release that produced it
+      # (`provenance.klt_version`), and a release that changes a verdict, a
+      # rule id or a report shape turns this nightly red until the reports
+      # are regenerated. A release build reports a bare `klt X.Y.Z` (a git
+      # build reports `X.Y.(Z+1).devN+g<sha>`, klayout-tools#2823); the
+      # KLayout engine stays pinned to the release klt was tested against.
+      # The move to 0.9.0 needed the layout fixtures to draw implants and
+      # well/substrate taps first (klayout-tools's `comp.coverage.1` and
+      # `comp.tap_distance.*` rules); layout/reports/ was regenerated with it.
       - name: Install klayout-tools (the DRC/LVS driver)
         run: |
           set -euo pipefail
           python3 -m pip install --upgrade \
-            "klayout-tools==0.6.0" "klayout==0.30.10"
+            "klayout-tools" "klayout==0.30.10"
           klt --version
           klt version --format json
 
       # `klt synthesize` (design/synth.py) shells out to `yosys`, the same
-      # way this flow already shells out to `xschem`/`klt` -- floating
-      # rather than a version pin, and for the same reason given above for
-      # xschem: it is a netlister, and a version bump is meant to turn
-      # `design/synth.py --check` red (loud) rather than drift unnoticed.
+      # way this flow already shells out to `xschem`/`klt`. It is pinned
+      # (see the bump policy at the end of this comment block): this step
+      # used to float so that an upstream Yosys release would turn
+      # `design/synth.py --check` red (loud), but that made the nightly
+      # red on every upstream release (0.70 moved the netlist) until
+      # someone re-baselined.
       #
       # This used to float on Ubuntu's own distro `yosys` package (0.33 on
       # 24.04), on the premise -- `klayout_tools.synthesize`'s own module
@@ -388,12 +462,18 @@ jobs:
       # request -- matching the `engine_version: "0.68+post"` this repo's
       # own committed `design/trng_top/trng_top.synth.json` already
       # recorded (that netlist was never built against the distro package
-      # to begin with). So the floor moves to `yowasp-yosys`: still no
-      # version pin (`--upgrade`, same loud-drift intent as before), just a
-      # different, actually-working channel. `yowasp-yosys` installs its
+      # to begin with). So the channel moves to `yowasp-yosys`.
+      # `yowasp-yosys` installs its
       # console script as `yowasp-yosys`, not `yosys` -- `klt synthesize`
       # (and every caller in this repo) invokes the latter by name, so the
       # step below symlinks one to the other.
+      #
+      # Bump policy: the pin is `0.69.0.0.post1233`, the version the
+      # committed netlist, P&R, LVS and STA records were generated with.
+      # Upgrading Yosys is an explicit re-baseline PR that bumps this pin
+      # together with the full synth / P&R / LVS / STA regeneration
+      # cascade -- never an unattended `--upgrade`. Upstream Yosys changes
+      # are therefore no longer detected automatically by the nightly.
       #
       # `yowasp-yosys` is a WASI-sandboxed build (real Yosys compiled to
       # WebAssembly, run under `wasmtime`): it only has filesystem access
@@ -405,7 +485,7 @@ jobs:
       - name: Install yosys (the digital synthesis engine)
         run: |
           set -euo pipefail
-          python3 -m pip install --disable-pip-version-check --upgrade yowasp-yosys
+          python3 -m pip install --disable-pip-version-check "yowasp-yosys==0.69.0.0.post1233"
           yosys_bin="$(command -v yowasp-yosys)"
           ln -sf "${yosys_bin}" "$(dirname "${yosys_bin}")/yosys"
           yosys -V
@@ -487,7 +567,62 @@ jobs:
       - name: Committed SDF regeneration guard
         run: npm run check:digital-sdf
 
+      # Tap-distance report freshness (#458). Re-measures the committed
+      # trng_top.gds with the current layout/digital/tap_distance.py and fails
+      # if layout/digital/reports/tap-distance.json no longer follows from it,
+      # which the hash-only unit tests cannot see after an algorithm-only
+      # change. Needs only the `klayout` module installed above;
+      # --require-tools turns a missing module into a failure, never a skip.
+      # Read-only: --check writes nothing. It checks report freshness only; the
+      # report's own physical verdict is not gated here.
+      #
+      # `if: always()` so this reports its own result even when an earlier,
+      # unrelated validation step (floorplan, SDF, ...) failed. It still needs
+      # the klayout install, so it cannot run meaningfully if that failed.
+      - name: Tap-distance report regeneration guard
+        if: always()
+        run: python3 layout/digital/tap_distance.py --check --require-tools
+
+      # The unit-test suite with its simulator-gated tests made mandatory
+      # (#618). The RTL/model equivalence and fault-injection classes in
+      # sim/tests/ need Icarus Verilog, and two runner probes need ngspice; on
+      # the PR path (ci.yml, stdlib-only, no installs) neither tool exists, so
+      # those tests skip there. This is the one environment where they must
+      # run: REQUIRE_RTL_TOOLS=1 makes sim/tests/_tool_gate.py fail, naming
+      # the missing tool, instead of skipping. ngspice is the pinned build put
+      # on PATH above.
+      #
+      # Icarus Verilog comes from the runner's distro (xschem, unlike this, is
+      # pinned above): the tests compare the RTL against the Python models
+      # cycle by cycle, not against recorded numerics, and use only plain
+      # `iverilog -g2012` compiles (the 13.0+ floor in
+      # sim/tb/digital-sta-power/README.md is for the SDF flows, which no unit
+      # test runs). The step prints the version it used.
+      #
+      # `if: always()` so an unrelated earlier failure (a PDK or klt step)
+      # does not hide an RTL regression.
+      - name: Install Icarus Verilog (RTL simulator for the unit tests)
+        id: iverilog
+        if: always() && steps.checkout.outcome == 'success'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends iverilog
+          iverilog -V 2>&1 | head -n 1
+
+      - name: Unit tests with simulator-gated tests required
+        if: always() && steps.iverilog.outcome == 'success'
+        env:
+          REQUIRE_RTL_TOOLS: "1"
+        run: npm run test
+
+      # `if: always()` so the no-write contract is still enforced when an
+      # earlier verification step failed (an unrelated failure must not hide
+      # a record write). Gated on a successful checkout: without a working
+      # tree, `git status` would fail with a misleading error, so skip then.
+      # Cancellation or runner loss cannot be covered by this.
       - name: Assert no evidence records were written
+        if: always() && steps.checkout.outcome == 'success'
         run: |
           set -euo pipefail
           if [ -n "$(git status --porcelain -- sim/records)" ]; then

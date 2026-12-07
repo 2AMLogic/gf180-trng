@@ -135,7 +135,7 @@ Method unchanged from
 rails and measurement expressions as `sim/tb/sampler-array-digitize/`,
 against `layout/pex/sampler_core.extracted.spice` instead of
 `design/sampler_core.spice`, at the same two corners #12 originally used
-(`tt`/27 °C/3.30 V and `ss`/−40 °C/3.63 V — DR-0012's predicted, not
+(`tt`/27 °C/3.30 V and `ss`/−40 °C/3.63 V — DR-0012-clock's predicted, not
 DR-0015's later-measured, entropy-binding corner; kept for direct
 comparability against #12's own pre-layout pair), 3 seeds each.
 
@@ -522,7 +522,7 @@ already protected this way.
   issue re-runs each pre-layout methodology's own previously-identified
   worst/binding corner(s), not the full 27- or 45-point grids #13/#14
   originally swept. A binding corner could in principle move under
-  extraction the way [DR-0015] found it moved between DR-0012's prediction
+  extraction the way [DR-0015] found it moved between DR-0012-clock's prediction
   and #13's measured grid; this issue does not re-sweep the full grid to
   check that, and states this rather than assuming the pre-layout binding
   corners still bind.
@@ -952,6 +952,15 @@ output was never read. That is disclosed in DR-0025's own Status and
 Consequences, and is a cost input for whoever builds the increment — not a
 source for anything here.)
 
+> **Superseded evidence (issues #449, #717).** The DRC half of the sentence
+> below — "`layout/floorplan/reports/floorplan.drc.json` records
+> `status: "clean"`" — is superseded: that committed report now records
+> `status: "violations"`, all of it the `comp.tap_distance.{nwell,psub}.mv.1`
+> latch-up tie-distance class tracked by #449/#717. The LVS half —
+> `layout/floorplan/reports/interregion.json`'s `check.lvs` recording
+> `status: "match"` — still holds. The prose below is left as written for
+> history.
+
 **What unblocked.** Issue #222 (phase 2 of #219) drew real Metal4 trunks and
 Metal3 risers across the four regions' isolation channels for every net
 `design/floorplan_netlist.py` declares. Verified against the committed
@@ -1058,6 +1067,23 @@ the six `digital`-facing trunks stays unpriced.
 ---
 
 ## 8. 2026-09-12 delta: full-chip *inter-region* extraction, scoped to `ro1`/`ro2` (issue #232, [DR-0025])
+
+> **Superseded evidence (issue #739).** The `layout/pex/sampler_core.fullchip.extracted.spice` netlist was refreshed after the `2026-09-12-*extracted-fullchip*` records below were simulated (the `cload_*` values changed; netlist sha `9c992f58...` -> `9928e2c5...`). Those eight records are stale: do not cite the figures in this section as current. Each is superseded by the same-named `2026-10-30-*extracted-fullchip*-01` record at the same PVT point (for example `records/2026-10-30-ro-array-core-pvt-q-extracted-fullchip-01.md`). The prose below is left as written for history.
+
+> **Re-run on the stacked floorplan (issue #808, after #803).** `layout/pex/reports/fullchip_parasitics.json` was regenerated with `python3 layout/pex/build.py --fullchip-extract` against the stacked `layout/floorplan/trng_floorplan.gds`, `layout/pex/build.py` recomposed every `layout/pex/*.extracted.spice`, and the four `*-extracted-fullchip` testbenches were re-simulated at their original single PVT points, minting `records/2026-11-09-*-extracted-fullchip-01.md` (each `supersedes` its `2026-10-30-*` predecessor; the old records are append-only history). The figures in §8.1-§8.6 below are the older generation; this note carries the current ones. The `-control` siblings were **not** re-run, so a fullchip-minus-control subtraction against them mixes generations and must not be done with the new records.
+>
+> | Quantity | 2026-10-30 | **2026-11-09** |
+> |---|---:|---:|
+> | `ro1` trunk delta (R / C) | 57.55 Ω / 8.52 fF | **42.81 Ω / 8.52 fF** |
+> | `ro2` trunk delta (R / C) | 30.22 Ω / 3.19 fF | **15.49 Ω / 3.19 fF** |
+> | `raw_bit` / `raw_valid` driver-side load | 115.6 / 119.4 fF | **92.3 / 103.5 fF** |
+> | `ring_bit1` / `ring_bit2` driver-side load | 72.6 / 82.3 fF | **53.7 / 48.5 fF** |
+> | pvt-q `ss`/125 °C/3.63 V: `f_r1` / `f_r2` | 50.41 / 57.26 MHz | **51.14 / 58.03 MHz** |
+> | active power `ff`/-40 °C/3.63 V: `f_r1` / `p_total_w` | 125.61 MHz / -9.643e-4 W | **125.66 MHz / -9.641e-4 W** |
+> | idle `ff`/125 °C/3.63 V: `i_idle_worst_a` | 128.83 nA | **127.70 nA** |
+> | startup `ss`/125 °C/2.97 V: ring-1 10th edge | 262.43 ns | **261.93 ns** |
+>
+> (`p_total_w` is negative because it is a supply-current-sense sign convention, unchanged from the earlier records.) The ring periods move by about 1.4 % at the slow corner and the idle current by about 0.9 %, so no ratified-row verdict in §8.6 changes. **Caveat on attribution:** the regenerated leaf-cell and intra-region extractions (`ro_buf`, `xor2`, the routed ring and `combiner_sampler` netlists, which the stacking does not touch) also changed, e.g. `ro_buf`'s per-terminal `Ra_*` 44.06 Ω to 30.77 Ω, and the new netlists carry a `substrate tie` header line the old ones lack. The installed `klt` (0.9.2.dev) differs from the one that produced the old files, so part of the movement is extractor drift rather than the stack, and these records cannot separate the two. Single PVT point per testbench, as before; nothing here is a corner sweep.
 
 ### 8.0 What changed, what did not, and why every number below has a control
 
@@ -1465,13 +1491,13 @@ double-counting them.
 
 ## 9. 2026-10-09 delta: ring1 with the PMOS wells tied (issue #339)
 
-**Question.** Every extracted-netlist re-simulation above (§1-§8, and the
-`ro-ring11-pex` envelope behind T1 item 7's analog citation) runs with its
-PMOS bodies on floating, anonymous well nets: the drawn layout has no
-`Nplus`-over-`Comp`-inside-`Nwell` tie, and `klt pex` reports
-`body_bias.status: "unbiased"` (23 of 23 PMOS, 11 wells) on
-`signoff/evidence/post-layout/ro_ring11.pex.json`. `klt` calls a
-re-simulation of such a netlist physically wrong. Which way is the error?
+**Question.** The October ring1 extraction had floating PMOS bodies. Its
+layout lacked an `Nplus`-over-`Comp`-inside-`Nwell` tie, and the
+`klt pex` envelope reported `body_bias.status: "unbiased"` for all 23 PMOS
+devices across 11 wells. The envelope, extracted netlist, testbench and
+request used here are preserved from commit `84a135fb`, the base recorded
+by the run. [October inputs](tb/ro-ring11-pex-welltied/floating-baseline/).
+How much did the floating wells change the simulated period?
 
 **Method.** `sim/tb/ro-ring11-pex-welltied/build_welltied.py` copies the
 committed extracted netlist and rewires the 4th terminal of each of the 23
@@ -1546,17 +1572,11 @@ over all 27 corners; the table gives every one.
 | ss/3.630V/27C | 6.96 | 13.08 | 14.78 | +87.9 | +112.3 | +13.0 | 18.70 | 16.88 | 16.48 | 3.786 | 3.570 | 3.600 |
 | ss/3.630V/125C | 9.20 | 17.50 | 19.23 | +90.1 | +108.9 | +9.9 | 15.18 | 13.12 | 13.44 | 3.759 | 3.554 | 3.590 |
 
-**What this does and does not say.** It is a counterfactual on ring1 alone,
-not a drawn-layout result: no cell here draws a well tie, the tie modelled is
-ideal (a drawn tie adds access resistance), and nothing about ring2, the
-buffers, the combiner or the samplers is inferred. It quantifies how far the
-floating-well numbers can be trusted for ring1's period: the ring is about
-10-18 % slower than the cited envelope says, on top of the +86-93 % the
-envelope already reports. The published T1 item 7 citation
-(`signoff/evidence/post-layout/`) is unchanged by this section; whether its
-wording should say so is a follow-up. Whether the cells should draw well ties
-(a layout change needing DRC/LVS re-runs) is a separate decision and is not
-made here. No ratified spec row is touched.
+**Scope.** The October experiment used an ideal tie with zero access
+resistance. It measures the effect of tying the PMOS bodies in the earlier
+ring1 netlist. The later layout change (#705) drew well and substrate taps.
+The current T1 item 7 citation uses that extraction.
+[Current ring1 fixture](tb/ro-ring11-pex/README.md).
 
 ## Follow-up
 
@@ -1595,6 +1615,17 @@ made here. No ratified spec row is touched.
   addressability, and `klt extract --parasitics`' own per-terminal resistance
   star plus its device cards' gate nodes already disclose enough to do it.
   Issue #12's methodology is unchanged. See §7.5.
+
+> **Superseded evidence (issues #449, #717).** The DRC half of the sentence
+> below — "the composed, routed floorplan is DRC-clean" — is superseded:
+> `layout/floorplan/reports/floorplan.drc.json` now records
+> `status: "violations"`, 2721 of them, all of it the
+> `comp.tap_distance.{nwell,psub}.mv.1` latch-up tie-distance class tracked
+> by #449/#717. The LVS half —
+> `layout/floorplan/reports/interregion.json`'s `check.lvs` recording
+> `status: "match"` — still holds. The prose below is left as written for
+> history.
+
 - ~~**Inter-region floorplan routing**, tracked as
   [#219](https://github.com/2AMLogic/gf180-trng/issues/219) per #217's own
   Out-of-scope section — now the only remaining gap between this document's

@@ -60,16 +60,34 @@ TB_MANIFEST = REPO_ROOT / "sim" / "tb" / "sampler-array-digitize" / "tb.json"
 sys.path.insert(0, str(TOOLS_DIR))
 import array_sizing as asiz  # noqa: E402
 import starved_cell_jitter_energy as scje  # noqa: E402
-from _record_parsing import field, format_corner, parse_corner  # noqa: E402
+from _record_parsing import (  # noqa: E402
+    current_records,
+    format_corner,
+    iter_result_seed_summaries,
+    parse_corner,
+    parse_frontmatter_field,
+    parse_status,
+)
 
 SLUG = "sampler-array-digitize"
 
-_VALUE_MEAN = re.compile(
-    r"^- `([a-z0-9_]+)`:\s*mean\s+(-?[\d.]+(?:e[-+]?\d+)?)\s+over\s+(\d+)\s+seeds"
-    r"\s*\(sd\s+(-?[\d.]+(?:e[-+]?\d+)?)",
-    re.M,
-)
 _BIT_KEY = re.compile(r"^b(\d+)_v$")
+
+#: The bracketed list of noise seeds a tran-noise record's frontmatter
+#: carries, e.g. ``[1001, 1002, 1003]``. Reported verbatim, so only the
+#: shape is checked here.
+_SEEDS_LIST = re.compile(r"\[[^\]]*\]")
+
+
+# The corners this analysis is required to report: nominal, DR-0012's
+# predicted entropy-binding corner, and #13's measured full-grid worst corner
+# (ss / +125 C / 3.63 V, DR-0015). `--check` fails if any has no committed
+# record, so the "inherits the same ceiling" statement stays a computed row.
+REQUIRED_CORNERS = (
+    format_corner("tt", 27.0, 3.30),
+    format_corner("ss", -40.0, 3.63),
+    format_corner("ss", 125.0, 3.63),
+)
 
 
 class RecordError(RuntimeError):
@@ -85,14 +103,25 @@ class BitstreamRecord:
         self.values: dict[str, float] = {}
         self.sd: dict[str, float] = {}
         self.n_seeds = 1
-        for m in _VALUE_MEAN.finditer(text):
-            self.values[m.group(1)] = float(m.group(2))
-            self.n_seeds = int(m.group(3))
-            self.sd[m.group(1)] = float(m.group(4))
+        for key, summary in iter_result_seed_summaries(
+            text, label=self.stem, error_cls=RecordError
+        ):
+            self.values[key] = summary.mean
+            self.n_seeds = summary.n_seeds
+            self.sd[key] = summary.sd
         self.process, self.temp_c, self.vdd = parse_corner(
             text, label=self.stem, error_cls=RecordError
         )
-        self.seeds = field(text, r"^seeds:\s*(\[[^\]]*\])", label=self.stem, error_cls=RecordError)
+        self.status = parse_status(text, label=self.stem, error_cls=RecordError)
+        seeds = parse_frontmatter_field(
+            text, "seeds", label=self.stem, error_cls=RecordError
+        )
+        if _SEEDS_LIST.fullmatch(seeds) is None:
+            raise RecordError(
+                f"{self.stem}: malformed `seeds: {seeds}` in the frontmatter "
+                "(expected a bracketed list)"
+            )
+        self.seeds = seeds
 
         bit_indices = sorted(
             int(m.group(1)) for k in self.values if (m := _BIT_KEY.fullmatch(k))
@@ -108,7 +137,11 @@ class BitstreamRecord:
         return format_corner(self.process, self.temp_c, self.vdd)
 
 
-def load_records() -> list[BitstreamRecord]:
+def load_records(*, include_superseded: bool = False) -> list[BitstreamRecord]:
+    """Committed bitstream records, chronologically. ``status: superseded``
+    records are excluded (issue #425) unless ``include_superseded`` requests
+    an explicit historical read; a missing or unknown lifecycle raises
+    ``RecordError`` naming the record."""
     # `-[0-9]` and not `-`: the sequence number must follow the slug
     # directly, so a record from a *variant* testbench whose slug starts
     # with this one (e.g. `sampler-array-digitize-extracted`, issue #17's
@@ -116,10 +149,19 @@ def load_records() -> list[BitstreamRecord]:
     # pre-layout family) can never be silently read as a pre-layout
     # transistor-level point -- same rule and reason as
     # sim/tools/power_rollup.py's ARRAY_GLOBS.
-    paths = sorted(RECORDS.glob(f"*-{SLUG}-[0-9]*.md"))
-    if not paths:
-        raise RecordError(f"no sim/records/*-{SLUG}-[0-9]*.md records found")
-    return [BitstreamRecord(p) for p in paths]
+    glob = f"*-{SLUG}-[0-9]*.md"
+    if not current_records(RECORDS, glob, include_superseded=True, error_cls=RecordError):
+        raise RecordError(f"no sim/records/{glob} records found")
+    return current_records(
+        RECORDS, glob, make=BitstreamRecord, include_superseded=include_superseded,
+        error_cls=RecordError,
+    )
+
+
+def missing_corners(records: list[BitstreamRecord]) -> list[str]:
+    """Required corners (``REQUIRED_CORNERS``) with no committed record."""
+    have = {r.corner for r in records}
+    return [c for c in REQUIRED_CORNERS if c not in have]
 
 
 def h_hat(p1: float) -> float:
@@ -127,7 +169,7 @@ def h_hat(p1: float) -> float:
     p_max = max(p1, 1.0 - p1)
     if p_max <= 0:
         return float("nan")
-    return -math.log2(p_max)
+    return -math.log2(p_max) + 0.0  # + 0.0 normalizes -0.0 to 0.0
 
 
 def confidence_degradation(p1: float, n: int) -> tuple[float, float]:
@@ -177,7 +219,7 @@ def q_context(corner: str, t_s: float) -> dict | None:
     for rec in records:
         if rec.corner != corner:
             continue
-        point_plain = asiz.ArrayPoint(rec, a=asiz.A_JITTER_ENERGY)
+        point_plain = asiz.ArrayPoint(rec, a=asiz.A_PLAIN_CELL)
         if point_plain.n != shipped_n:
             continue
         point_starved = asiz.ArrayPoint(rec, a=a_starved)
@@ -187,7 +229,7 @@ def q_context(corner: str, t_s: float) -> dict | None:
             "t_s": t_s,
             "q_plain": point_plain.q_array(1.0 / t_s),
             "q_starved": point_starved.q_array(1.0 / t_s),
-            "a_plain": asiz.A_JITTER_ENERGY,
+            "a_plain": asiz.A_PLAIN_CELL,
             "a_starved": a_starved,
             "need": need,
         }
@@ -200,10 +242,23 @@ def main(argv: list[str] | None = None) -> int:
         description="MCV min-entropy point estimate on the real sampler-array-digitize "
         "bitstream, cross-checked against DR-0010's jitter-energy sizing law.",
     )
-    parser.parse_args(argv)
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="exit 1 if any required corner (tt/27C/3.30V, ss/-40C/3.63V, "
+        "ss/+125C/3.63V) has no committed record; prints nothing else",
+    )
+    args = parser.parse_args(argv)
 
     try:
         records = load_records()
+        if args.check:
+            missing = missing_corners(records)
+            if missing:
+                print(f"MISSING corner record(s): {', '.join(missing)}", file=sys.stderr)
+                return 1
+            print("OK: all required corners have records: " + ", ".join(REQUIRED_CORNERS))
+            return 0
         t_s = sample_period_s()
     except RecordError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

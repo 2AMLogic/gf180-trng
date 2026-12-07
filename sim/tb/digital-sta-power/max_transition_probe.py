@@ -104,7 +104,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -186,9 +185,9 @@ RECORDED = {
     # #264's depth-2 rebuild lands on a different net again,
     # `u_interface/net71` at 38 loads. #293's re-run on the re-baselined
     # netlist (and a different OpenROAD build) lands on `u_interface/net75`
-    # at 34 loads. `set_max_fanout` is still not wanted -- see
+    # at 34 loads (#293); 41 loads (`u_interface/net64`) after #709. `set_max_fanout` is still not wanted -- see
     # `layout/digital/build.py`'s own comment.
-    "max_net_fanout": 34,
+    "max_net_fanout": 41,
 }
 
 #: Fractional tolerance for the numeric gates above -- the same 1 % and the
@@ -415,16 +414,7 @@ def _run(pdk, corner: run_sta.Corner) -> str:
     script = WORK_DIR / f"max-transition-{stem}.tcl"
     log = WORK_DIR / f"max-transition-{stem}.log"
     script.write_text(_tcl(pdk, corner, WORK_DIR / f"{stem}.spef"))
-    done = subprocess.run(
-        ["openroad", "-no_init", "-exit", str(script)],
-        capture_output=True, text=True, cwd=str(REPO_ROOT),
-        timeout=run_sta.OPENROAD_TIMEOUT_S, check=False,
-    )
-    text = done.stdout + ("\n" + done.stderr if done.stderr.strip() else "")
-    log.write_text(text)
-    if done.returncode != 0:
-        raise run_sta.StaError(f"openroad exited {done.returncode}; see {log}")
-    return text
+    return run_sta._run_openroad(script, log)
 
 
 # --------------------------------------------------------------------------- #

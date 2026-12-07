@@ -31,6 +31,12 @@ it is solved — [#111][gf111].
 > | Swept worst setup / hold, all 15 shipped `.lib` corners | −22.7 / +0.52 ns | −25.0 / +0.50 ns |
 > | `klt drc` | clean, 0 violations | clean, 0 violations |
 >
+> **Every `klt drc` row in this and the two update notes below predates the
+> klayout-tools 0.9.0 re-target and is a record of what that deck reported
+> then, not the current verdict.** The committed stream now reports 2737
+> `comp.tap_distance.{nwell,psub}.mv.1` violations against the deck pinned
+> today — see [DRC](#drc) and [#449][gf449]/[#717][gf717].
+>
 > The corner-swept, extraction-based STA/area/power figures this directory's
 > own Timing/Area/Power sections point to
 > (`sim/characterization-digital-sta-area-power.md`) are likewise re-run at
@@ -103,6 +109,63 @@ it is solved — [#111][gf111].
 > `reports/place_and_route.json` recorded as its input. It does not claim
 > the placement is reproducible. It checks only that the committed
 > implementation was built from the committed netlist.
+>
+> `reports/erc-supply.json` is committed in nearly the same trimmed form as
+> `layout/floorplan/reports/erc-supply.json`: the per-gate antenna entries
+> (`gates` stays as an empty list, because `klt signoff` 0.7.0 renders a
+> report with no `gates` key `unrecognized_envelope`; `gate_count` kept), the all-skipped antenna `coverage` block and
+> the per-gate `erc.floating_gate` ids in `erc_coverage.checked` are dropped
+> (a `trimmed` object records each omission). The projection is
+> `project_report(..., gates_stub=True)` in `layout/floorplan/erc_supply.py`. The report's
+> `provenance`, `erc_status`, findings and per-supply and tie coverage are
+> unchanged, and the manifest pin is the GDS hash in
+> `provenance.input.content_hash`, so no pin moves. The file shrank from
+> about 10.5 MB to 1.5 KB.
+
+> **Update — rebuilt under the toolchain the nightly installs (issue
+> [gf866]).** The committed `design/trng_top/trng_top.synth.{v,json}` had been
+> regenerated on a host whose `yosys` was a local **0.67+post** source build,
+> while `.github/workflows/pdk-nightly.yml` installs
+> `yowasp-yosys==0.69.0.0.post1233`; the nightly's **Digital synthesis
+> staleness guard** was therefore red from 2026-11-04 on, and every later step
+> in that job — including the two report-freshness steps — was skipped with
+> it. The whole chain was re-run from a throwaway virtual environment built
+> out of that workflow's own install lines: Yosys **0.69** and the latest
+> tagged **klayout-tools 0.9.1** release with `klayout==0.30.10`. The RTL did
+> not change; OpenROAD is the same 26Q3-1510 build as [gf293].
+>
+> | | [gf709] (Yosys 0.67+post, klt 0.6.0) | **[gf866] (Yosys 0.69, klt 0.9.1)** |
+> |---|---:|---:|
+> | Synthesized instances / area | 1395 / 56 464.93 µm² | **1395 / 56 021.82 µm²** |
+> | DEF `COMPONENTS` (incl. tapcell/endcap/filler) | 4788 | **4816** |
+> | Placed logical instances | 1423 | **1424** |
+> | Die (40 % utilization target) | 395.715 × 395.715 µm = 156 590 µm² | **394.24 × 394.24 µm = 155 425 µm²** |
+> | Worst slack, `ss_125C_3v00`, 50 ns period (this directory's own pre-signoff STA) | +32.9 ns | **+33.2 ns** |
+> | Swept worst setup / hold, all 15 shipped `.lib` corners | −5.5 / +0.50 ns | **−5.2 / +0.51 ns** |
+> | `klt drc` | 2769 violations, all `comp.tap_distance.*` ([gf717]) | **2737 violations, all `comp.tap_distance.*`** |
+> | `klt lvs` against `trng_top.pnr.v` | match, 1 warning | **match, 2 warnings** |
+> | `klt erc` supply spec | `erc_status: clean`, 0 findings | **`erc_status: clean`, 0 findings** |
+>
+> Yosys 0.69 maps the same design to the same instance count with a different
+> cell mix, which is where the −443 µm² of synthesized area comes from. No
+> verdict moved: DRC's only violations are the pre-existing well/substrate
+> tap-distance ones [gf717] tracks, LVS still reports `status: match` with
+> both entries `severity: warning` (klt 0.9.1 adds
+> `topology.top_level_pins_anchored` beside the existing
+> `topology.power_only_pruned`), and the supply ERC is still clean.
+>
+> One placement detail moved and the composed floorplan reads it: OpenROAD's
+> `place_pins` put the six inter-region signal pins (`clk`, `rst_n`,
+> `raw_bit`, `raw_valid`, `ring_bit[0..1]`) on the block's **bottom** edge,
+> where the previous DEF had them on the top edge. Nothing here asks for an
+> edge — `build.py` sends no `io.pin_constraints` — so this is a property of
+> the run, which is why `layout/floorplan/interregion.py` has routed both
+> edges since [gf315]. The composed stream is still DRC-clean against each
+> region's own standalone DRC and still LVS-matches, and the measured
+> interface load on those six trunks falls (`clk` 37.4 → 15.9 fF), because a
+> bottom-edge pin drops into the `combiner_sampler | digital` isolation
+> channel instead of wrapping the east flank on a Metal5 track and a 442 µm
+> Metal3 riser.
 
 ## The one command
 
@@ -151,10 +214,9 @@ Committed artefacts:
 | [`reports/place_and_route.json`](reports/place_and_route.json) | the full response, the request that produced it, provenance, and this script's own checks (`checks.gds_geometry.status: "ok"`) |
 | [`reports/drc.json`](reports/drc.json) | `klt drc` over `trng_top.gds` — the **full envelope**, `schema_version`/`violations`/`coverage`/`provenance` included ([#273][gf273]) |
 
-`layout/digital/lvs.py` (below) writes three more committed artefacts — the
-mechanically-generated LVS reference SPICE, the extracted layout-side SPICE,
-and [`reports/lvs.json`](reports/lvs.json) — see
-[GDS, DRC and LVS](#gds-drc-and-lvs).
+[`lvs.py`](lvs.py) also writes the extracted layout netlist, the standalone
+LVS request and report, and the SPICE reference for floorplan composition.
+See [LVS](#lvs).
 
 ## Timing
 
@@ -205,11 +267,13 @@ multi-corner result.
 **What may be cited from this, and what may not.** The 50 ns constraint is
 this run's own input, not a spec row: no issue in this repository has set a
 digital-section Fmax requirement. The ratified requirement the clock rate
-has to satisfy is the raw-rate row (`README.md`, [DR-0003][dr3]): > 1 Mbps
-sustained at the sampler output, one raw bit per `clk` edge, so > 1 MHz, with
-the stretch row at > 4 MHz. This run closes at 20 MHz with 28.4 ns of slack
-at a slow-process/hot/−10 %-supply corner, which is 5–20× the rate the spec
-asks for — that is a *margin statement about this implementation*, not an
+has to satisfy is the raw-rate row (`README.md`), now > 2 kbps
+([DR-0011-raw-rate-at-the-measured-starved-cell-jitter-energy][dr11rate]).
+The 20 MHz target was chosen against [DR-0003][dr3]'s original (historical)
+> 1 Mbps: one raw bit per `clk` edge, so > 1 MHz, with the stretch row at
+> 4 MHz. This run closes at 20 MHz with 28.4 ns of slack
+at a slow-process/hot/−10 %-supply corner, which is 5–20× that original
+rate and far above the current one — that is a *margin statement about this implementation*, not an
 Fmax claim, and not signoff. Corner-swept Fmax, area and power are #145's
 deliverable, and it is #145 that gets to state them.
 
@@ -368,7 +432,11 @@ not reproduced — its `Metal4` stripe's `-spacing 0.56`, and the
 calls, which are the platform's own answer to a via-array DRC question.
 Filed generically upstream as [klayout-tools#1133][klt1133], per this
 repository's friction protocol. The resulting geometry is checked rather than
-assumed: `klt drc` over the merged GDS is **clean** (see [DRC](#drc)) — but
+assumed: `klt drc` over the merged GDS reported no via-array or spacing
+violations from this PDN (see [DRC](#drc); the deck pinned now reports 2737
+violations over the stream, every one of them the
+`comp.tap_distance.{nwell,psub}.mv.1` latch-up tie-distance class of
+[#449][gf449]/[#717][gf717], none of them a PDN geometry rule) — but
 "DRC-clean on this design" is standing in for "built the way the platform
 says", and that substitution is the reason the issue was filed.
 
@@ -425,7 +493,7 @@ it is **not** a power result, it does not supersede
 [`sim/characterization-digital-sta-area-power.md`](../../sim/characterization-digital-sta-area-power.md),
 from this directory's own committed, powered DEF re-timed at fifteen corners
 with extracted parasitics: 8.56 mW at this corner at 20 MHz and 432 µW at
-DR-0003's ratified 1 MHz raw rate, under a declared 0.25 transitions/net/cycle
+the 1 MHz measurement rate (DR-0003's original raw rate, now historical), under a declared 0.25 transitions/net/cycle
 activity, against the library-based estimate's 16.7 µW. Leakage at this
 corner is 3.95 µW, up from 1.39 µW pre-[#171][gf171] — [#171]'s
 tapcell/endcap/filler population now contributes its own leakage, on top of
@@ -529,7 +597,7 @@ place-and-route with no pad/IO ring and no placement inside
 
 ```sh
 python3 layout/digital/build.py       # (the same command as above) also writes trng_top.gds + reports/drc.json now that the geometry check passes
-python3 layout/digital/lvs.py         # generate the LVS reference, extract the layout side, run klt lvs, write reports/lvs.json
+python3 layout/digital/lvs.py         # check the extracted layout against placed Verilog and write the floorplan SPICE
 ```
 
 Both were blocked from the start of this bring-up by the DEF→GDS merge
@@ -541,11 +609,30 @@ geometrically valid stream for the first time.
 
 ### DRC
 
-`klt drc trng_top.gds --deck gf180mcu`: **clean, 0 violations**
-([`reports/drc.json`](reports/drc.json)).
+`klt drc trng_top.gds --deck gf180mcu`: **2737 violations**, every one of
+them the `comp.tap_distance.{nwell,psub}.mv.1` latch-up tie-distance class
+(`nwell` 1432, `psub` 1305) that [#449][gf449]/[#717][gf717] track — recorded
+as known violations, not exempted
+([`reports/drc.json`](reports/drc.json), `status: violations`; figures read
+at this tree, from the report as regenerated by `c1749815`, 2026-11-13,
+under the nightly klt `0.9.1` toolchain — these counts move with every
+chain re-run, so re-read them from the committed report rather than
+trusting this prose).
 
-That verdict is [#171][gf171]'s, and it is the interesting part of this
-section. #170's run over the same design reported **149 violations, every
+**That is a deck change, not a layout regression.** The stream graded
+`clean, 0 violations` from [#171][gf171] until the klayout-tools 0.9.0
+re-target, when the pinned `gf180mcu` deck gained the MV latch-up
+tie-distance rules; the geometry is byte-for-byte the one that graded clean,
+and the tie-pitch gap the new rules find is the long-known one
+[Tap distance](#tap-distance) measures and #449/#717 own. The fix is a
+tapcell re-place (#717), not a deck or threshold change. T1 item 3 reads
+`unmet` for the digital partition accordingly — see
+[`signoff/README.md`](../../signoff/README.md).
+
+The #170 → #171 filler result below is [#171][gf171]'s, and it is still the
+interesting part of this section: the `nwell.space.1` class it closed
+remains at zero under the newer deck. #170's run over the same design
+reported **149 violations, every
 one of them `nwell.space.1`** (DRM 7.4 Nwell, `NW.2a` — minimum
 equipotential Nwell-to-Nwell spacing, 0.6 µm), and traced them by hand to a
 single cause: this flow inserted no filler cells, so every gap detailed
@@ -560,7 +647,8 @@ cell's outer edge, so two non-abutting cells' wells fall short of each other
 by a constant.
 
 #171 inserts 5663 filler cells (plus 265 tapcells and 208 endcaps) into
-exactly those gaps, and the count goes to zero. Nothing was waived, no rule
+exactly those gaps, and the `nwell.space.1` count goes to zero — where it
+has stayed, including under the 0.9.0 deck. Nothing was waived, no rule
 was scoped away, and the deck is the same `gf180mcu` deck every other cell
 in this repository is checked against — `layout/README.md`'s
 ["Baseline-relative, not absolute"](../README.md) conventions apply here as
@@ -570,46 +658,159 @@ everywhere else.
 envelope**, per-violation `violations` array included. Until [#273][gf273]
 it committed a four-field digest instead (verdict, deck, violation count,
 rule counts), on the reasoning that the per-violation dump "runs to megabytes
-over a design this size". That reasoning only holds for a *dirty* run: this
-one is clean, so `violations` is an empty array and the whole envelope is
-5.4 KB. What the digest cost, meanwhile, was real — with no
+over a design this size". That reasoning only holds for a *dirty* run, and
+when #273 landed this run was clean, so `violations` was an empty array and
+the whole envelope 5.4 KB. **The klayout-tools 0.9.0 re-target made the run
+dirty and the prediction correct**: `violations` now carries 2737 entries and
+the envelope is 2.8 MB. Committing it whole is still the right trade — the
+per-violation geometry is what makes [#449][gf449]/[#717][gf717] auditable by
+a third party — but the size claim above is no longer the current one. What
+the digest cost, meanwhile, was real — with no
 `schema_version`, no `violations` array and no `provenance` block, `klt
-signoff` could not classify the file as DRC evidence at all, so this clean
+signoff` could not classify the file as DRC evidence at all, so that clean
 run graded `unmet`/`no_evidence` on T1 item 3 (see
 [`signoff/README.md`](../../signoff/README.md)). Re-emit it at any time with
 `python3 layout/digital/build.py --drc-only`, which re-runs `klt drc` over
 the *committed* `trng_top.gds` without re-deriving it through a fresh
 (stochastic, hours-long) place-and-route.
 
-**What a clean verdict here does not mean.** It is a *deck-relative*
+**What a clean verdict here does not mean**, and why this one is no longer
+clean. Any verdict from this flow is a *deck-relative*
 statement: the gf180mcu deck this repository pins does not model every rule
 in the DRM (its own `coverage` block names what it checks and what it
-skips), and this run's clean result is bounded by that, exactly as
-`layout/README.md` says for every other cell here. In particular the
+skips), and the clean result this section recorded before the 0.9.0
+re-target was bounded by that, exactly as
+`layout/README.md` says for every other cell here. The re-target is that
+bound moving: the newer deck codes the MV latch-up tie-distance rules, and
+the same stream that graded clean under the old deck now reports 2737
+`comp.tap_distance.{nwell,psub}.mv.1` violations — the geometry did not
+change, the deck's coverage did. They are recorded as known violations
+tracked by [#449][gf449]/[#717][gf717], not exempted. In particular the
 tapcell spacing is OpenROAD's `tapcell -distance 100` — ORFS's own gf180
-platform value, not a latch-up rule this deck independently enforces — so
-"the ties are at the PDK's own maximum tie spacing" is a claim this
-repository does not yet have a check for. It also remains true that a
+platform value, not a latch-up rule this deck independently enforces. The
+tie *distance* is measured separately, on the committed stream, by
+[Tap distance](#tap-distance) below. It also remains true that a
 clean DRC over a standalone core with no IO ring is not a signoff DRC over
 a chip.
 
+### Tap distance
+
+[`layout/digital/tap_distance.py`](tap_distance.py) measures the well and
+substrate tie *distance* on the committed `trng_top.gds` ([#448][gf448]).
+This is a different question from the ERC section's `erc.missing_tie`
+(a well has a tie at all, `reports/erc-supply.json`, unchanged); a well with
+a connected tap can still have a diffusion too far from it. The
+configured `tapcell -distance 100` is a placement input and is not treated
+as evidence of compliance.
+
+**Rule source.** GF180MCU Design Rule Manual §14.3.1 *Core Latch-up Rules and
+Guidelines* ([open-PDK documentation page][gf-lu], retrieved 2026-10-10).
+No executable deck carries it: the PDK's KLayout decks (variant `gf180mcuD`)
+code no `LU.*` rule, and `klt deck rules --deck gf180mcu` lists no
+tie-distance rule, so the limits are transcribed from the DRM text into
+[`tap-distance-spec.json`](tap-distance-spec.json), which holds the full
+rationale. The table has an `LV` (3.3 V) and an `MV` (5 V/6 V) column and
+three sub-cases keyed on a well clearance: LV is 50 / 30 / 15 µm, **MV is
+15 µm in every sub-case**. This library (`gf180mcu_fd_sc_mcu9t5v0`) is 5 V:
+the tool verifies every gate in the stream lies inside DualGate (55/0)
+before applying the MV column, and reports the rule unsupported otherwise.
+
+| Rule | Subject (every boundary point of) | Must be within | of a tap on |
+|---|---|---|---|
+| `LU.4` | `PCOMP` inside Nwell | 15 µm (MV) | an `NCOMP` in the *same* Nwell island, wired to the VDD side |
+| `LU.3` | `NCOMP` outside Nwell | 15 µm (MV) | a `PCOMP` outside Nwell, wired to the VSS side |
+
+**Distance definition.** Euclidean distance from each point on the boundary
+of a subject polygon to the nearest point of a qualifying tap diffusion
+polygon (edge to edge, not to a contact or centre). Layer algebra is the
+PDK's own `main.drc`: `ncomp = Comp & Nplus`, `pcomp = Comp & Pplus`,
+`ntap = ncomp & Nwell`, `ptap = pcomp − Nwell`. The measurement
+Minkowski-sums the taps with an inscribed 128-gon (so a "covered" point is
+truly within range; the error is toward reporting a violation) and bisects
+to 0.005 µm; the report states the resulting error bound.
+
+**Tap identity.** A tap counts only if its extracted net carries the
+required rail's name (connectivity: tap diffusion → Contact → Metal1 → … →
+Metal5, with 34/10 and 81/10 text as names; `VDD`/`vddd` and `VSS`/`vss` are
+the two alias pairs the ERC spec already documents). A tap on the other
+rail, on neither, or on a net carrying both is excluded and counted in
+`tap_identity`; the report also gives the geometry-only worst distance so the
+effect of the exclusion is visible.
+
+**Report.** [`reports/tap-distance.json`](reports/tap-distance.json) records
+the stream SHA-256 and the spec SHA-256, the limits, the maximum distance with
+resolution and error bound, the five worst wells with coordinates, every
+Nwell island's extent and result (coverage boundaries), an uncovered-boundary
+profile at 0.5/1/2/3/4× the limit, and an explicit status for every rule in
+the spec: `pass`, `fail`, `not_applicable` (the triggering geometry — DNWELL
+for `LU.1`/`LU.2`, NAT for `LU.5` — is provably absent) or `unsupported`
+(`LU.7`–`LU.10` guidelines, DRM §14.3.2 I/O latch-up). The overall verdict is
+`pass` only when every rule is decided and none failed; with unsupported
+rules it is at best `incomplete`.
+
+```sh
+python3 layout/digital/tap_distance.py --check    # fresh run == committed report
+python3 layout/digital/tap_distance.py --write    # regenerate (about 20 s)
+npm run test:layout                                    # includes the fixtures
+```
+
+The fixtures (`layout/tests/test_digital_tap_distance.py`) cover a compliant
+arrangement, an over-limit gap, and a nearby tap wired to the wrong supply
+(geometry alone would pass, identity makes it fail). It needs the `klayout`
+Python module, the engine `klt` runs on; `--check` self-skips without it
+unless `--require-tools`.
+
+CI coverage (#458): `npm run check:digital-tap-distance` is part of
+`npm run check:ci` and the PR workflow, where it prints that the module is
+missing and skips on a hosted runner. The nightly layout job in
+`.github/workflows/pdk-nightly.yml` runs the mandatory form,
+`python3 layout/digital/tap_distance.py --check --require-tools`, under
+`if: always()`, so it reports on its own even when an earlier validation step
+failed. Both are read-only and test report freshness (the report follows from
+the current measuring program), not physical compliance.
+
+**Result on the committed stream.** Measured against the MV column, the
+placement does **not** meet `LU.3`/`LU.4`: the worst boundary-to-tap
+distance is 49.73 µm (`LU.4`) and 49.69 µm (`LU.3`) against a 15 µm limit,
+with 35 of 36 Nwell islands over the limit. The same distances sit just inside the LV
+column's 50 µm sub-case, which is consistent with the platform's
+`-distance 100` having been chosen for 3.3 V cells. This is a measurement
+result of the as-built geometry, recorded here without a design change; whether to re-place ties is
+tracked separately in [#449][gf449]. The §14.3.1 column assignment is read from the published
+table and has **not** been confirmed against the controlled DRM (none was
+available; 2026-10-11 follow-up searches of public sources, recorded in
+[DR-0030](../../spec/decision-records/DR-0030-digital-latch-up-source-confirmation-outcome.md),
+found only the unversioned rendered page and a commit-pinned open-PDK
+transcription — a same-day re-check after the open-PDK repositories moved to
+the FOSSi Foundation found the design-manual content byte-identical and still
+unversioned — and the table's `MV` header is not defined in either, so the
+MV reading remains an unconfirmed working interpretation, #486):
+[DR-0029](../../spec/decision-records/DR-0029-digital-latch-up-tie-distance-column-disposition.md)
+records the source reconciliation, the reproduction of this measurement
+(`--check --require-tools` exits 0 because the report is current; the physical
+verdict is still `fail`), the recommended placement remedy and the artifact
+refresh it would require. #449 stays open.
+
 ### LVS
 
-[`layout/digital/lvs.py`](lvs.py) bridges `trng_top.pnr.v` (the as-built,
-post-CTS netlist — not `design/trng_top/trng_top.synth.v`'s pre-place
-mapping) into the black-box SPICE shape `klt extract --abstract-cells`
-already resolves for the layout side, then runs `klt lvs` between the two —
-see the script's own module docstring for the full pipeline and the
-reasoning for a cell-instance-granularity comparison rather than a
-transistor-level one. Result ([`reports/lvs.json`](reports/lvs.json) — the
-**full `klt lvs` envelope** since [#273][gf273], `schema_version`/
-`mismatches`/`power_connectivity`/`body_verification`/`provenance` included,
-where it used to be a five-field digest; this script's own record of how the
-reference netlist was generated keeps its place in the report under
-`reference_generation`, beside rather than shadowing the envelope's own
-`reference` field):
+The [standalone LVS request](trng_top.lvs-request.json) compares
+[`trng_top.extracted.spice`](trng_top.extracted.spice), extracted from the
+routed GDS, against [`trng_top.pnr.v`](trng_top.pnr.v), the as-built Verilog
+after clock-tree synthesis and resizing. Since [#662][gf662], `klt lvs` reads
+the reference directly as `gate-level-verilog` and uses the
+`gf180mcu_fd_sc_mcu9t5v0` library to check power connectivity.
+The [committed report](reports/lvs.json) contains the full comparison and
+records a `match` for power connectivity.
 
-| | | #170 |
+[`lvs.py`](lvs.py) also transcribes the placed Verilog into
+[`trng_top.lvs_reference.spice`](trng_top.lvs_reference.spice).
+[Floorplan composition](../../design/floorplan_netlist.py) reads this SPICE
+file as the reference for its digital region. The report's `reference_generation`
+field includes the counts from this transcription.
+
+The table records earlier runs that used the SPICE reference for standalone LVS.
+
+| | After #187 and #224 | #170 |
 |---|---|---|
 | Verdict | `match` | `mismatch` |
 | Mismatch count | 6 (`error_count: 0`) | 7694 |
@@ -618,7 +819,9 @@ reference netlist was generated keeps its place in the report under
 | `topology` | 6, all severity `warning` | 3497 |
 | Nets (layout / reference) | 2547 / 2547, 2996 matched | 4165 / 7519 |
 | Pins (layout / reference) | 111 / 111 | 109 / 109 |
-| Devices (layout / reference) | 0 / 0 — comparison is cell-instance-granularity (`--abstract-cells`), not transistor-level; see the script's docstring | 0 / 0 |
+| Devices (layout / reference) | 0 / 0 — [cell abstraction](lvs.py) checks wiring between standard-cell pins | 0 / 0 |
+
+#### Power pins in the SPICE reference
 
 **Pin count is 111, not 109, since [#224][gf224].** `vddd`/`vss` are now
 promoted to real top-level `.SUBCKT trng_top` pins on both sides of this
@@ -648,6 +851,8 @@ physical-only tapcell/endcap/filler instances out of the committed DEF's
 `trng_top.pnr.v` while they remain real drawn geometry in the GDS. Both
 sides now carry the same 8594 instances with identical per-master counts
 (verified directly), and the `net.split`/`net.merged` cascade is gone.
+
+#### Clock-load pin history
 
 **What the original 8 residuals were, and what #186 fixed.** Six of the
 original seven `topology` entries were severity `warning`, not `error`:
@@ -704,9 +909,8 @@ rule out a real transistor-level gap either. Filed generically upstream as
 [klayout-tools#1181][klt1181] and tracked here as [#187][gf187] — see
 "Resolved" immediately below for how that upstream chain played out.
 
-`clkload13` is new to *this* clock tree; #170's run had no `inv_8` instance
-at all, which is the module docstring's own point about placement and CTS
-not being byte-reproducible run to run.
+The #170 clock tree had no `inv_8` instance. Placement and CTS can vary
+between runs (see [The one command](#the-one-command)).
 
 **Resolved (2026-09-05): klayout-tools v0.4.0 fixes the `clkload13`
 defect.** [#187][gf187]'s upstream chain
@@ -884,9 +1088,14 @@ moved with it:
   boundary;
 - 265 well/substrate tapcells, 208 endcaps and 5663 fillers, closing every
   row gap;
-- **DRC clean** over the merged GDS — the 149 `nwell.space.1` violations
-  #170 recorded were all the missing fillers, and inserting them closed
-  every one;
+- **DRC clean** over the merged GDS *as of [#171][gf171], against the deck
+  pinned then* — the 149 `nwell.space.1` violations #170 recorded were all
+  the missing fillers, and inserting them closed every one. **That verdict
+  did not survive the klayout-tools 0.9.0 re-target**: `reports/drc.json`
+  now reads `status: violations`, `violation_count: 2737`, every one of them
+  the `comp.tap_distance.{nwell,psub}.mv.1` latch-up tie-distance class the
+  newer deck codes and [#449][gf449]/[#717][gf717] track — recorded as known
+  violations, not exempted. See [Tap distance](#tap-distance);
 - `klt lvs` down from 7694 mismatches to **9**, with power connectivity now
   *inside* the comparison rather than excluded from it, and the whole
   `net.split`/`net.merged` cascade gone;
@@ -903,8 +1112,9 @@ them errors, all traced to one CTS clock-load dummy cell — see
 here). Not an unbounded DRC claim
 either: `klt drc`'s clean verdict is relative to the gf180mcu deck this
 repository pins, which does not model every DRM rule, and this repository
-has no independent check that the tapcell spacing meets the DRM's own
-latch-up tie-spacing requirement — `tapcell -distance 100` is ORFS's gf180
+checks the tapcell spacing against the DRM's own latch-up tie-spacing
+rule only through [Tap distance](#tap-distance), which finds the as-built
+spacing over the 5 V (MV) limit — `tapcell -distance 100` is ORFS's gf180
 platform value, adopted, not derived here. Not an area or power result. Not
 a corner characterization: one implementation corner, and the multi-corner
 sweep the tool does offer cannot yet be scoped to this block's supply; the
@@ -926,15 +1136,23 @@ saying so.
 `klt place-and-route` shells out to an `openroad` binary. There is no
 Homebrew formula and no common Linux-distro package for it, so
 [`../openroad_docker.sh`](../openroad_docker.sh) presents the pinned ORFS
-Docker image as if it were a native `openroad`, and `build.py` puts it on
-`$PATH` only when no native binary is already there (a real local install
-always wins). The pin:
+Docker image as if it were a native `openroad`, and
+`_ensure_openroad_reachable()` puts it on `$PATH` only when no native binary
+is already there (a real local install always wins). That helper lives in
+[`../_klt.py`](../_klt.py) and is the one copy `build.py` and `gen_sdf.py`
+both call. The pin:
 
 | | |
 |---|---|
-| Image | `openroad/orfs:26Q3-296-gda37dce1c` |
-| Digest | `sha256:ebc8142da6d65d1a1e9a528aa2cedcde356243465dd859af8d3ade51075f8cb2` |
+| Image | `openroad/orfs:26Q3-383-g205191eb2` |
+| Digest | `sha256:bb7f31697fb8466ab61852fc796376cc16d9df38f762ccb733218b8a5e55824b` |
 | `openroad -version` inside it | `26Q3-1510-g6cb3f2b704` |
+
+The committed `reports/place_and_route.json` and `reports/sdf_export.json`
+record this same build. An earlier revision of this pin pointed at
+`openroad/orfs:26Q3-296-gda37dce1c` (`sha256:ebc8142d…`), which reports
+`26Q3-1260-g06a5a02279`, not 1510; that mismatch made the nightly
+`gen_sdf.py --check` fail on `engine_version` ([#507][gf507]).
 
 The wrapper bind-mounts the working directory **and** the resolved PDK root
 at their own absolute host paths, because the generated Tcl carries absolute
@@ -942,6 +1160,7 @@ paths for the netlist, the LEF/liberty deck and every output — source ==
 target is what makes those resolve identically on both sides of the container
 boundary.
 
+[gf507]: https://github.com/2AMLogic/gf180-trng/issues/507
 [gf111]: https://github.com/2AMLogic/gf180-trng/issues/111
 [gf145]: https://github.com/2AMLogic/gf180-trng/issues/145
 [gf147]: https://github.com/2AMLogic/gf180-trng/issues/147
@@ -958,6 +1177,11 @@ boundary.
 [gf292]: https://github.com/2AMLogic/gf180-trng/pull/292
 [gf293]: https://github.com/2AMLogic/gf180-trng/issues/293
 [gf273]: https://github.com/2AMLogic/gf180-trng/issues/273
+[gf662]: https://github.com/2AMLogic/gf180-trng/issues/662
+[gf315]: https://github.com/2AMLogic/gf180-trng/issues/315
+[gf709]: https://github.com/2AMLogic/gf180-trng/issues/709
+[gf717]: https://github.com/2AMLogic/gf180-trng/issues/717
+[gf866]: https://github.com/2AMLogic/gf180-trng/issues/866
 [klt1090]: https://github.com/2AMLogic/klayout-tools/issues/1090
 [klt1091]: https://github.com/2AMLogic/klayout-tools/issues/1091
 [klt1092]: https://github.com/2AMLogic/klayout-tools/issues/1092
@@ -973,4 +1197,8 @@ boundary.
 [klt1310]: https://github.com/2AMLogic/klayout-tools/pull/1310
 [klt1488]: https://github.com/2AMLogic/klayout-tools/issues/1488
 [dr3]: ../../spec/decision-records/DR-0003-throughput-defined-at-the-raw-tap.md
+[dr11rate]: ../../spec/decision-records/DR-0011-raw-rate-at-the-measured-starved-cell-jitter-energy.md
 [dr20]: ../../spec/decision-records/DR-0020-fifo-depth-set-to-two-against-power-area-and-streaming.md
+[gf448]: https://github.com/2AMLogic/gf180-trng/issues/448
+[gf-lu]: https://gf180mcu-pdk.readthedocs.io/en/latest/physical_verification/design_manual/drm_14_3_1.html
+[gf449]: https://github.com/2AMLogic/gf180-trng/issues/449

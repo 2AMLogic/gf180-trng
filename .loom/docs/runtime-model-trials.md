@@ -72,6 +72,15 @@ provider. CLI configuration can override upstream endpoints, so use a clean
 CLI profile for reproducible experiments. Paid plan allowance and PAYG prices
 are separate; a harness's cost estimate is not a measured subscription charge.
 
+`zai-flash` also declares `"excludedRoles": ["judge", "curator"]` (#11400):
+Loom never admits Judge or Curator onto it, whatever selected it (a preference
+entry is skipped as `not-admitted(excludedRole)`; a pin, role binding or
+`--profile` is refused with the reason). Because `zai-flash` is the bundled
+default profile, a bare `opencode`/`pi` Judge or Curator binding is refused too
+unless `runtimes.defaultModelProfile` names a profile that does not exclude it.
+Doctor is the role this repo runs GLM-first; see `runtime-adapters.md` §
+"Model-profile role exclusion".
+
 Run in a disposable checkout with `ZAI_API_KEY` already exported:
 
 ```sh
@@ -241,11 +250,11 @@ environment this adapter was built in, so the read/edit/test canary against a
 real model — #8561's last acceptance criterion — was **not** run, and no
 receipt of one was fabricated. It is tracked in **#8606**; the receipt it must
 produce has the same shape as
-[`native-harness-canary-2026-09-19.json`](https://github.com/rjwalters/loom/blob/main/docs/experiments/native-harness-canary-2026-09-19.json).
+[`native-harness-canary-2026-09-19.json`](https://github.com/2AMLogic/loom/blob/main/docs/experiments/native-harness-canary-2026-09-19.json).
 
 What *was* done instead is a **credential-free harness probe** of the real
 2.0.2 binary, recorded verbatim in
-[`docs/experiments/kimi-harness-probe-2026-09-22.json`](https://github.com/rjwalters/loom/blob/main/docs/experiments/kimi-harness-probe-2026-09-22.json):
+[`docs/experiments/kimi-harness-probe-2026-09-22.json`](https://github.com/2AMLogic/loom/blob/main/docs/experiments/kimi-harness-probe-2026-09-22.json):
 every claim this section makes about the CLI's flag surface, env family,
 model-selection routes and exit codes is an observation in that file. It is
 deliberately *not* filed as a canary — it proves the adapter targets the CLI
@@ -426,9 +435,13 @@ says its allowance ran out. This is deliberately **post-hoc**, not live
 interception: a native harness spawn `exec`s the child to preserve PID/signal
 parity for the reaper and role runner, so no Loom process survives to watch
 the stream — the same shape `sweep_registry`'s Codex health bridge and
-`worker_spawn::launch_outcome` already use. The cost, stated plainly: the mark
-lands when the run exits rather than the moment it fails, and a run whose
-output Loom never retains is never ingested. Four guards keep it from marking
+`worker_spawn::launch_outcome` already use. For a daemon-dispatched sweep the
+reaper also tails that same log on every tick while the run is still live
+(`api_keys_pool::live_watch`, #11286) and marks an **exhaustion** the moment
+the provider's words reach the log, so concurrent spawns stop landing on the
+empty seat; a rate limit is still marked only at exit, because the harnesses
+retry it in-process and often succeed. Role ticks and hand launches are marked
+at exit, and a run whose output Loom never retains is never ingested. Four guards keep it from marking
 a healthy account — only a pool-selected credential (never an operator's
 one-off `export`), only from Loom's own `# LOOM_LAUNCH` record, never from an
 exit-0 run, and never from an auth failure (below).
@@ -447,6 +460,20 @@ documentation. The captured `provider.auth`/401 event above is real (OpenCode
 *exhaustion* string has been captured yet**, so those rows remain documented
 shapes and a unit test keeps that labelling honest. Fold each new capture in
 as it is observed.
+
+*Reset-aligned cooldowns (#11286).* An automatic mark (log ingest, in-run
+watch, or the egress proxy) lasts until, in order: a reset instant the
+provider printed (a JSON `reset_at`-style field, `retry-after`, or a prose
+`… will reset at <timestamp>`; a timezone-less timestamp is read as UTC, the
+late side for providers east of UTC); else, for an exhaustion, the account's
+declared plan window — `api-keys limit <provider> <name> --exhaustion-window
+7d` for a weekly-capped Z.ai seat; else the old defaults (6 h exhausted, 60 s
+rate-limited). A parsed instant in the past or more than 8 days out is
+ignored. These shapes are generic HTTP conventions, **not** captures from a
+real exhausted Z.ai seat — the tests that exercise them are labelled
+synthetic. `--plan-token-limit <tokens>` declares the plan's allowance per
+window; it is exported (`loom.pool.plan_token_limit`) for the dashboard's
+utilization figure and is not enforced.
 
 *Model-class scoping.* `--model-class <model-id>` (e.g. `glm-5.3-flash`, an
 `#effort` suffix is stripped) scopes a mark to one allowance, mirroring the
@@ -467,6 +494,16 @@ and no cooldown. A pool whose every account is at its cap fails closed at `78`
 with a diagnostic naming the cap. An account with no declared cap is
 unbounded, exactly as before #8424.
 
+A cap can also be declared in config —
+`runtimes.apiKeyLimits.<provider>.<account>.maxConcurrent`, with
+`exhaustionWindowSecs` beside it (#14932) — so a metered key's spend governor
+is reviewable and survives a rebuilt host. It is read from the calling
+workspace's resolved config; with both sources declaring a limit the stricter
+(smaller) cap wins and the config window wins; a malformed block withholds
+that provider's accounts like an unreadable `.limits.json`. `api-keys list`
+reports each limit's source. Full contract:
+[`configuring-resources.md`](configuring-resources.md) § Layer 4.
+
 In-flight holds are counted as one lease file per live spawn under
 `<provider>/.inflight/<account>/`, keyed on the spawning PID — which, because
 the spawn `exec`s, *is* the harness's PID for the whole run, so a lease is
@@ -476,6 +513,16 @@ default 4h). Unlike `.disabled`/`.bad_accounts.json`/`.limits.json` — which
 encode operator decisions and therefore fail *closed* — an unusable lease
 store degrades **open** and the spawn proceeds uncapped: a broken counter
 directory must not become an outage.
+
+A role draw checks the same cap before it picks, and a dispatching role tick
+also **reserves** the slot it picks (#14983): one file under
+`<provider>/.reserved/`, written under the same lock the selection counts
+under. A tick admits several runs of a role before any of them has started,
+and without the hold every one of those draws saw the last slot free. The
+launch's own selection ignores reservations and retires one when it takes its
+lease; a reservation no launch takes stops counting when the daemon that wrote
+it exits or after `LOOM_API_KEY_RESERVATION_STALE_SECS` (default 120). Sweep
+and phase dispatch do not reserve. This store degrades open too.
 
 **Syncing from an external secret source (#8511).** Everything above is a
 *per-host* registry an operator populates by running `add` on that host. That
@@ -717,8 +764,7 @@ it binds `opencode` as well as `pi`). Nothing is copied into
      "preference": ["claude", "codex", {"runtime": "pi", "modelProfile": "quick-cerebras"}],
      "backstopCeiling": {
        "maxConcurrent": 2,          // most concurrent metered dispatches this HOST may hold
-       "appliesFrom": 2,            // first tier the ceiling governs; here, the preset
-       "minComplexity": "routine"   // optional: keep trivia off the metered tap
+       "appliesFrom": 2             // first tier the ceiling governs; here, the preset
      }
    }
    ```
@@ -789,7 +835,7 @@ A metered key is one credential shared across every fleet host, so no per-host
 mechanism can bound its aggregate spend; the decision on how that ceiling is
 imposed (provider-side hard ceiling first, observability-backend aggregation as a
 scoped fallback) is recorded in
-[`ADR-0020`](https://github.com/rjwalters/loom/blob/main/docs/adr/0020-fleet-metered-spend-ceiling.md).
+[`ADR-0020`](https://github.com/2AMLogic/loom/blob/main/docs/adr/0020-fleet-metered-spend-ceiling.md).
 
 **Kimi keeps its usage off the stdout stream entirely (issue #8564).** Unlike Pi
 and OpenCode, `kimi --output-format stream-json` carries **no** token counters:
@@ -843,7 +889,7 @@ Sources: [Pi](https://github.com/earendil-works/pi/tree/main/packages/coding-age
 [Z.ai OpenCode setup](https://docs.z.ai/devpack/tool/opencode),
 [OpenCode CLI](https://opencode.ai/docs/cli/).
 
-The [2026-09-19 canary receipt](https://github.com/rjwalters/loom/blob/main/docs/experiments/native-harness-canary-2026-09-19.json)
+The [2026-09-19 canary receipt](https://github.com/2AMLogic/loom/blob/main/docs/experiments/native-harness-canary-2026-09-19.json)
 records CLI versions, observed model/provider IDs, token counters, event hashes
 and independent results. Pi passed; OpenCode initially selected the wrong
 working directory under stale `PWD`, then passed after explicit directory

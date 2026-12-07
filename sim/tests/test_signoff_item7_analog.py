@@ -1,15 +1,16 @@
 """Item 7 (analog) publication gate: stale, partial or failing evidence is rejected."""
 
 import copy
-import importlib.util
 import json
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-spec = importlib.util.spec_from_file_location("signoff_check", ROOT / "signoff" / "check.py")
-check = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(check)
+if str(ROOT) not in sys.path:
+    sys.path.append(str(ROOT))
+from sim.tools.pathload import load_module_from_path  # noqa: E402  (#553)
+check = load_module_from_path("signoff_check", ROOT / "signoff" / "check.py")
 
 
 class Item7AnalogPublication(unittest.TestCase):
@@ -33,7 +34,7 @@ class Item7AnalogPublication(unittest.TestCase):
 
     def test_body_bias_must_be_stated_as_the_envelope_says(self):
         pub = copy.deepcopy(self.pub)
-        pub["body_bias_status"] = "biased"
+        pub["body_bias_status"] = "unbiased"
         self.assertTrue(any("body_bias" in p for p in check.item7_analog_problems(pub, self.env)))
 
     def test_failed_partial_or_one_sided_run_rejected(self):

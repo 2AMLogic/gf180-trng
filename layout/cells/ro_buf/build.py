@@ -75,7 +75,6 @@ a reason unrelated to its own geometry.
 
 from __future__ import annotations
 
-import argparse
 import os
 import sys
 
@@ -86,7 +85,8 @@ sys.path.insert(0, os.path.abspath(_TESTCELL_DIR))
 _CELLS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.abspath(_CELLS_DIR))
 
-from gdsii import Label, Rect, write_gds  # noqa: E402
+from _build_cli import gds_file, make_check, make_main  # noqa: E402
+from gdsii import Label, Rect, add_implants, add_taps, write_gds  # noqa: E402
 from _geometry import PAD_H, _narrow, _pad  # noqa: E402
 
 # --------------------------------------------------------------------------- #
@@ -254,7 +254,18 @@ def build_shapes() -> tuple[list[Rect], list[Label]]:
 
 
 def gds_path() -> str:
-    return os.path.join(CELL_DIR, f"{TOP_CELL}.gds")
+    return gds_file(CELL_DIR, TOP_CELL)
+
+
+def _with_taps(rects: list[Rect]) -> list[Rect]:
+    """Add the Nwell (vdd) and substrate (vss) taps off the right-hand pads."""
+    ny0, ny1 = _pad(Y_NMOS)
+    py0, py1 = _pad(Y_PMOS)
+    return add_taps(
+        rects,
+        nwell_tap=("right", (X_GATE1 + 0.14, py0 + 0.01, X_GATE1 + 0.56, py1 - 0.01)),
+        psub_tap=("right", (X_GATE1 + 0.14, ny0 + 0.01, X_GATE1 + 0.56, ny1 - 0.01)),
+    )
 
 
 def build(path: str | None = None) -> bytes:
@@ -262,48 +273,22 @@ def build(path: str | None = None) -> bytes:
     return write_gds(
         path or gds_path(),
         library_name=TOP_CELL,
-        structures=[(TOP_CELL, rects, labels)],
+        structures=[(TOP_CELL, _with_taps(add_implants(rects)), labels)],
     )
 
 
-def check() -> int:
-    path = gds_path()
-    shown = os.path.relpath(path, os.getcwd())
-    if not os.path.exists(path):
-        print(f"MISSING: {shown} -- run `python3 layout/cells/ro_buf/build.py`")
-        return 1
-    scratch = path + ".check"
-    try:
-        rebuilt = build(scratch)
-    finally:
-        if os.path.exists(scratch):
-            os.remove(scratch)
-    with open(path, "rb") as handle:
-        committed = handle.read()
-    if rebuilt != committed:
-        print(
-            f"STALE: {shown} does not match build.py "
-            f"({len(committed)} bytes committed, {len(rebuilt)} rebuilt) -- "
-            f"run `python3 layout/cells/ro_buf/build.py`"
-        )
-        return 1
-    print(f"ok: {shown}")
-    return 0
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument(
-        "--check",
-        action="store_true",
-        help="verify the committed .gds matches this script, and exit",
-    )
-    args = parser.parse_args(argv)
-    if args.check:
-        return check()
-    build()
-    print(f"wrote {gds_path()}")
-    return 0
+# The check/CLI tail is the shared one (`_build_cli.py`, #589);
+# `layout/verify.py`'s `_STALENESS_CHECKS` calls this module's `check()`
+# with no arguments.
+check = make_check(
+    gds_path=gds_path, build=build, script="layout/cells/ro_buf/build.py"
+)
+main = make_main(
+    check=check,
+    gds_path=gds_path,
+    build=build,
+    description=__doc__.splitlines()[0],
+)
 
 
 if __name__ == "__main__":

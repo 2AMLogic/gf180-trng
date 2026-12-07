@@ -89,7 +89,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _record_parsing import format_corner, parse_corner  # noqa: E402
+from _record_parsing import (  # noqa: E402
+    current_records,
+    latest_current_record,
+    format_corner,
+    iter_result_seed_summaries,
+    parse_corner,
+    parse_status,
+    parse_result_values,
+)  # noqa: E402
 from jitter_energy_law import KB, INJECTED_DENSITY, derive_a  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -97,6 +105,17 @@ RECORDS = REPO_ROOT / "sim" / "records"
 
 #: The long-window starved-cell family this script reads.
 JITTER_GLOB = "*-ro-ring5-starved-jitter-long-*.md"
+#: The reduced-supply family (issue #831): the same bench at 3.30 / 2.97 V. It is a
+#: DISTINCT family -- ``JITTER_GLOB`` does not match it -- so the corner mean above
+#: (the published 10.932 / 23.255) and :func:`sizing_constant` never see these records.
+REDSUP_GLOB = "*-ro-ring5-starved-jitter-redsup-*.md"
+#: Same-corner comparator for each reduced-supply point: the committed record at the
+#: nearest higher supply the long-window family measures there.
+REDSUP_COMPARATOR = {
+    "ss/125/3.30": "ss/125/3.63", "ss/125/2.97": "ss/125/3.63",
+    "ff/-40/3.30": "ff/-40/3.63", "ff/-40/2.97": "ff/-40/3.63",
+    "tt/27/2.97": "tt/27/3.30",
+}
 #: The per-corner device-noise record that scales the fixed injection to a
 #: physical one, exactly as jitter_energy_law.py does for the plain cell.
 NOISE_GLOB = "*-rostage-noise-*.md"
@@ -118,12 +137,24 @@ PLAIN_TB_MANIFEST = REPO_ROOT / "sim" / "tb" / "ro-inv-05stage-jitter" / "tb.jso
 #: and still rejects the ~30x-too-tight signature of the array-sanity run.
 SPREAD_TOLERANCE = 3.0
 
-_MEAN = re.compile(
-    r"^- `([a-z0-9_]+)`:\s*mean\s+(-?[\d.]+(?:e[-+]?\d+)?)\s+over\s+(\d+)\s+seeds"
-    r"\s*\(sd\s+(-?[\d.]+(?:e[-+]?\d+)?)",
-    re.M,
-)
-_SINGLE = re.compile(r"^- `([a-z0-9_]+)`:\s*(-?[\d.]+(?:e[-+]?\d+)?)\s*$", re.M)
+#: The corner whose OWN asymptotic constant sizes the shipped array.
+#: ``DR-0011-raw-rate-at-the-measured-starved-cell-jitter-energy`` §2 selects
+#: ``a_asym`` at this corner (7.32), not the three-corner asymptotic mean
+#: (11.77) and not any lag-1 figure, because "the corner that binds should
+#: supply its own constant". It was the entropy-binding corner when that
+#: record was written. ``DR-0015`` has since moved the entropy-binding corner
+#: to ``ss``/+125 C/3.63 V, where this family has no record; the value here
+#: remains the SELECTED constant because it is also the smallest asymptotic
+#: ``a`` measured at any corner, which :func:`sizing_constant` reports and
+#: ``sim/tools/array_sizing.py --check`` enforces.
+SIZING_CONSTANT_CORNER = "ss/-40/3.63"
+
+#: The entropy-binding corner per ``DR-0015``. Its measured asymptotic ``a``
+#: (8.42, issue #628) is REPORTED beside the stated constant and never
+#: substituted for it: the operator ruled (issue #628, 2026-10-15) to keep
+#: :data:`SIZING_CONSTANT_CORNER` as the sizing constant and not to raise any
+#: published margin or rate ceiling from one eight-seed record.
+BINDING_CORNER = "ss/125/3.63"
 
 
 class RecordError(RuntimeError):
@@ -135,17 +166,21 @@ class Record:
 
     def __init__(self, path: Path) -> None:
         text = path.read_text()
+        self._text = text
         self.path = path
         self.stem = path.stem
         self.values: dict[str, float] = {}
         self.sd: dict[str, float] = {}
         self.seeds = 1
-        for m in _SINGLE.finditer(text):
-            self.values[m.group(1)] = float(m.group(2))
-        for m in _MEAN.finditer(text):
-            self.values[m.group(1)] = float(m.group(2))
-            self.seeds = int(m.group(3))
-            self.sd[m.group(1)] = float(m.group(4))
+        self.values.update(
+            parse_result_values(text, label=self.stem, error_cls=RecordError)
+        )
+        for key, summary in iter_result_seed_summaries(
+            text, label=self.stem, error_cls=RecordError
+        ):
+            self.values[key] = summary.mean
+            self.seeds = summary.n_seeds
+            self.sd[key] = summary.sd
         self.process, self.temp_c, self.vdd = parse_corner(
             text, label=self.stem, error_cls=RecordError
         )
@@ -155,11 +190,28 @@ class Record:
     def corner(self) -> str:
         return format_corner(self.process, self.temp_c, self.vdd)
 
+    @property
+    def status(self) -> str:
+        """Frontmatter lifecycle (``valid``/``superseded``), parsed on demand
+        (only the loaders that select evidence read it); a missing or unknown
+        value raises ``RecordError`` naming the record."""
+        return parse_status(self._text, label=self.stem, error_cls=RecordError)
+
     def spread(self, key: str) -> float | None:
         """Relative seed-to-seed standard deviation of ``key``, or None."""
         if key not in self.sd or not self.values.get(key):
             return None
         return self.sd[key] / abs(self.values[key])
+
+
+def load_family(glob: str, *, include_superseded: bool = False) -> list[Record]:
+    """Records matching ``glob``, chronologically; ``status: superseded``
+    ones are excluded unless ``include_superseded`` requests an explicit
+    historical read (issue #425). Older records that remain ``status: valid``
+    are always returned."""
+    return current_records(
+        RECORDS, glob, make=Record, include_superseded=include_superseded,
+        error_cls=RecordError)
 
 
 def window_geometry(manifest_path: Path = TB_MANIFEST) -> tuple[int, int]:
@@ -213,8 +265,7 @@ def reference_spread(lag: int, n_periods: int) -> tuple[float, int, int]:
     """
     _, ref_periods = window_geometry(PLAIN_TB_MANIFEST)
     spreads = []
-    for path in sorted(RECORDS.glob(PLAIN_GLOB)):
-        rec = Record(path)
+    for rec in load_family(PLAIN_GLOB):
         got = rec.spread(f"sigma_{lag}")
         if got is not None:
             spreads.append(got)
@@ -409,7 +460,7 @@ class Point:
         return self.rec.spread("sigma_1")
 
 
-def load_variants_by_glob(variants, corner: str, factory):
+def load_variants_by_glob(variants, corner: str, factory, *, include_superseded: bool = False):
     """Load one ``factory``-built object per entry of a ``VARIANTS``-style
     sequence of ``(label, glob, *rest)`` tuples, filtered to records at
     ``corner`` that carry a ``sigma_1``.
@@ -428,25 +479,26 @@ def load_variants_by_glob(variants, corner: str, factory):
     value (measurements come back "no data"), so it never reaches the filter
     below in the first place -- it is the ``"sigma_1" not in rec.values``
     check that excludes it, not any special-casing of failure.
+
+    Records whose frontmatter says ``status: superseded`` are dropped before
+    the latest is chosen (issue #427), so a superseded record that sorts last
+    is never compared, and a variant with only superseded records at
+    ``corner`` is missing evidence (``RecordError``). Every matched record
+    must carry a readable ``status:``. ``include_superseded=True`` is the
+    explicit historical read.
     """
     out = []
     for label, glob, *rest in variants:
-        matches = []
-        for path in sorted(RECORDS.glob(glob)):
-            rec = Record(path)
-            if rec.corner != corner or "sigma_1" not in rec.values:
-                continue
-            matches.append(rec)
-        if not matches:
-            raise RecordError(
-                f"variant {label!r}: no sim/records/{glob} record at {corner} carries a "
-                "sigma_1, so this variant cannot be compared"
-            )
-        out.append(factory(label, matches[-1], *rest))
+        rec = latest_current_record(
+            RECORDS, glob, make=Record, corner=corner, requires=("sigma_1",),
+            include_superseded=include_superseded, error_cls=RecordError,
+            context=f"variant {label!r}: ", hint=", so this variant cannot be compared",
+        )
+        out.append(factory(label, rec, *rest))
     return out
 
 
-def load_points() -> tuple[list[Point], list[str]]:
+def load_points(*, include_superseded: bool = False) -> tuple[list[Point], list[str]]:
     """``(points, skipped)`` -- one Point per usable record, plus the stems of
     any record in the family that carries no data.
 
@@ -454,11 +506,18 @@ def load_points() -> tuple[list[Point], list[str]]:
     invalid run that is never recorded is one the next person re-derives), but
     it has no numbers to derive anything from, so it is named and skipped
     rather than crashing the derivation for the corners that did complete.
+
+    ``status: superseded`` jitter and noise records are dropped before the
+    per-corner noise map is built, so a superseded record can never win a
+    corner; ``include_superseded`` is the explicit historical read.
     """
-    jitter = [Record(p) for p in sorted(RECORDS.glob(JITTER_GLOB))]
+    jitter = load_family(JITTER_GLOB, include_superseded=include_superseded)
     if not jitter:
         raise RecordError(f"no sim/records/{JITTER_GLOB} records found")
-    noise = {r.corner: r for r in (Record(p) for p in sorted(RECORDS.glob(NOISE_GLOB)))}
+    noise = {
+        r.corner: r
+        for r in load_family(NOISE_GLOB, include_superseded=include_superseded)
+    }
     discarded, n_periods = window_geometry()
     points, skipped = [], []
     for rec in jitter:
@@ -480,27 +539,142 @@ def load_points() -> tuple[list[Point], list[str]]:
     return points, skipped
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="starved_cell_jitter_energy.py",
-        description="Derive a = kappa^2 P / (kB T) for the shipped starved delay cell.",
-    )
-    parser.add_argument(
-        "--check",
-        action="store_true",
-        help="exit non-zero if any record's seed spread is inconsistent with its "
-        "window length (the settling-drift signature this family exists to avoid)",
-    )
-    args = parser.parse_args(argv)
-
-    try:
-        points, skipped = load_points()
-        a_plain, a_lo, a_hi = derive_a()
-    except Exception as exc:  # noqa: BLE001 - reported, never swallowed
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
-
+def load_reduced_supply_points(*, include_superseded: bool = False) -> list[Point]:
+    """One Point per reduced-supply record (issue #831), scaled with the device-noise
+    record at the same corner exactly as :func:`load_points` does. Raises
+    :class:`RecordError` for a record without a same-corner noise record."""
+    noise = {r.corner: r for r in load_family(NOISE_GLOB, include_superseded=include_superseded)}
     discarded, n_periods = window_geometry()
+    points = []
+    for rec in load_family(REDSUP_GLOB, include_superseded=include_superseded):
+        n = noise.get(rec.corner)
+        if n is None:
+            raise RecordError(f"{rec.stem}: no {NOISE_GLOB} record at {rec.corner}")
+        points.append(Point(rec, n, discarded, n_periods))
+    return points
+
+
+def report_reduced_supply(points: list[Point], reduced: list[Point], ref_1: float) -> None:
+    """Print each reduced-supply ``a`` beside the stated mean and the same-corner comparator."""
+    stated_asym = sum(p.a(p.kappa2_asym) for p in points) / len(points)
+    stated_lag1 = sum(p.a(p.kappa2_lag1) for p in points) / len(points)
+    by_corner = {p.rec.corner: p for p in points}
+    print(f"\nreduced-supply records (issue #831; NOT in the corner mean): stated "
+          f"a_asym {stated_asym:.3f}, a_lag1 {stated_lag1:.3f}")
+    hdr = (f"  {'corner':<12} {'a_asym':>8} {'a_lag1':>8} {'/stated':>8} {'comparator':<12} "
+           f"{'cmp a_asym':>10} {'ratio':>6} {'spread_1':>9} {'ref':>7} {'drift win':>10}")
+    print(hdr)
+    for r in reduced:
+        cmp_corner = REDSUP_COMPARATOR.get(r.rec.corner)
+        c = by_corner.get(cmp_corner) if cmp_corner else None
+        a_as, a_l1 = r.a(r.kappa2_asym), r.a(r.kappa2_lag1)
+        got = r.measured_spread_1
+        print(f"  {r.rec.corner:<12} {a_as:8.3f} {a_l1:8.3f} {a_as / stated_asym:8.3f} "
+              f"{(cmp_corner or 'n/a'):<12} "
+              + (f"{c.a(c.kappa2_asym):10.3f} {a_as / c.a(c.kappa2_asym):6.3f}" if c else f"{'n/a':>10} {'n/a':>6}")
+              + f" {100 * (got or 0):8.2f}% {100 * ref_1:6.2f}% {r.drift_window_ppm:9.0f}p")
+
+
+class SizingConstant:
+    """The array-sizing jitter-energy constant, with its provenance.
+
+    ``value`` is ``a`` from the asymptotic slope (``kappa2_asym``) at
+    :data:`SIZING_CONSTANT_CORNER`; ``stem`` names the record it came from;
+    ``by_corner`` holds every measured corner's asymptotic ``a``, so a caller
+    can show that the selected value is the smallest of them rather than
+    assert it. ``binding_corner`` / ``binding_value`` / ``binding_stem``
+    report the asymptotic ``a`` at :data:`BINDING_CORNER` (``None`` when no
+    record measures it); they are informational and do not change ``value``.
+    """
+
+    def __init__(self, value: float, corner: str, stem: str,
+                 by_corner: dict[str, float],
+                 binding_corner: str | None = None,
+                 binding_value: float | None = None,
+                 binding_stem: str | None = None) -> None:
+        self.value = value
+        self.corner = corner
+        self.stem = stem
+        self.by_corner = by_corner
+        self.binding_corner = binding_corner
+        self.binding_value = binding_value
+        self.binding_stem = binding_stem
+
+    @property
+    def smallest_corner(self) -> str:
+        return min(self.by_corner, key=self.by_corner.__getitem__)
+
+    @property
+    def is_smallest(self) -> bool:
+        # Fail closed on a NaN anywhere: ``min`` is order-dependent when a
+        # NaN is present (``nan < x`` and ``x < nan`` are both False), so a
+        # NaN at another corner could otherwise hide behind dict order and
+        # leave an unfounded "smallest" claim standing.
+        values = list(self.by_corner.values())
+        if any(math.isnan(v) for v in values):
+            return False
+        return self.by_corner[self.corner] <= min(values)
+
+
+def sizing_constant(points: list[Point] | None = None,
+                    corner: str = SIZING_CONSTANT_CORNER) -> SizingConstant:
+    """Derive the array-sizing constant from committed starved-cell records.
+
+    Selects the asymptotic ``a`` at ``corner`` -- by corner identity, never by
+    taking a mean, a minimum or a lag-1 figure -- per
+    ``DR-0011-raw-rate-at-the-measured-starved-cell-jitter-energy`` §2. Where
+    the family holds more than one record at that corner, the newest wins
+    (records load chronologically), which is the convention every other
+    reader of ``sim/records/`` follows.
+
+    Fails closed: raises :class:`RecordError` when the family is missing, when
+    no usable record measures ``corner``, or when the derived value is not a
+    positive finite number. A sizing constant that cannot be derived is a
+    ``--check`` failure for the caller, not a default to fall back on.
+
+    The binding corner's own ``a`` is reported alongside (see
+    :data:`BINDING_CORNER`); a missing binding record leaves it ``None``
+    rather than failing, since it does not feed the sizing.
+    """
+    if points is None:
+        points, _skipped = load_points()
+    by_corner: dict[str, float] = {}
+    chosen: Point | None = None
+    binding: Point | None = None
+    for p in points:
+        by_corner[p.rec.corner] = p.a(p.kappa2_asym)
+        if p.rec.corner == corner:
+            chosen = p
+        if p.rec.corner == BINDING_CORNER:
+            binding = p
+    if chosen is None:
+        raise RecordError(
+            f"no usable sim/records/{JITTER_GLOB} record at {corner}, the corner "
+            "DR-0011-raw-rate-at-the-measured-starved-cell-jitter-energy §2 takes "
+            "the sizing constant from"
+        )
+    value = by_corner[corner]
+    if not (math.isfinite(value) and value > 0):
+        raise RecordError(f"{chosen.rec.stem}: asymptotic a = {value!r} is not a positive finite number")
+    if binding is None:
+        return SizingConstant(value, corner, chosen.rec.stem, by_corner)
+    return SizingConstant(value, corner, chosen.rec.stem, by_corner,
+                          BINDING_CORNER, by_corner[BINDING_CORNER],
+                          binding.rec.stem)
+
+
+def spread_within_tolerance(point: Point, ref_1: float) -> bool:
+    """Whether the measured lag-1 spread falls within the reference tolerance."""
+    spread = point.measured_spread_1
+    if not spread:
+        return False
+    return 1 / SPREAD_TOLERANCE <= spread / ref_1 <= SPREAD_TOLERANCE
+
+
+def _report_tables(
+    points: list[Point], skipped: list[str], a_plain: float, a_lo: float, a_hi: float,
+    discarded: int, n_periods: int,
+) -> None:
     print(
         f"shipped starved cell, 5-stage ring, window = {n_periods} periods opened "
         f"{discarded} periods after start-up\n"
@@ -533,6 +707,9 @@ def main(argv: list[str] | None = None) -> int:
         f"{points[0].sigma[1] * math.sqrt(L):11.4e}" for L in lags
     ))
 
+
+def _report_method_diagnostics(points: list[Point], n_periods: int) -> float:
+    """Print the diagnostics and return the lag-1 reference used in the report."""
     print("\nmethod diagnostics (issue #46)")
     ref_1, ref_n, ref_periods = reference_spread(1, n_periods)
     ana_1 = analytic_spread(1, n_periods)
@@ -546,12 +723,9 @@ def main(argv: list[str] | None = None) -> int:
         f"  {'corner':<15} {'drift pre':>11} {'drift win':>11} {'spread_1':>9} {'ref':>9} "
         f"{'ratio':>7} {'16-per a':>9} {'16-per expon':>13}"
     )
-    ok = True
     for p in points:
         got = p.measured_spread_1
         ratio = (got / ref_1) if got else float("nan")
-        if got is None or not (1 / SPREAD_TOLERANCE <= ratio <= SPREAD_TOLERANCE):
-            ok = False
         print(
             f"  {p.rec.corner:<15} {p.drift_startup_ppm:10.0f}p {p.drift_window_ppm:10.0f}p "
             f"{100 * (got or 0):8.2f}% {100 * ref_1:8.2f}% {ratio:7.2f} "
@@ -565,7 +739,10 @@ def main(argv: list[str] | None = None) -> int:
         "  '16-per' columns are the SAME run measured the way the sanity run measured\n"
         "  it: 16 periods, window opened at the second edge."
     )
+    return ref_1
 
+
+def _report_summary(points: list[Point], a_plain: float) -> None:
     mean_lag1 = sum(p.a(p.kappa2_lag1) for p in points) / len(points)
     mean_asym = sum(p.a(p.kappa2_asym) for p in points) / len(points)
     print(
@@ -576,9 +753,73 @@ def main(argv: list[str] | None = None) -> int:
         f"a (asymptotic slope over lags {points[0].tail_lags}): mean {mean_asym:.3f}  ->  "
         f"{mean_asym / a_plain:.2f}x the plain cell's {a_plain:.2f}"
     )
+    try:
+        sel = sizing_constant(points)
+    except RecordError as exc:
+        print(f"array-sizing constant: NOT DERIVABLE -- {exc}")
+    else:
+        print(
+            f"array-sizing constant (DR-0011-raw-rate-at-the-measured-starved-cell-"
+            f"jitter-energy §2: asymptotic a at {sel.corner}, not a mean): "
+            f"{sel.value:.3f} from {sel.stem}; smallest measured asymptotic a is at "
+            f"{sel.smallest_corner}. sim/tools/array_sizing.py --check holds its stated "
+            f"constant to this value."
+        )
+        if sel.binding_value is not None:
+            print(
+                f"binding corner (DR-0015) {sel.binding_corner}: asymptotic a = "
+                f"{sel.binding_value:.3f} from {sel.binding_stem}, "
+                f"{sel.binding_value / sel.value:.2f}x the stated constant; reported "
+                f"only -- the stated constant and the published margin and rate "
+                f"ceiling are not raised from it (issue #628)."
+            )
+
+
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="starved_cell_jitter_energy.py",
+        description="Derive a = kappa^2 P / (kB T) for the shipped starved delay cell.",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="exit non-zero if any record's seed spread is inconsistent with its "
+        "window length (the settling-drift signature this family exists to avoid)",
+    )
+    parser.add_argument(
+        "--reduced-supply",
+        action="store_true",
+        help="also print the reduced-supply records (issue #831) beside the stated "
+        "constant and the same-corner comparator; with --check they are gated too",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    try:
+        points, skipped = load_points()
+        a_plain, a_lo, a_hi = derive_a()
+    except Exception as exc:  # noqa: BLE001 - reported, never swallowed
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    discarded, n_periods = window_geometry()
+    _report_tables(points, skipped, a_plain, a_lo, a_hi, discarded, n_periods)
+    ref_1 = _report_method_diagnostics(points, n_periods)
+
+    reduced: list[Point] = []
+    if args.reduced_supply:
+        try:
+            reduced = load_reduced_supply_points()
+        except RecordError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
+        report_reduced_supply(points, reduced, ref_1)
+    _report_summary(points, a_plain)
 
     if args.check:
-        if not ok:
+        if not all(spread_within_tolerance(p, ref_1) for p in (*points, *reduced)):
             print(
                 f"\nFAIL: at least one record's lag-1 seed spread is more than "
                 f"{SPREAD_TOLERANCE:g}x away from the {100 * ref_1:.2f}% a genuine "

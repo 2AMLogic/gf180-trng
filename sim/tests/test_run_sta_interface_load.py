@@ -54,6 +54,31 @@ sys.path.insert(0, str(TB_DIR))
 
 import run_sta  # noqa: E402
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _committed_pins_are_top_edge() -> bool:
+    """Does the committed `interregion.json` route any `digital` endpoint
+    around the east flank (a top-edge pin), rather than straight into the
+    `combiner_sampler | digital` channel (a bottom-edge pin)?
+
+    `layout/digital/build.py` sends no `io.pin_constraints`, so which edge
+    OpenROAD's `place_pins` lands these six on is a property of the
+    place-and-route run; `layout/floorplan/interregion.py` routes both
+    (gf180-trng#315). Reading the committed report keeps that out of the
+    pinned table below, which is about C/R arithmetic, not about geometry
+    this file gets to assume.
+    """
+    report = json.loads(
+        (REPO_ROOT / "layout" / "floorplan" / "reports" / "interregion.json")
+        .read_text()
+    )
+    return any(
+        endpoint.get("anchor") == "digital_pin_top"
+        for route in report["routes"]
+        for endpoint in route["endpoints"]
+    )
+
 
 #: Just enough of a liberty header for ``liberty_slew_convention()``. The real
 #: decks declare all three (30/70 % thresholds, derate 0.5); these tests use
@@ -186,27 +211,77 @@ class DigitalFacingTrunksTests(unittest.TestCase):
 
 
 class InterfaceTrunkArithmeticTests(unittest.TestCase):
-    """Cross-check `InterfaceTrunk`'s derived properties against DR-0025's
-    own worked numbers for the real, committed six trunks (spec/decision-
-    records/DR-0025-full-chip-pex-scope.md's table), not just against the
-    formula restated."""
+    """Cross-check `InterfaceTrunk`'s derived properties against the worked
+    numbers a decision record quotes for the real, committed six trunks, not
+    just against the formula restated.
 
-    def test_matches_dr0025_estimates_for_the_committed_six(self):
-        # (net, DR-0025's own quoted estimate C in fF, R in ohm)
+    The numbers track the committed geometry, not a spec limit. DR-0025's
+    table (spec/decision-records/DR-0025-full-chip-pex-scope.md) is the
+    depth-8 snapshot; DR-0027 re-dated it for #256's regeneration, DR-0028
+    added the top-edge legs, and DR-0034 re-dated both for #803's stacked
+    floorplan. The pinned values here are DR-0035's table
+    (spec/decision-records/DR-0035-digital-facing-trunk-estimates-follow-
+    the-bottom-edge-pins.md), measured on the place-and-route #866 re-ran
+    under the toolchain `.github/workflows/pdk-nightly.yml` installs. A
+    future change to any of these trunks fails here and is re-dated by a new
+    record. Do not widen the tolerance."""
+
+    def test_matches_dr0035_estimates_for_the_committed_six(self):
+        # (net, C in fF, R in ohm; the bottom-edge pin geometry of #866,
+        # DR-0035's table. DR-0027's, DR-0028's and DR-0034's figures are
+        # earlier geometries and stay as written)
         expected = {
-            "raw_bit": (30.8, 157),
-            "raw_valid": (26.2, 134),
-            "clk": (20.7, 106),
-            "ring_bit1": (20.1, 103),
-            "rst_n": (19.9, 102),
-            "ring_bit2": (15.6, 80),
+            "raw_bit": (0.5, 3),
+            "raw_valid": (2.6, 13),
+            "ring_bit1": (6.8, 35),
+            "clk": (15.9, 82),
+            "rst_n": (14.6, 75),
+            "ring_bit2": (13.4, 69),
         }
         trunks = {t.net: t for t in run_sta.digital_facing_trunks()}
         self.assertEqual(set(trunks), set(expected))
         for net, (c_ff, r_ohm) in expected.items():
             trunk = trunks[net]
+            # The table is trunk-only; since #456 `cap_fF`/`res_ohm` also
+            # price the legs, so it is asserted on the `trunk_*` properties
+            # (same numbers, same tolerances -- and, for a bottom-edge pin,
+            # identical to `cap_fF`/`res_ohm`, since there are no legs).
+            self.assertAlmostEqual(trunk.trunk_cap_fF, c_ff, delta=0.1)
+            self.assertAlmostEqual(trunk.trunk_res_ohm, r_ohm, delta=1.0)
+
+    def test_matches_dr0035_estimates_including_the_leg_count(self):
+        """The with-legs basis, re-dated to DR-0035.
+
+        The committed DEF places all six pins on `digital`'s **bottom**
+        edge, so none of them leaves the block on the Metal4 stub / Metal5
+        track / Metal3 east-flank riser triple DR-0028 priced: `legs` is
+        empty, and the with-legs figures collapse onto the trunk-only ones
+        above. The expected leg count is derived from the committed pin
+        edges rather than hard-coded, so a place-and-route that puts these
+        pins back on the top edge fails on the C/R table (and is re-dated by
+        a new record) instead of failing on a count this file guessed.
+        """
+        # (net, C in fF, R in ohm, transition in ps at the 30/70 %, derate 0.5
+        # convention; DR-0035's table for the bottom-edge pins of #866)
+        expected = {
+            "raw_bit": (0.5, 3, 0.0),
+            "raw_valid": (2.6, 13, 0.1),
+            "ring_bit1": (6.8, 35, 0.4),
+            "clk": (15.9, 82, 2.2),
+            "rst_n": (14.6, 75, 1.8),
+            "ring_bit2": (13.4, 69, 1.6),
+        }
+        want_legs = 3 if _committed_pins_are_top_edge() else 0
+        trunks = {t.net: t for t in run_sta.digital_facing_trunks()}
+        self.assertEqual(set(trunks), set(expected))
+        for net, (c_ff, r_ohm, ps) in expected.items():
+            trunk = trunks[net]
+            self.assertEqual(len(trunk.legs), want_legs, net)
             self.assertAlmostEqual(trunk.cap_fF, c_ff, delta=0.1)
             self.assertAlmostEqual(trunk.res_ohm, r_ohm, delta=1.0)
+            self.assertAlmostEqual(
+                trunk.transition_ns(_GF180_CONVENTION) * 1e3, ps, delta=0.1
+            )
 
     def test_rc_is_a_time_in_ns(self):
         """1 ohm * 1 fF is 1e-15 s, i.e. 1e-6 ns."""
@@ -256,6 +331,131 @@ class InterfaceTrunkArithmeticTests(unittest.TestCase):
         trunks = {t.net: t for t in run_sta.digital_facing_trunks()}
         self.assertEqual(trunks["ring_bit1"].def_pin, "ring_bit[0]")
         self.assertEqual(trunks["ring_bit2"].def_pin, "ring_bit[1]")
+
+
+#: Independent restatement of the three klt gf180mcu `PARASITICS` rows, so the
+#: leg arithmetic is checked against literals and not against `LAYER_RC`.
+_M3 = dict(rsh=0.09, area=0.010094, perim=0.030021)
+_M4 = dict(rsh=0.09, area=0.007602, perim=0.028153)
+_M5 = dict(rsh=0.06, area=0.005798, perim=0.030386)
+
+
+def _hand_c(row: dict, length: float, width: float = 0.30) -> float:
+    return length * (row["area"] * width + 2 * row["perim"])
+
+
+def _hand_r(row: dict, length: float, width: float = 0.30) -> float:
+    return row["rsh"] * length / width
+
+
+_LEGGED_ROUTES = [
+    {
+        "net": "legged",
+        "chip_pin": False,
+        "trunk_length_um": 100.0,
+        "endpoints": [
+            {"region": "combiner_sampler", "pin": "legged", "anchor": "metal2",
+             "riser_x_um": 1.0},
+            {"region": "digital", "pin": "legged", "anchor": "digital_pin_top",
+             "riser_x_um": 2.0,
+             "legs": [
+                 {"layer": "metal4", "length_um": 10.0, "width_um": 0.30},
+                 {"layer": "metal5", "length_um": 50.0, "width_um": 0.30},
+                 {"layer": "metal3", "length_um": 200.0, "width_um": 0.30},
+             ]},
+        ],
+    },
+    {
+        "net": "bare",
+        "chip_pin": False,
+        "trunk_length_um": 100.0,
+        "endpoints": [
+            {"region": "combiner_sampler", "pin": "bare", "anchor": "metal2",
+             "riser_x_um": 1.0},
+            {"region": "digital", "pin": "bare", "anchor": "digital_pin",
+             "riser_x_um": 2.0},
+        ],
+    },
+]
+
+
+class LegArithmeticTests(unittest.TestCase):
+    """#456: the top-edge legs are priced per layer from the report."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        path = _write_interregion_report(Path(self.tmp.name), _LEGGED_ROUTES)
+        self.by_net = {t.net: t for t in run_sta.digital_facing_trunks(path)}
+
+    def test_legs_are_read_from_the_report(self):
+        legs = self.by_net["legged"].legs
+        self.assertEqual(
+            [(leg.layer, leg.length_um) for leg in legs],
+            [("metal4", 10.0), ("metal5", 50.0), ("metal3", 200.0)],
+        )
+        self.assertAlmostEqual(self.by_net["legged"].leg_length_um, 260.0)
+
+    def test_c_and_r_sum_over_the_trunk_and_each_leg_at_its_own_layer(self):
+        t = self.by_net["legged"]
+        want_c = (_hand_c(_M4, 100.0) + _hand_c(_M4, 10.0)
+                  + _hand_c(_M5, 50.0) + _hand_c(_M3, 200.0))
+        want_r = (_hand_r(_M4, 100.0) + _hand_r(_M4, 10.0)
+                  + _hand_r(_M5, 50.0) + _hand_r(_M3, 200.0))
+        self.assertAlmostEqual(t.cap_fF, want_c, places=9)
+        self.assertAlmostEqual(t.res_ohm, want_r, places=9)
+        # Hand-worked: trunk 0.09*100/0.3 = 30, Metal4 stub 3, Metal5 track
+        # 0.06*50/0.3 = 10, Metal3 riser 0.09*200/0.3 = 60 -> 103 ohm.
+        self.assertAlmostEqual(t.res_ohm, 103.0, places=9)
+
+    def test_layers_are_not_priced_at_the_metal4_coefficients(self):
+        t = self.by_net["legged"]
+        all_m4_c = _hand_c(_M4, 360.0)
+        all_m4_r = _hand_r(_M4, 360.0)
+        self.assertNotAlmostEqual(t.cap_fF, all_m4_c, places=3)
+        self.assertNotAlmostEqual(t.res_ohm, all_m4_r, places=3)
+
+    def test_trunk_only_properties_ignore_the_legs(self):
+        t = self.by_net["legged"]
+        self.assertAlmostEqual(t.trunk_cap_fF, _hand_c(_M4, 100.0), places=9)
+        self.assertAlmostEqual(t.trunk_res_ohm, _hand_r(_M4, 100.0), places=9)
+        self.assertGreater(
+            t.transition_ns(_GF180_CONVENTION),
+            t.trunk_transition_ns(_GF180_CONVENTION),
+        )
+
+    def test_a_net_without_legs_is_unchanged(self):
+        t = self.by_net["bare"]
+        self.assertEqual(t.legs, ())
+        self.assertAlmostEqual(t.cap_fF, t.trunk_cap_fF, places=12)
+        self.assertAlmostEqual(t.res_ohm, t.trunk_res_ohm, places=12)
+        self.assertAlmostEqual(
+            t.transition_ns(_GF180_CONVENTION),
+            t.trunk_transition_ns(_GF180_CONVENTION), places=12,
+        )
+
+    def test_a_leg_on_an_unpriced_layer_is_an_error(self):
+        routes = json.loads(json.dumps(_LEGGED_ROUTES))
+        routes[0]["endpoints"][1]["legs"][0]["layer"] = "metal2"
+        path = _write_interregion_report(Path(self.tmp.name), routes)
+        with self.assertRaises(run_sta.StaError):
+            run_sta.digital_facing_trunks(path)
+
+    def test_stated_transition_in_the_tcl_includes_the_legs(self):
+        corner = run_sta.Corner(liberty="tt_025C_3v30", rc="nom")
+        tmp = Path(self.tmp.name)
+        orig = run_sta.INTERREGION_REPORT
+        run_sta.INTERREGION_REPORT = tmp / "interregion.json"
+        self.addCleanup(setattr, run_sta, "INTERREGION_REPORT", orig)
+        text = run_sta._tcl(
+            pdk=_fake_pdk_with_liberty(tmp, corner.liberty), corner=corner,
+            period_ns=50.0, spef_path=tmp / "x.spef", bisect=False,
+        )
+        t = self.by_net["legged"]
+        self.assertIn(
+            f"set_input_transition {t.transition_ns(_GF180_CONVENTION):.6f} "
+            "[get_ports {legged}]", text,
+        )
 
 
 class SlewConventionTests(unittest.TestCase):

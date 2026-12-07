@@ -73,6 +73,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from _record_parsing import check_recorded_verdicts  # noqa: E402
 from starved_cell_jitter_energy import (  # noqa: E402
     Record,
     VariantBase,
@@ -157,8 +158,9 @@ EXCESS_FACTOR = 10.0
 #: being true: this constant is written down AFTER the measurement, and if a
 #: future record moves the classification the check fails and whoever moved it
 #: has to update the recorded conclusion rather than quietly leaving a stale
-#: one in the characterization document. Set it to ``None`` to run the
-#: classification without gating on its outcome.
+#: one in the characterization document. Setting it to ``None`` does not
+#: disable the gate: ``--check`` then exits ``2`` (nothing to gate against).
+#: Run without ``--check`` to see an ungated classification.
 RECORDED_VERDICT: str | None = "coupling"
 
 
@@ -421,26 +423,9 @@ def main(argv: list[str] | None = None) -> int:
     print(rationale)
 
     if args.check:
-        if RECORDED_VERDICT is None:
-            print(
-                "\nERROR: RECORDED_VERDICT is unset, so --check has nothing to gate "
-                "against. Set it to the verdict the committed records support.",
-                file=sys.stderr,
-            )
-            return 2
-        if verdict != RECORDED_VERDICT:
-            print(
-                f"\nFAIL: the committed records now classify as {verdict!r}, but the "
-                f"conclusion recorded in sim/characterization-array-ring-coupling.md "
-                f"is {RECORDED_VERDICT!r}. Either a record changed or a variant was "
-                "re-run; update the recorded conclusion to match the evidence "
-                "(and this constant with it) rather than leaving a stale one.",
-                file=sys.stderr,
-            )
-            return 1
-        print(
-            f"\nOK: the committed records still classify as {verdict!r}, the "
-            "conclusion sim/characterization-array-ring-coupling.md records."
+        return check_recorded_verdicts(
+            ((verdict, RECORDED_VERDICT, "the array-coupling question"),),
+            "sim/characterization-array-ring-coupling.md",
         )
     return 0
 

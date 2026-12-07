@@ -39,9 +39,12 @@ sys.path.insert(0, str(REPO_ROOT))
 from layout.pex.build import (  # noqa: E402
     FlowError,
     _gate_nodes,
+    _noise_tapped,
+    _subckt_header,
     _match_positional,
     _ntap_port_order,
     _positional_args,
+    _ring_routed_ntap_subckt,
     _tap_positions,
 )
 
@@ -50,7 +53,7 @@ from layout.pex.build import (  # noqa: E402
 #: constants would let a change to them pass unnoticed here.
 POS_TOL_UM = 0.02
 TAP_COUNT = 11
-NON_SIGNAL_PORTS = ("en", "vddr", "vss", "vsubs")
+NON_SIGNAL_PORTS = ("en", "vddr", "vss")
 
 
 def _net(pin_index: int, name: str, **labels: tuple[float, float]) -> dict:
@@ -133,24 +136,24 @@ class MatchPositionalTests(unittest.TestCase):
             _match_positional(groups, "a|y", {"a": (1.0, 2.0), "y": (30.0, 2.0)})
 
 
-def _ring_port_map(pin_count: int = 15) -> dict[int, str]:
-    """A resolved ring port map with the four non-signal ports and `ro`
+def _ring_port_map(pin_count: int = 14) -> dict[int, str]:
+    """A resolved ring port map with the three non-signal ports and `ro`
     scattered through the header, the way flat extraction orders them."""
-    return {0: "en", 3: "ro", 6: "vddr", 10: "vss", pin_count - 1: "vsubs"}
+    return {0: "en", 3: "ro", 6: "vddr", 10: "vss"}
 
 
 class TapPositionsTests(unittest.TestCase):
     """`_tap_positions`: eleven ring nets, non-signal ports skipped."""
 
-    def test_fifteen_pins_yield_eleven_positions(self):
-        port_map = _ring_port_map(15)
-        positions = _tap_positions(15, port_map)
+    def test_fourteen_pins_yield_eleven_positions(self):
+        port_map = _ring_port_map(14)
+        positions = _tap_positions(14, port_map)
         self.assertEqual(len(positions), TAP_COUNT)
         self.assertEqual(positions, [1, 2, 3, 4, 5, 7, 8, 9, 11, 12, 13])
 
     def test_non_signal_ports_are_skipped_and_ro_is_kept(self):
-        port_map = _ring_port_map(15)
-        positions = _tap_positions(15, port_map)
+        port_map = _ring_port_map(14)
+        positions = _tap_positions(14, port_map)
         for idx, name in port_map.items():
             with self.subTest(name=name):
                 if name in NON_SIGNAL_PORTS:
@@ -159,7 +162,7 @@ class TapPositionsTests(unittest.TestCase):
                     self.assertIn(idx, positions)
 
     def test_wrong_pin_count_raises(self):
-        for pin_count in (14, 16):
+        for pin_count in (13, 15):
             with self.subTest(pin_count=pin_count), self.assertRaises(FlowError):
                 _tap_positions(pin_count, _ring_port_map(pin_count))
 
@@ -170,10 +173,10 @@ class GateNodesTests(unittest.TestCase):
     NETLIST = "\n".join(
         [
             "* extracted by klt extract",
-            ".SUBCKT ring en ro vddr vss vsubs",
-            "X0 n1 en vss vsubs nfet_03v3 L=0.28U W=1U",
+            ".SUBCKT ring en ro vddr vss",
+            "X0 n1 en vss vss nfet_03v3 L=0.28U W=1U",
             "X1 n1 ro vddr vddr pfet_03v3 L=0.28U W=2U",
-            "x2 n2 n1 vss vsubs nfet_03v3 L=0.28U W=1U",
+            "x2 n2 n1 vss vss nfet_03v3 L=0.28U W=1U",
             "R0 n1 n1_1 12.5",
             "C0 n1 vss 1.5f",
             ".ENDS ring",
@@ -189,7 +192,7 @@ class GateNodesTests(unittest.TestCase):
             _gate_nodes(text, "ring")
 
     def test_foreign_model_raises(self):
-        text = self.NETLIST + "\nX3 n2 n1 vss vsubs nfet_06v0 L=0.7U W=1U\n"
+        text = self.NETLIST + "\nX3 n2 n1 vss vss nfet_06v0 L=0.7U W=1U\n"
         with self.assertRaises(FlowError):
             _gate_nodes(text, "ring")
 
@@ -202,7 +205,7 @@ class GateNodesTests(unittest.TestCase):
 
 
 class PortOrderTests(unittest.TestCase):
-    """`_positional_args` and `_ntap_port_order`."""
+    """`_positional_args`, `_ntap_port_order`, and `_ring_routed_ntap_subckt`."""
 
     def test_identified_positions_keep_names_others_numbered(self):
         args = _positional_args(6, {1: "en", 4: "ro"}, "n")
@@ -215,11 +218,11 @@ class PortOrderTests(unittest.TestCase):
         self.assertEqual(_positional_args(3, {}, "n"), ["n1", "n2", "n3"])
 
     def test_ntap_port_order_lists_ro_once(self):
-        port_map = _ring_port_map(15)
-        positions = _tap_positions(15, port_map)
-        order = _ntap_port_order(15, port_map, positions).split()
+        port_map = _ring_port_map(14)
+        positions = _tap_positions(14, port_map)
+        order = _ntap_port_order(14, port_map, positions).split()
 
-        # Header: en n1 n2 ro n3 n4 vddr n5 n6 n7 vss n8 n9 n10 vsubs
+        # Header: en n1 n2 ro n3 n4 vddr n5 n6 n7 vss n8 n9 n10
         expected = []
         for label in ["n1", "n2", "ro", "n3", "n4", "n5", "n6", "n7", "n8", "n9", "n10"]:
             if label != "ro":
@@ -228,7 +231,7 @@ class PortOrderTests(unittest.TestCase):
         self.assertEqual(order, expected)
 
         self.assertEqual(order.count("ro__rx"), 1)
-        self.assertNotIn("ro", order)  # already in the base `en ro vddr vss vsubs`
+        self.assertNotIn("ro", order)  # already in the base `en ro vddr vss`
         for k in range(1, 11):
             with self.subTest(net=f"n{k}"):
                 self.assertEqual(order.count(f"n{k}"), 1)
@@ -238,6 +241,68 @@ class PortOrderTests(unittest.TestCase):
             self.assertNotIn(name, order)
             self.assertNotIn(f"{name}__rx", order)
         self.assertEqual(len(order), 2 * TAP_COUNT - 1)
+
+    def test_ring_routed_ntap_subckt_matches_port_order_and_xcore_receivers(self):
+        port_map = _ring_port_map(14)
+        positions = _tap_positions(14, port_map)
+        order = _ntap_port_order(14, port_map, positions)
+        subckt = _ring_routed_ntap_subckt(
+            "ro_ring11_routed_ntap", "ro_ring11", 14, port_map, positions
+        )
+
+        # Header: en n1 n2 ro n3 n4 vddr n5 n6 n7 vss n8 n9 n10
+        expected_args = [
+            "en", "n1", "n2", "ro", "n3", "n4", "vddr",
+            "n5", "n6", "n7", "vss", "n8", "n9", "n10",
+        ]
+        expected_receivers = [
+            "n1__rx", "n2__rx", "ro__rx", "n3__rx", "n4__rx",
+            "n5__rx", "n6__rx", "n7__rx", "n8__rx", "n9__rx", "n10__rx",
+        ]
+        self.assertEqual(
+            subckt.splitlines(),
+            [
+                f".subckt ro_ring11_routed_ntap en ro vddr vss {order}",
+                f"xcore {' '.join(expected_args + expected_receivers)} ro_ring11_ntap",
+                ".ends",
+            ],
+        )
+
+
+class CommentSplitHeaderTests(unittest.TestCase):
+    """A full-line `*` comment inside a `.SUBCKT` header (#1063)."""
+
+    BODY = "X1 dd g ss bb nfet_03v3\nR1 g c 1\nR2 dd c 1\n.ENDS dut\n"
+    PLAIN = ".SUBCKT dut a b\n+ c d\n" + BODY
+    SPLIT = ".SUBCKT dut a b\n* note\n+ c d\n" + BODY
+
+    def test_comment_is_skipped_and_not_indexed(self):
+        self.assertEqual(
+            _subckt_header(self.SPLIT, "dut"), (["a", "b", "c", "d"], [0, 2])
+        )
+
+    def test_several_comments_and_continuations_keep_order(self):
+        text = ".SUBCKT dut a\n* x\n+ b\n* y\n* z\n+ c d\n" + self.BODY
+        self.assertEqual(
+            _subckt_header(text, "dut"), (["a", "b", "c", "d"], [0, 2, 5])
+        )
+
+    def test_blank_line_or_new_card_ends_header(self):
+        self.assertEqual(
+            _subckt_header(".SUBCKT dut a b\n\n+ c\n", "dut"), (["a", "b"], [0])
+        )
+        text = ".SUBCKT dut a b\n* note\nR1 a b 1\n+ c d\n"
+        self.assertEqual(_subckt_header(text, "dut"), (["a", "b"], [0]))
+
+    def test_noise_tap_matches_comment_free_control(self):
+        control = _noise_tapped(self.PLAIN, "dut", [2])
+        got = _noise_tapped(self.SPLIT, "dut", [2])
+        self.assertEqual(got, control.replace("\n", "\n* note\n", 1))
+        self.assertEqual(got.count("* note"), 1)
+        self.assertEqual(got.count("+ c d"), 0)
+        self.assertIn(".SUBCKT dut_ntap a b c d rx0\n", got)
+        self.assertIn("R1 g rx0 1", got)
+        self.assertIn("R2 dd c 1", got)
 
 
 if __name__ == "__main__":

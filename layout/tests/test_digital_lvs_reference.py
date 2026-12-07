@@ -24,14 +24,15 @@ no network; the whole module runs in well under a second. These tests check
 the helpers' own data handling only. They are not evidence that the digital
 section is LVS-clean -- that is re-answered by running `lvs.py` itself.
 
-Helpers covered: `_join_spice_continuations`, `_bit_names`,
-`_library_cell_pins`, `_top_pins`, `_cell_instances` and
-`_def_physical_only_instances`.
+Helpers covered: `_bit_names`,
+`_library_cell_pins`, `_top_pins`, `_cell_instances`,
+`_def_physical_only_instances`, `_home_relative` and
+`_anonymise_pin_order_sources`.
 """
 
 from __future__ import annotations
 
-import importlib.util
+import os
 import sys
 import tempfile
 import unittest
@@ -42,25 +43,12 @@ LAYOUT_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = LAYOUT_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+from sim.tools.pathload import load_module_from_path  # noqa: E402
 
 DIGITAL_DIR = LAYOUT_DIR / "digital"
 
-
-def _load(name: str, path: Path):
-    """Load a flat `layout/digital/*.py` driver as a module.
-
-    Same `importlib.util.spec_from_file_location` pattern as
-    `test_digital_reports.py`: these are scripts run by path, not package
-    members, so there is no import path to reach them by.
-    """
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-lvs = _load("layout_digital_lvs", DIGITAL_DIR / "lvs.py")
+# A script run by path, not a package member -- hence the unique module name.
+lvs = load_module_from_path("layout_digital_lvs", DIGITAL_DIR / "lvs.py")
 
 # Cell-type names, restated here rather than read back from the module.
 PREFIX = "gf180mcu_fd_sc_mcu9t5v0__"
@@ -94,64 +82,6 @@ class _TempRepoMixin:
         path = self.root / name
         path.write_text(text)
         return path
-
-
-class JoinSpiceContinuationsTests(unittest.TestCase):
-    def test_folds_continuation_into_previous_line(self):
-        text = ".SUBCKT top A B\n+ C D\n+ E\n.ENDS top"
-        self.assertEqual(
-            lvs._join_spice_continuations(text),
-            ".SUBCKT top A B C D E\n.ENDS top",
-        )
-
-    def test_strips_whitespace_around_continuation_body(self):
-        text = ".SUBCKT top A\n+    B   \n"
-        self.assertEqual(
-            lvs._join_spice_continuations(text), ".SUBCKT top A B\n"
-        )
-
-    def test_text_without_continuations_is_unchanged(self):
-        text = "* comment\n.SUBCKT a A Z\n.ENDS a\n"
-        self.assertEqual(lvs._join_spice_continuations(text), text)
-
-    def test_comment_line_does_not_swallow_following_card(self):
-        """A comment followed by an ordinary (non-`+`) line stays its own line."""
-        text = ".SUBCKT a A\n* pin note\n.ENDS a"
-        self.assertEqual(lvs._join_spice_continuations(text), text)
-
-    def test_continuation_after_comment_leaves_preceding_card_intact(self):
-        """A `+` line after a comment line does not reach past the comment.
-
-        The card before the comment is left exactly as written; nothing is
-        spliced into it out of order.
-        """
-        text = ".SUBCKT a A\n* note\n+ B C\n.ENDS a"
-        joined = lvs._join_spice_continuations(text).split("\n")
-        self.assertEqual(joined[0], ".SUBCKT a A")
-        self.assertEqual(joined[-1], ".ENDS a")
-
-    @unittest.expectedFailure
-    def test_continuation_after_comment_continues_the_card(self):
-        """SPICE dialects (HSPICE explicitly) allow a comment line between a
-        card and its `+` continuation; the continuation still belongs to the
-        card. The helper currently folds it into the comment instead, so the
-        continued pins vanish. Latent today -- `klt extract` does not emit an
-        interleaved comment -- and tracked as a separate issue (#387).
-        """
-        text = ".SUBCKT a A\n* note\n+ B C\n.ENDS a"
-        self.assertEqual(
-            lvs._join_spice_continuations(text),
-            ".SUBCKT a A B C\n* note\n.ENDS a",
-        )
-
-    def test_leading_continuation_with_no_predecessor_is_kept(self):
-        """Malformed input: a `+` on the very first line has nothing to join
-        onto, so it is passed through rather than dropped or raising."""
-        text = "+ orphan\n.SUBCKT a A\n"
-        self.assertEqual(lvs._join_spice_continuations(text), text)
-
-    def test_empty_text(self):
-        self.assertEqual(lvs._join_spice_continuations(""), "")
 
 
 class BitNamesTests(unittest.TestCase):
@@ -229,21 +159,21 @@ class BitNamesTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             lvs._bit_names({"ports": {"clk": {}}, "netnames": {}})
 
-    @unittest.expectedFailure
-    def test_unnamed_bit_falls_back_to_net_id(self):
-        """The docstring promises a `net<id>` fallback for a bit no port or
-        netname covers. The code never adds one: an uncovered bit is simply
-        absent from the map, so a cell connected to it later fails in
-        `_cell_instances` with a bare `KeyError`. Tracked separately (#388).
-        """
-        # Bit 42 is referenced only by a cell connection, never named.
+    def test_unnamed_bit_is_absent_not_invented(self):
+        """A bit no port or netname covers gets no invented name; the
+        failure surfaces in `_cell_instances` as an `LvsFlowError`."""
+        module = {"ports": {}, "netnames": {}}
+        self.assertNotIn(42, lvs._bit_names(module))
+
+    def test_cell_instances_names_instance_port_and_bit_for_unnamed_bit(self):
         module = {
-            "ports": {},
-            "netnames": {},
             "cells": {"u0": {"type": INV_1, "connections": {"I": [42]}}},
         }
-        names = lvs._bit_names(module)
-        self.assertEqual(names.get(42), "net42")
+        with self.assertRaises(lvs.LvsFlowError) as ctx:
+            lvs._cell_instances(module, {}, {INV_1: ["I", "VDD", "VSS", "ZN"]})
+        msg = str(ctx.exception)
+        for token in ("u0", "'I'", "42"):
+            self.assertIn(token, msg)
 
 
 class LibraryCellPinsTests(_TempRepoMixin, unittest.TestCase):
@@ -299,13 +229,14 @@ class LibraryCellPinsTests(_TempRepoMixin, unittest.TestCase):
         self.assertIn(FILL_1, str(ctx.exception))
         self.assertNotIn(INV_1 + ",", str(ctx.exception))
 
-    def test_lowercase_subckt_header_is_not_recognised(self):
-        """Malformed (for this reader) input: the header regex is
-        upper-case-only by design, matching `klt extract`'s own writer, so a
-        lower-case `.subckt` is reported as missing rather than half-read."""
+    def test_lowercase_subckt_header_is_recognised(self):
+        """SPICE keywords are case-insensitive; the shared header matcher
+        (`design/spice_text.py`) accepts a lower-case `.subckt` here exactly
+        as the floorplan readers do, so all readers agree on one file."""
         path = self.write("extracted.spice", f".subckt {INV_1} I ZN\n.ends\n")
-        with self.assertRaises(lvs.LvsFlowError):
-            lvs._library_cell_pins(path, {INV_1})
+        self.assertEqual(
+            lvs._library_cell_pins(path, {INV_1}), {INV_1: ["I", "ZN"]}
+        )
 
 
 class TopPinsTests(unittest.TestCase):
@@ -531,6 +462,131 @@ class DefPhysicalOnlyInstancesTests(_TempRepoMixin, unittest.TestCase):
         with self.assertRaises(lvs.LvsFlowError) as ctx:
             lvs._def_physical_only_instances(path, (PREFIX + "fill_64",))
         self.assertIn("fill_64", str(ctx.exception))
+
+
+class PinOrderSourceAnonymisationTests(unittest.TestCase):
+    """`_home_relative` and `_anonymise_pin_order_sources` keep the
+    committed `klt lvs` envelope free of the producing machine's home
+    directory (issue #903).
+
+    The helpers only execute during a regeneration, which needs `klt` plus
+    the PDK, so a broken branch would not surface on the pull-request path
+    at all -- the next signal would be a nightly, or `check:no-host-paths`
+    on a later PR that happens to carry a regenerated envelope. `$HOME` is
+    the control point: `Path.home()` resolves through `os.path.expanduser`,
+    which prefers `$HOME`, so patching the environment suffices -- no
+    `pathlib` patching, which would leak into every other test in the
+    process.
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self._tmp.name)
+        patcher = mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self._tmp.cleanup)
+
+    def test_home_prefixed_path_becomes_tilde_relative(self):
+        path = str(self.home / "work" / "trng_top.spice")
+        self.assertEqual(lvs._home_relative(path), "~/work/trng_top.spice")
+
+    def test_relative_path_is_returned_byte_identical(self):
+        self.assertEqual(
+            lvs._home_relative("layout/digital/trng_top.spice"),
+            "layout/digital/trng_top.spice",
+        )
+
+    def test_path_outside_home_is_returned_byte_identical(self):
+        path = "/var/tmp/elsewhere/trng_top.spice"
+        self.assertEqual(lvs._home_relative(path), path)
+
+    def test_already_tilde_relative_path_is_returned_byte_identical(self):
+        self.assertEqual(
+            lvs._home_relative("~/work/trng_top.spice"),
+            "~/work/trng_top.spice",
+        )
+
+    def test_path_exactly_home_is_pinned_to_tilde_dot(self):
+        """`Path.relative_to` yields `.` for an exact match, so the
+        exact-home input reads `~/.`. Unreachable in production
+        (`pin_order_sources[].path` always names a file); pinned here, not
+        fixed -- the anonymiser must only ever shorten a prefix."""
+        self.assertEqual(lvs._home_relative(str(self.home)), "~/.")
+
+    def test_scrub_happens_and_sibling_keys_survive(self):
+        provenance = {
+            "library": "gf180mcu_fd_sc_mcu9t5v0",
+            "cells": {"top": "trng_top", "count": 812},
+            "pin_order_sources": [
+                {"path": str(self.home / "work" / "a.spice"), "format": "spice"},
+                {"path": "layout/digital/b.v", "format": "verilog"},
+            ],
+        }
+        out = lvs._anonymise_pin_order_sources(provenance)
+        self.assertEqual(
+            out["pin_order_sources"],
+            [
+                {"path": "~/work/a.spice", "format": "spice"},
+                {"path": "layout/digital/b.v", "format": "verilog"},
+            ],
+        )
+        self.assertEqual(out["library"], "gf180mcu_fd_sc_mcu9t5v0")
+        self.assertEqual(out["cells"], {"top": "trng_top", "count": 812})
+
+    def test_fields_beside_the_scrub_still_differ(self):
+        """Counter-test, the `MachineLocalAndRunScopedFieldTests` model:
+        collapsing the machine-local prefix must not collapse real
+        differences elsewhere in the provenance."""
+        a = {
+            "library": "lib_a",
+            "pin_order_sources": [{"path": str(self.home / "a.spice")}],
+        }
+        b = {
+            "library": "lib_b",
+            "pin_order_sources": [{"path": str(self.home / "a.spice")}],
+        }
+        self.assertNotEqual(
+            lvs._anonymise_pin_order_sources(a),
+            lvs._anonymise_pin_order_sources(b),
+        )
+
+    def test_input_provenance_is_not_mutated(self):
+        home_path = str(self.home / "work" / "a.spice")
+        provenance = {
+            "library": "gf180mcu",
+            "pin_order_sources": [{"path": home_path, "format": "spice"}],
+        }
+        out = lvs._anonymise_pin_order_sources(provenance)
+        self.assertEqual(out["pin_order_sources"][0]["path"], "~/work/a.spice")
+        self.assertEqual(provenance["pin_order_sources"][0]["path"], home_path)
+
+    def test_no_pin_order_sources_key_grows_nothing(self):
+        provenance = {"library": "gf180mcu", "cells": 42}
+        out = lvs._anonymise_pin_order_sources(provenance)
+        self.assertEqual(out, provenance)
+        self.assertNotIn("pin_order_sources", out)
+
+    def test_non_list_pin_order_sources_pass_through(self):
+        for sources in (None, {"path": "/home/nobody/a.spice"}):
+            provenance = {"pin_order_sources": sources}
+            self.assertEqual(lvs._anonymise_pin_order_sources(provenance), provenance)
+
+    def test_non_dict_entry_is_kept_verbatim(self):
+        provenance = {"pin_order_sources": ["layout/digital/a.spice", None]}
+        self.assertEqual(lvs._anonymise_pin_order_sources(provenance), provenance)
+
+    def test_entry_without_path_is_kept_verbatim(self):
+        provenance = {"pin_order_sources": [{"format": "spice", "top": "trng_top"}]}
+        self.assertEqual(lvs._anonymise_pin_order_sources(provenance), provenance)
+
+    def test_entry_with_non_string_path_is_kept_verbatim(self):
+        provenance = {"pin_order_sources": [{"path": 7}]}
+        self.assertEqual(lvs._anonymise_pin_order_sources(provenance), provenance)
+
+    def test_non_dict_provenance_is_returned_unchanged(self):
+        for value in ("not-a-dict", None, 17, ["x"]):
+            self.assertEqual(lvs._anonymise_pin_order_sources(value), value)
 
 
 if __name__ == "__main__":

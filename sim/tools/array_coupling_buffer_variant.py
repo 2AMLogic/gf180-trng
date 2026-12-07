@@ -169,7 +169,7 @@ def _power_record(glob: str, netlist_sha: str | None = None) -> pr.Record:
     glob is sorted, so the last surviving match is the newest one.
     """
     all_at_corner = [
-        rec for rec in (pr.Record(p) for p in sorted(RECORDS.glob(glob)))
+        rec for rec in pr.load(glob)  # superseded records excluded
         if rec.corner == POWER_CORNER
     ]
     matches = [
@@ -299,8 +299,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--rate", type=float, default=pr.RATIFIED_RAW_RATE_BPS, metavar="BPS",
         help="raw output rate the sampler and digital terms of the block rollup "
-             "are priced at (default: DR-0003's ratified 1 Mbps, the same "
-             "default sim/tools/power_rollup.py uses)",
+             "are priced at (default: the current ratified 2000 bps, "
+             "DR-0011-raw-rate-at-the-measured-starved-cell-jitter-energy, the same "
+             "default sim/tools/power_rollup.py uses; --rate 1e6 reproduces the "
+             "historical DR-0003 figures)",
     )
     parser.add_argument(
         "--no-power", action="store_true",

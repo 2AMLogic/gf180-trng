@@ -13,7 +13,7 @@ corner's deck and log are copied under sim/records/raw/<stem>/ with a small
 per-corner JSON slice of the klt report, and checksummed. Each record also
 quotes, beside the well-tied figure, the schematic and floating-well figures at
 the SAME corner, read from the committed envelope
-signoff/evidence/post-layout/ro_ring11.pex.json -- those two are not
+archived alongside this script in floating-baseline/ro_ring11.pex.json -- those two are not
 re-simulated here.
 
 Refuses to run unless every corner passed with a value for every row (a
@@ -25,19 +25,20 @@ from __future__ import annotations
 import datetime as dt
 import json
 import platform
+import runpy
 import shutil
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[2]
-sys.path.insert(0, str(REPO_ROOT / "sim"))
+runpy.run_path(str(REPO_ROOT / "sim/tools/repo_bootstrap.py"), run_name="__repo_bootstrap__")
 
-from harness import pdk as pdk_mod  # noqa: E402
-from harness import report  # noqa: E402
+from sim.harness import pdk as pdk_mod  # noqa: E402
+from sim.harness import report  # noqa: E402
 
 SLUG = "ro-ring11-pex-welltied"
-ENVELOPE = REPO_ROOT / "signoff/evidence/post-layout/ro_ring11.pex.json"
+ENVELOPE = HERE / "floating-baseline/ro_ring11.pex.json"
 RECORDS = REPO_ROOT / "sim" / "records"
 ROWS = ("period_s", "supply_current_avg_a", "ro_swing_v")
 
@@ -119,7 +120,6 @@ def main(argv: list[str]) -> int:
 
         sch = {r: ref[(r, cid)]["schematic_value"] for r in ROWS}
         flo = {r: ref[(r, cid)]["extracted_value"] for r in ROWS}
-        t = vals["period_s"]
         pct = lambda a, b: f"{(a / b - 1) * 100:+.1f} %"  # noqa: E731
         label = f"{volt:.3f} V (nominal 3.3 V, {'nominal' if abs(volt - 3.3) < 1e-9 else f'{(volt / 3.3 - 1) * 100:+.0f}%'})"
 
@@ -193,7 +193,7 @@ def main(argv: list[str]) -> int:
             "",
             "```sh",
             "python3 sim/tb/ro-ring11-pex-welltied/build_welltied.py --check",
-            "uvx --from \"klayout-tools==0.6.0\" klt sim --backend batch -o /tmp/welltied \\",
+            "uvx --from \"klayout-tools==0.6.0\" klt sim --backend batch -o /tmp/welltied \\",  # klt-pin: historical
             "    sim/tb/ro-ring11-pex-welltied/request.json --format json > /tmp/welltied/report.json",
             "```",
             "",
@@ -203,11 +203,11 @@ def main(argv: list[str]) -> int:
             "## Caveats",
             "",
             "- Single corner (" + f"{proc} / {volt:.2f} V / {temp} C). Says nothing about any other corner.",
-            "- The netlist is the extraction of `layout/rings/ro_ring11/ro_ring11.gds` "
-            "(`signoff/evidence/post-layout/ro_ring11.extracted.spice`) with the body (4th terminal) of all 23 PMOS rewired "
+            "- The netlist uses the October 2026 extraction archived in `floating-baseline/ro_ring11.extracted.spice`, "
+            "with the body (4th terminal) of all 23 PMOS rewired "
             "from their 11 anonymous floating well nets to the `vddr` port node, by `build_welltied.py`, derived from the envelope's "
-            "`body_bias` block. It is a counterfactual, NOT a drawn-layout result: the layout draws no n-well tie "
-            "(layout/README.md), so no drawn cell has this connection. The tie is ideal (no access resistance), the best case for a tie.",
+            "`body_bias` block. The layout at the time of extraction lacked well taps. "
+            "This experiment models the connection in the netlist. The tie is ideal (no access resistance), the best case for a tie.",
             "- The schematic side of the comparison ties PMOS bulk to `vddr`; the floating side is the committed envelope.",
             "- Ring1 only. Ring2, the buffers, the XOR combiner, the samplers and every inter-region net are not included.",
             "- Parasitics captured are what `klt extract --parasitics` models for ring1 alone: device-level parasitics and the "
