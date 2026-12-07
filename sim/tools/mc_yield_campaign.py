@@ -54,7 +54,6 @@ record and ``signoff/publish_item6.py`` consume.
 
 from __future__ import annotations
 
-import argparse
 import json
 import math
 import sys
@@ -65,6 +64,8 @@ sys.path.insert(0, str(REPO_ROOT / "sim"))
 
 from harness import klt_request as _kreq  # noqa: E402
 from harness.corners import CORNERS as _CORNER_REGISTRY  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _power_cli as _pc  # noqa: E402
 
 #: Where the required sample count is read from: the committed klt yield
 #: response this campaign sizes itself against (read-only).
@@ -436,36 +437,18 @@ def cmd_analyze(reports: list[str], as_json: bool) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("plan")
-    e = sub.add_parser("emit")
-    e.add_argument("--check", action="store_true")
-    r = sub.add_parser("run")
-    r.add_argument("name")
-    r.add_argument("--outdir", required=True)
-    r.add_argument("--backend", default="batch", choices=("batch", "local"))
-    r.add_argument("--klt", default="klt", dest="klt_cmd",
-                   help="klt command; e.g. 'uvx --from klayout-tools==X.Y.Z klt'")
-    s = sub.add_parser("run-set")
+def _run_set(add_parser: _pc.AddParser) -> None:
+    s = add_parser("run-set")
     s.add_argument("tb", choices=tuple(REQUESTS))
     s.add_argument("--outdir", required=True)
-    s.add_argument("--klt", default="klt", dest="klt_cmd")
-    a = sub.add_parser("analyze")
-    a.add_argument("reports", nargs="+")
-    a.add_argument("--json", action="store_true")
-    args = ap.parse_args(argv)
-    if args.cmd == "plan":
-        print(plan_text())
-        return 0
-    if args.cmd == "emit":
-        return cmd_emit(args.check)
-    if args.cmd == "run":
-        return cmd_run(args.name, args.outdir, args.backend, args.klt_cmd)
-    if args.cmd == "run-set":
-        return cmd_run_set(args.tb, args.outdir, args.klt_cmd)
-    return cmd_analyze(args.reports, args.json)
+    _pc.add_klt_argument(s)
+
+
+def main(argv: list[str] | None = None) -> int:
+    return _pc.request_main(
+        argv, doc=__doc__, plan_text=plan_text, cmd_emit=cmd_emit, cmd_analyze=cmd_analyze,
+        run=lambda a: cmd_run(a.name, a.outdir, a.backend, a.klt_cmd),
+        extra=(_run_set, lambda a: cmd_run_set(a.tb, a.outdir, a.klt_cmd)))
 
 
 if __name__ == "__main__":
