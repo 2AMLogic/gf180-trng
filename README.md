@@ -407,10 +407,11 @@ provisioned liberty deck and compares the result with the committed
 everything else exact). Its prerequisites are the provisioned gf180mcu
 `gf180mcu_fd_sc_mcu9t5v0` library and OpenROAD: a native `openroad` if one is
 on `PATH`, otherwise Docker with the digest-pinned image behind
-`layout/openroad_docker.sh`. A reachability probe step first checks that the
-PDK's liberty and LEF files are visible inside the container; a missing
-OpenROAD, container or PDK file fails the job rather than skipping. The guard
-is read-only. The same job runs the strict tap-distance freshness check,
+`layout/openroad_docker.sh`. The Tcl the guard generates checks that the
+PDK's liberty and LEF files are visible inside the container before the
+first library read; a missing OpenROAD, container or PDK file fails the job
+rather than skipping. The guard is read-only. The same job runs the strict
+tap-distance freshness check,
 `python3 layout/digital/tap_distance.py --check --require-tools` (#458), which
 re-measures `layout/digital/trng_top.gds` and compares the result with
 `layout/digital/reports/tap-distance.json`; it runs under `if: always()` so it
