@@ -651,6 +651,291 @@ class TopEdgeSlotsAreAllocatedAcrossNets(unittest.TestCase):
         self.assertAlmostEqual(gap, interregion.PDN_RISER_GAP_UM, places=4)
 
 
+def _count_digital_def_reads() -> tuple[mock.MagicMock, object]:
+    """`(counter, patch)`: under `patch`, `Path.read_text` still reads, and
+    `counter` records every read of `interregion.DIGITAL_DEF` alone."""
+    original = Path.read_text
+    counter = mock.MagicMock()
+
+    def read_text(self, *args, **kwargs):
+        if self == interregion.DIGITAL_DEF:
+            counter(self)
+        return original(self, *args, **kwargs)
+
+    return counter, mock.patch.object(Path, "read_text", read_text)
+
+
+class DigitalDefPinReader(unittest.TestCase):
+    """gf180-trng#1195: the three `digital`-pin views -- signal placements,
+    Metal5 supply bands and pin-to-net names -- bound their entries through
+    the one `_digital_def_pins` parser, and `wiring_plan()` reads the DEF
+    once per call for every `digital` anchor it needs. What an entry has to
+    declare stays each view's own refusal, asserted here on a DEF small
+    enough to read whole."""
+
+    #: The committed file's own entry layout (four-space indents, one
+    #: statement per line), with `- <name>` lines outside `PINS` on both
+    #: sides that no view may read as a pin.
+    DEF = "\n".join([
+        "VERSION 5.8 ;",
+        "UNITS DISTANCE MICRONS 2000 ;",
+        "DIEAREA ( 0 0 ) ( 200000 200000 ) ;",
+        "NETS 1 ;",
+        "- decoy + ROUTED Metal4 ( 0 0 )",
+        "END NETS",
+        "PINS 3 ;",
+        "    - clk + NET clk + DIRECTION INPUT + USE SIGNAL",
+        "      + PORT",
+        "        + LAYER Metal4 ( -280 -520 ) ( 280 520 )",
+        "        + PLACED ( 4000 520 ) N ;",
+        "    - ring_bit[0] + NET ring_bit[0] + DIRECTION OUTPUT + USE SIGNAL",
+        "      + PORT",
+        "        + LAYER Metal4 ( -280 -520 ) ( 280 520 )",
+        "        + FIXED ( 6000 520 ) S ;",
+        "    - vss + NET vss + SPECIAL + DIRECTION INOUT + USE GROUND",
+        "      + PORT",
+        "        + LAYER Metal5 ( -1000 -40 ) ( 1000 40 )",
+        "        + LAYER Metal5 ( -1000 -500 ) ( 1000 -400 )",
+        "        + FIXED ( 8000 3000 ) N ;",
+        "END PINS",
+        "SPECIALNETS 1 ;",
+        "- vss + ROUTED Metal5 0 ( 0 0 )",
+        "END SPECIALNETS",
+        "END DESIGN",
+    ])
+    VSS_FIXED = "+ FIXED ( 8000 3000 ) N ;"
+
+    def _parsed(self, def_text: str = DEF):
+        with mock.patch.object(Path, "read_text", return_value=def_text):
+            return interregion._read_digital_def()
+
+    def _bands_refusal(self, def_text: str, pin: str = "vss") -> str:
+        """`digital_pdn_strap_bands(pin)`'s own `WiringError` on `def_text`."""
+        with self.assertRaises(interregion.WiringError) as refused:
+            interregion.digital_pdn_strap_bands(pin, self._parsed(def_text))
+        return str(refused.exception)
+
+    # -- the parser -------------------------------------------------------
+
+    def test_each_entry_runs_from_its_own_opener_to_the_next(self):
+        entries = interregion._digital_def_pins(self.DEF)
+        self.assertEqual(list(entries), ["clk", "ring_bit[0]", "vss"])
+        self.assertTrue(entries["vss"].startswith("    - vss + NET vss"), entries["vss"])
+        self.assertEqual(entries["vss"].count("+ LAYER Metal5"), 2)
+        self.assertIn(self.VSS_FIXED, entries["vss"])
+        self.assertNotIn("SPECIALNETS", entries["vss"])
+        self.assertNotIn("decoy", "".join(entries.values()))
+
+    def test_indentation_is_read_not_assumed(self):
+        """The committed DEF indents by four spaces; the header, the `END`
+        line and the entry openers are recognised at any indentation, so a
+        re-emitted section needs no parser edit."""
+        at_column_one = "\n".join(line[4:] if line.startswith("    ") else line
+                                 for line in self.DEF.splitlines())
+        tabbed = self.DEF.replace("    - ", "\t-\t").replace("END PINS", "\t END PINS")
+        names = ["clk", "ring_bit[0]", "vss"]
+        for text in (at_column_one, tabbed):
+            self.assertEqual(list(interregion._digital_def_pins(text)), names, text)
+
+    def test_a_missing_or_unclosed_section_is_refused(self):
+        """Both were already the supply and net-name views' own refusal;
+        the signal view used to read an unclosed section to end of file."""
+        inside = ("PINS", "    -", "      +", "        +", "END PINS")
+        no_section = "\n".join(line for line in self.DEF.splitlines()
+                               if not line.startswith(inside))
+        unclosed = self.DEF.replace("END PINS\n", "")
+        for text in (no_section, unclosed):
+            with self.assertRaisesRegex(interregion.WiringError, "no readable PINS section"):
+                interregion._digital_def_pins(text)
+
+    def test_every_view_refuses_an_unreadable_section_before_interpreting_it(self):
+        views = (interregion.digital_pin_positions,
+                 lambda: interregion.digital_pdn_strap_bands("vss"),
+                 interregion.digital_pin_def_nets)
+        no_pins = "UNITS DISTANCE MICRONS 2000 ;\nEND DESIGN\n"
+        for view in views:
+            with mock.patch.object(Path, "read_text", return_value=no_pins), \
+                    self.assertRaisesRegex(interregion.WiringError,
+                                           "no readable PINS section"):
+                view()
+
+    def test_only_the_coordinate_views_need_the_units(self):
+        """Each view keeps its own check: the two that scale a DEF distance
+        refuse a DEF without `UNITS`, the one that reads names does not."""
+        no_units = self.DEF.replace("UNITS DISTANCE MICRONS 2000 ;\n", "")
+        with mock.patch.object(Path, "read_text", return_value=no_units):
+            for view in (interregion.digital_pin_positions,
+                         lambda: interregion.digital_pdn_strap_bands("vss")):
+                with self.assertRaisesRegex(interregion.WiringError,
+                                            "declares no `UNITS DISTANCE MICRONS`"):
+                    view()
+            self.assertEqual(list(interregion.digital_pin_def_nets()),
+                             ["clk", "ring_bit[0]", "vss"])
+
+    # -- comments, wrapped openers, orientation tokens (review of #1200) ------
+
+    def test_a_comment_never_moves_a_signal_placement(self):
+        text = self.DEF.replace(
+            "    - clk + NET clk",
+            "    # previous + PLACED ( 2000 520 ) N\n    - clk + NET clk")
+        self.assertEqual(interregion.digital_pin_positions(self._parsed(text))["clk"],
+                         (2.0, 0.26))
+        inline = self.DEF.replace("+ PLACED ( 4000 520 ) N ;",
+                                  "# + PLACED ( 2000 520 ) N\n        + PLACED ( 4000 520 ) N ;")
+        self.assertEqual(interregion.digital_pin_positions(self._parsed(inline))["clk"],
+                         (2.0, 0.26))
+
+    def test_a_comment_never_supplies_a_supply_placement(self):
+        text = self.DEF.replace(
+            self.VSS_FIXED,
+            "# + FIXED ( 2000 3000 ) S\n        " + self.VSS_FIXED)
+        self.assertEqual(interregion.digital_pdn_strap_bands("vss", self._parsed(text)),
+                         [(3.5, 1.25, 4.5, 1.3), (3.5, 1.48, 4.5, 1.52)])
+
+    def test_an_opener_wrapped_after_its_dash_is_still_read(self):
+        text = self.DEF.replace("    - vss + NET vss", "    -\n      vss + NET vss") \
+                       .replace("    - clk + NET clk", "    -\n      clk\n      + NET clock_alias")
+        self.assertEqual(list(interregion._digital_def_pins(text)),
+                         ["clk", "ring_bit[0]", "vss"])
+        self.assertEqual(len(interregion.digital_pdn_strap_bands("vss", self._parsed(text))), 2)
+        with mock.patch.object(Path, "read_text", return_value=text):
+            self.assertEqual(interregion.digital_pin_def_nets()["clk"], "clock_alias")
+
+    def test_an_orientation_token_must_be_exactly_north(self):
+        for token in ("N90", "N1", "NX"):
+            text = self.DEF.replace(self.VSS_FIXED, f"+ FIXED ( 8000 3000 ) {token} ;")
+            self.assertIn("has no `+ FIXED (...) N` placement",
+                          self._bands_refusal(text), token)
+
+    # -- the signal placements ---------------------------------------------
+
+    def test_positions_take_the_placement_whatever_the_orientation(self):
+        pins = interregion.digital_pin_positions(self._parsed())
+        self.assertEqual(pins, {"clk": (2.0, 0.26), "ring_bit[0]": (3.0, 0.26), "vss": (4.0, 1.5)})
+
+    def test_positions_are_in_micrometres_at_the_defs_own_units(self):
+        parsed = self._parsed(self.DEF.replace("MICRONS 2000", "MICRONS 1000"))
+        self.assertEqual(interregion.digital_pin_positions(parsed)["clk"], (4.0, 0.52))
+
+    def test_positions_refuse_a_section_no_entry_of_which_is_placed(self):
+        unplaced = self.DEF.replace("+ PLACED ( 4000 520 ) N ;", "+ PORT").replace(
+            "+ FIXED ( 6000 520 ) S ;", "+ PORT").replace(self.VSS_FIXED, "+ PORT")
+        with self.assertRaisesRegex(interregion.WiringError, "no readable PINS section"):
+            interregion.digital_pin_positions(self._parsed(unplaced))
+
+    # -- the supply bands ---------------------------------------------------
+
+    def test_bands_translate_every_rectangle_by_the_unrotated_placement(self):
+        bands = interregion.digital_pdn_strap_bands("vss", self._parsed())
+        self.assertEqual(bands, [(3.5, 1.25, 4.5, 1.3), (3.5, 1.48, 4.5, 1.52)])
+
+    def test_a_rotated_supply_placement_is_refused(self):
+        for turned in ("+ FIXED ( 8000 3000 ) S ;", "+ FIXED ( 8000 3000 ) FN ;",
+                       "+ FIXED ( 8000 3000 ) ;"):
+            text = self.DEF.replace(self.VSS_FIXED, turned)
+            self.assertIn("has no `+ FIXED (...) N` placement",
+                          self._bands_refusal(text), turned)
+            # the same entry is still a placed signal pin: the signal view
+            # does not read rectangles, so the orientation is not its check
+            self.assertEqual(interregion.digital_pin_positions(self._parsed(text))["vss"],
+                             (4.0, 1.5))
+
+    def test_a_missing_supply_pin_is_refused(self):
+        self.assertIn("PINS section has no `- vddd ...` entry",
+                      self._bands_refusal(self.DEF, "vddd"))
+
+    def test_an_entry_without_a_metal5_rectangle_is_refused(self):
+        no_strap = self.DEF.replace("+ LAYER Metal5 ( -1000", "+ LAYER Metal4 ( -1000")
+        self.assertIn("declares no `+ LAYER Metal5 (...) (...)` rectangle",
+                      self._bands_refusal(no_strap))
+
+    # -- the pin-to-net names -------------------------------------------------
+
+    def test_nets_name_each_pin_by_its_own_entry(self):
+        with mock.patch.object(Path, "read_text", return_value=self.DEF):
+            self.assertEqual(interregion.digital_pin_def_nets(),
+                             {"clk": "clk", "ring_bit[0]": "ring_bit[0]", "vss": "vss"})
+
+    # -- one read per wiring plan, one per view called alone ------------------
+
+    def test_the_shared_read_gives_the_views_their_standalone_answers(self):
+        parsed = interregion._read_digital_def()
+        self.assertEqual(interregion.digital_pin_positions(parsed),
+                         interregion.digital_pin_positions())
+        for pin in ("vddd", "vss"):
+            self.assertEqual(interregion.digital_pdn_strap_bands(pin, parsed),
+                             interregion.digital_pdn_strap_bands(pin))
+
+    def test_wiring_plan_reads_and_parses_the_def_once(self):
+        counter, patched = _count_digital_def_reads()
+        origins = _content_origins()
+        bboxes = {"combiner_sampler": {"x0": -0.5, "y0": -0.3,
+                                       "x1": _combiner_sampler_east_edge(origins), "y1": 0.0},
+                  "digital": interregion.digital_die_bbox()}
+        with patched, \
+                mock.patch.object(interregion, "_digital_def_pins",
+                                  wraps=interregion._digital_def_pins) as parser:
+            plan = interregion.wiring_plan(origins, bboxes)
+        self.assertEqual(counter.call_count, 1)
+        self.assertEqual(parser.call_count, 1)
+        self.assertEqual(plan, _plan())
+
+    def test_the_die_area_fallback_stays_its_own_read(self):
+        counter, patched = _count_digital_def_reads()
+        with patched:
+            plan = interregion.wiring_plan(
+                _content_origins(),
+                {"combiner_sampler": {"x0": -0.5, "y0": -0.3, "x1": 50.0, "y1": 0.0}})
+        self.assertEqual(counter.call_count, 2)
+        self.assertEqual(len(plan["routes"]), len(interregion.drawn_nets()))
+
+    def test_each_view_called_on_its_own_reads_the_def(self):
+        counter, patched = _count_digital_def_reads()
+        with patched:
+            interregion.digital_pin_positions()
+            interregion.digital_pdn_strap_bands("vss")
+            interregion.digital_pdn_strap_bands("vddd")
+            interregion.digital_pin_def_nets()
+            interregion.digital_pin_positions()
+        self.assertEqual(counter.call_count, 5)
+
+    # -- the accepted label sets ----------------------------------------------
+
+    def test_a_route_without_a_digital_endpoint_reads_no_def(self):
+        counter, patched = _count_digital_def_reads()
+        with patched:
+            labels = interregion.route_net_labels(
+                {"name": "ro1", "endpoints": [("ring1", "ro"), ("combiner_sampler", "rn1")]})
+        self.assertEqual(labels, {"ro1"})
+        self.assertEqual(counter.call_count, 0)
+
+    def test_a_given_map_resolves_every_digital_route_without_a_read(self):
+        counter, patched = _count_digital_def_reads()
+        routes = [
+            {"name": "ring_bit1",
+             "endpoints": [{"region": "digital", "pin": "ring_bit[0]"}]},
+            {"name": "ring_bit2",
+             "endpoints": [("combiner_sampler", "q"), ("digital", "ring_bit[1]")]},
+        ]
+        pin_nets = {"ring_bit[0]": "x", "ring_bit[1]": "y"}
+        with patched:
+            self.assertEqual(
+                [interregion.route_net_labels(route, pin_nets=pin_nets) for route in routes],
+                [{"ring_bit1", "x"}, {"ring_bit2", "y"}])
+        self.assertEqual(counter.call_count, 0)
+
+    def test_a_route_alone_reads_the_map_and_falls_back_to_the_pin_name(self):
+        """`layout/pex/fullchip.py`'s own single-net caller passes no map."""
+        counter, patched = _count_digital_def_reads()
+        joined = {"name": "ring_bit1",
+                  "endpoints": [("combiner_sampler", "q"), ("digital", "ring_bit[0]")]}
+        unknown = {"name": "x", "endpoints": [("digital", "no_such_pin")]}
+        with patched:
+            self.assertEqual(interregion.route_net_labels(joined), {"ring_bit1", "ring_bit[0]"})
+            self.assertEqual(interregion.route_net_labels(unknown), {"x", "no_such_pin"})
+        self.assertEqual(counter.call_count, 2)
+
+
 class CompositionCarriesTheWiring(unittest.TestCase):
     def test_the_committed_composition_places_the_wiring_block(self):
         request = _composition()
@@ -992,6 +1277,29 @@ class InterregionCheckHelpers(unittest.TestCase):
             [{"net": "ro2", "endpoints": []}, {"net": "ro1", "endpoints": []}],
             ["q|ro1", "ro1"], ())
         self.assertEqual([problem.split("'")[1] for problem in problems], ["ro2", "ro1"])
+
+    def test_one_check_reads_the_pin_to_net_map_once_for_all_its_digital_routes(self):
+        """gf180-trng#1195: the alias reader used to run once per `digital`
+        route, eight times over the committed plan's fifteen routes."""
+        routes = [
+            {"net": "ring_bit1", "endpoints": [{"region": "digital", "pin": "ring_bit[0]"}]},
+            {"net": "ring_bit2", "endpoints": [{"region": "digital", "pin": "ring_bit[1]"}]},
+            {"net": "clk", "endpoints": [{"region": "digital", "pin": "clk"}]},
+        ]
+        with mock.patch.object(interregion, "digital_pin_def_nets",
+                               wraps=interregion.digital_pin_def_nets) as reader:
+            problems = floorplan._check_drawn_connectivity(
+                routes, ["ring_bit[0]", "ring_bit[1]", "q|clk"], ())
+        self.assertEqual(problems, [])
+        self.assertEqual(reader.call_count, 1)
+
+    def test_a_check_over_no_digital_route_reads_no_def(self):
+        routes = [{"net": "ro1", "endpoints": [{"region": "ring1", "pin": "ro"}]},
+                  {"net": "vss", "endpoints": []}]
+        with mock.patch.object(interregion, "digital_pin_def_nets",
+                               wraps=interregion.digital_pin_def_nets) as reader:
+            self.assertEqual(floorplan._check_drawn_connectivity(routes, ["a|ro1", "vss"], ()), [])
+        self.assertEqual(reader.call_count, 0)
 
     def test_a_chip_pin_under_its_predicted_label_set_passes(self):
         routes = [{"net": "en1", "chip_pin": True}, {"net": "ro1", "chip_pin": False}]

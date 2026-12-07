@@ -1171,11 +1171,18 @@ def _check_drawn_connectivity(
     legitimately share (`DUPLICATE_PIN_NAME_PROMOTIONS`); each of those
     expects exactly two carriers, so `vss`'s own three region returns
     failing to join (four carriers, the unrouted floorplan's measured
-    signature) is still caught."""
+    signature) is still caught.
+
+    The DEF's pin-to-net names are read once for the whole check when any
+    route reaches `digital` (#1195), and handed to every route; a check
+    over no `digital` route reads no DEF."""
     problems: list[str] = []
+    reaches_digital = any(endpoint["region"] == "digital"
+                          for route in routes for endpoint in route["endpoints"])
+    pin_nets = interregion.digital_pin_def_nets() if reaches_digital else None
     for route in routes:
         accepted = interregion.route_net_labels(
-            {"name": route["net"], "endpoints": route["endpoints"]})
+            {"name": route["net"], "endpoints": route["endpoints"]}, pin_nets=pin_nets)
         carriers = [name for name in net_names if accepted & set(name.split("|"))]
         expected_carriers = 2 if route["net"] in promotions else 1
         if len(carriers) != expected_carriers:

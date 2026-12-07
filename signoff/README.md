@@ -265,7 +265,8 @@ consumed device or sizing change with an unchanged DUT fails with a diff.
 publications (older ones are not retro-fitted). Regenerating the DUT without
 re-running `klt pex` fails the existing DUT hash pin; only a fresh
 `publish_item7_analog.py` run over the regenerated DUT restores freshness.
-This does not change the `body_bias` disclosure below (#339 is separate).
+This does not change the `body_bias` disclosure below or the historical
+floating-well comparison recorded with it (#339).
 
 **What `klt pex` requires (0.6.0), and what that allowed.** A layout, an
 extraction deck, and one or more `klt sim` request files. Each request's
@@ -307,11 +308,13 @@ Ring1's period is **+112.21 % to +129.12 %** longer extracted than schematic
 at every corner, the same order as the routing-level re-run (§7 of
 `sim/characterization-post-layout-extracted.md`); average supply current
 magnitude is 11.72 % to 14.23 % lower; the swing on `ro` is 5–6 % lower.
-(The previous citation, published over the untapped layout, read +86 % to
-+93 % and 3 % to 15 % lower; re-publishing the envelope over the tapped
-layout under klt 0.9.0 moved both — see the `body_bias` block below.) No row
-has a `limits` block, so `pass` means "measured on both sides", not "met a
-spec": none of the three is a ratified spec row.
+That range is the current citation's own measurement, over the tapped layout
+(#705); it is not the earlier floating-well figure, which is kept apart
+below as history. No row has a `limits` block, so `pass` means "measured on
+both sides", not "met a spec": none of the three is a ratified spec row. The
+item's `met` therefore records a completed two-sided comparison and nothing
+more. The comparison has no ratified period limit, so neither end of the
+range is read against one.
 
 **`body_bias`, verbatim from the cited envelope:**
 
@@ -335,8 +338,32 @@ limits remain: the cited run covers ring1 alone, and the testbench holds the
 substrate reference `vsubs` at 0 V rather than modelling a real substrate
 network. The committed `layout/pex/` netlists behind the Markdown records
 are regenerated from the same tapped layout.
-[#339](https://github.com/2AMLogic/gf180-trng/issues/339) tracked how much
-the floating wells mattered.
+
+**The historical floating-well result ([#339](https://github.com/2AMLogic/gf180-trng/issues/339)).**
+The citation this one superseded was published over the untapped layout, and
+its **+86.0 % to +93.2 %** over schematic *understated* the simulated period
+slowdown at all 27 tested corners (tt/ff/ss × 2.97/3.30/3.63 V ×
+−40/27/125 °C). [#412](https://github.com/2AMLogic/gf180-trng/issues/412)
+asked for that to be stated here; [section 9 of
+`sim/characterization-post-layout-extracted.md`](../sim/characterization-post-layout-extracted.md#9-2026-10-09-delta-ring1-with-the-pmos-wells-tied-issue-339)
+records the experiment. It took that October extraction — archived with its
+netlist, testbench and request in
+`sim/tb/ro-ring11-pex-welltied/floating-baseline/`, and byte-identical to
+the superseded citation's envelope and netlist at `84a135fb` — and rewired
+the 4th terminal of each of its 23 PMOS devices from its anonymous well net
+to the `vddr` port: the schematic's tie, ideal, with zero access
+resistance. At the same 27 corners the tied netlist's period came out
+**+104.3 % to +119.8 %** above schematic, that is **9.8 % to 18.0 %** longer
+than the floating figure at the same corner (mean +12.8 %; largest at
+ss / 2.97 V / −40 °C, smallest at ff / 3.63 V / 125 °C). The other two rows
+moved little. Per-corner evidence is the 27 records
+`sim/records/2026-10-09-ro-ring11-pex-welltied-01..27`, each with its raw
+JSON under `sim/records/raw/`. So the floating-well figure is not
+conservative for period. It stays history, not the citation: the
++112.21 % to +129.12 % above is a separate measurement, a later extraction
+(klt 0.9.0) over the drawn-tap layout, whose PMOS bodies tie through drawn
+taps rather than an ideal one. The two ranges answer different questions
+and are not to be combined or interchanged. Ring1 only, in both.
 
 Cold start: see `sim/tb/ro-ring11-pex/README.md`, then
 `python3 signoff/publish_item7_analog.py && python3 signoff/check.py --write`.
@@ -344,9 +371,10 @@ Cold start: see `sim/tb/ro-ring11-pex/README.md`, then
 ## Combiner/sampler post-layout coverage
 
 Additional coverage, **not** a citation (#418). The item 7 analog citation
-above stays ring1's, with its `body_bias` disclosure and #412's open
-question unchanged; any future replacement or aggregation of that citation
-must keep both scopes and #412's findings explicit.
+above stays ring1's, with its `body_bias` disclosure and its historical
+floating-well comparison (#339; recorded under #412 in "Item 7 analog")
+unchanged; any future replacement or aggregation of that citation must keep
+both scopes and that history explicit.
 
 `sim/tb/combiner-sampler-pex/` drives the assembled
 `layout/blocks/combiner_sampler/combiner_sampler.gds` — both ring-output
@@ -395,7 +423,8 @@ reference is still an ideal 0 V. The stimuli are deterministic logic steps
 away from clock edges, so nothing here measures entropy, bias, jitter,
 boundary timing or the real oscillator-to-buffer path (see the exclusions in
 `publication.json`). This is additional coverage; item 7's analog citation
-stays ring1's and #412's findings are unchanged.
+stays ring1's, and the floating-well history it records (#339, #412)
+concerns that ring alone and is not revisited here.
 
 **Earlier status (2026-10-09): fixture built, grid not yet run.** Two submissions
 of the 27-corner grid to the batch backend both failed with the fleet's

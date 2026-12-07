@@ -171,6 +171,7 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LAYOUT_DIR = REPO_ROOT / "layout"
@@ -600,7 +601,76 @@ def cs_anchors(east_edge_um: float) -> dict[str, tuple]:
     return anchors
 
 
-def digital_pin_positions() -> dict[str, tuple[float, float]]:
+#: A PINS entry opens with a `-` at the start of a line, then the name after
+#: any whitespace -- a line break included, so an entry whose name wraps onto
+#: the next line is read the same as one that does not.
+_DEF_PIN_ENTRY_RE = re.compile(r"^[ \t]*-\s+(\S+)", re.MULTILINE)
+#: A DEF comment runs from an unescaped `#` to the end of its line.
+_DEF_COMMENT_RE = re.compile(r"(?<!\\)#.*")
+_DEF_PINS_OPEN_RE = re.compile(r"^[ \t]*PINS\s.*$", re.MULTILINE)
+_DEF_PINS_END_RE = re.compile(r"^[ \t]*END PINS", re.MULTILINE)
+
+
+def _digital_def_pins(text: str) -> dict[str, str]:
+    """`{pin name: that pin's own entry}` for every entry of the DEF's
+    `PINS` section, in DEF order -- the one reader the three `digital`-pin
+    views share (`digital_pin_positions`, `digital_pdn_strap_bands` and
+    `digital_pin_def_nets`, #1195).
+
+    DEF comments are removed first, so a commented-out placement or entry
+    is never read as a statement. An entry is the text from its own
+    `- <name> ...` opener up to the next entry's; the opener's name may sit
+    on a later line than its dash. The section header, its `END PINS` line
+    and every opener are recognised with indentation ignored (the committed
+    DEF indents by four spaces; that is read, not assumed). What an entry has
+    to declare is each view's own check; this only bounds it. A section that
+    is missing or never closed is refused here for every view alike.
+    """
+    text = _DEF_COMMENT_RE.sub("", text)
+    opened = _DEF_PINS_OPEN_RE.search(text)
+    closed = _DEF_PINS_END_RE.search(text, opened.end()) if opened else None
+    if not opened or not closed:
+        raise WiringError(f"{DIGITAL_DEF} has no readable PINS section")
+    body = text[opened.end():closed.start()]
+    openers = list(_DEF_PIN_ENTRY_RE.finditer(body))
+    entries: dict[str, str] = {}
+    for i, opener in enumerate(openers):
+        end = openers[i + 1].start() if i + 1 < len(openers) else len(body)
+        entries[opener.group(1)] = body[opener.start():end].rstrip("\n")
+    return entries
+
+
+class _DefPins(NamedTuple):
+    """One read of the committed DEF, as its two coordinate views take it."""
+    units: float                 # DEF distance units per micron
+    entries: dict[str, str]      # `_digital_def_pins()`'s own output
+
+
+def _read_digital_def() -> _DefPins:
+    """The committed DEF's `UNITS` and `PINS` entries, read and parsed once."""
+    text = DIGITAL_DEF.read_text(errors="replace")
+    match = _DEF_UNITS_RE.search(text)
+    if not match:
+        raise WiringError(f"{DIGITAL_DEF} declares no `UNITS DISTANCE MICRONS`")
+    return _DefPins(float(match.group(1)), _digital_def_pins(text))
+
+
+#: Matches one `+ FIXED ( x y ) N` (or `+ PLACED ...`) placement statement of
+#: a PINS entry -- every `PORT LAYER` rectangle in that entry is drawn
+#: relative to this reference point. Groups 1-2 are that point; group 3 is
+#: the orientation when the statement carries one (`N`, `S`, `FN`, ...) and
+#: `None` when it does not. `digital_pin_positions()` takes the point
+#: whatever the orientation; `digital_pdn_strap_bands()` also requires `N`,
+#: which the trailing group is captured to check: both `vddd` and `vss`
+#: carry it in the committed DEF (verified directly), and a rotated pin
+#: would place the `PORT` rectangles that reader translates at coordinates
+#: this simple translate-only arithmetic would get wrong.
+_DEF_PIN_PLACEMENT_RE = re.compile(
+    r"\+\s*(?:FIXED|PLACED)\s*\(\s*(-?\d+)\s+(-?\d+)\s*\)(?:\s*([A-Za-z0-9_]+))?"
+)
+
+
+def digital_pin_positions(def_pins: _DefPins | None = None) -> dict[str, tuple[float, float]]:
     """`{pin name: (local x, local y)}` for every `PINS`-section entry in
     `layout/digital/trng_top.def` -- `digital`'s own real, placed pin
     coordinates, in that block's own local frame.
@@ -609,33 +679,19 @@ def digital_pin_positions() -> dict[str, tuple[float, float]]:
     that is where they come from: `digital`'s content is OpenROAD's own
     placed-and-routed result (`klt place-and-route`, issues #170/#171), not
     a generated cell with a reported `ports[]`.
-    """
-    text = DIGITAL_DEF.read_text(errors="replace")
-    match = _DEF_UNITS_RE.search(text)
-    if not match:
-        raise WiringError(f"{DIGITAL_DEF} declares no `UNITS DISTANCE MICRONS`")
-    units = float(match.group(1))
 
+    The DEF is read here unless `def_pins` is an already-parsed read
+    (`_read_digital_def()`), which is how `wiring_plan()` shares one read
+    between this view and `digital_pdn_strap_bands()`.
+    """
+    if def_pins is None:
+        def_pins = _read_digital_def()
     pins: dict[str, tuple[float, float]] = {}
-    current: str | None = None
-    in_pins = False
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("PINS "):
-            in_pins = True
-            continue
-        if stripped.startswith("END PINS"):
-            break
-        if not in_pins:
-            continue
-        if stripped.startswith("- "):
-            current = stripped.split()[1]
-        elif current and (stripped.startswith("+ PLACED") or stripped.startswith("+ FIXED")):
-            numbers = [t for t in stripped.replace("(", " ").replace(")", " ").split()
-                       if t.lstrip("-").isdigit()]
-            if len(numbers) >= 2:
-                pins[current] = (int(numbers[0]) / units, int(numbers[1]) / units)
-            current = None
+    for name, entry in def_pins.entries.items():
+        placed = _DEF_PIN_PLACEMENT_RE.search(entry)
+        if placed:
+            pins[name] = (int(placed.group(1)) / def_pins.units,
+                          int(placed.group(2)) / def_pins.units)
     if not pins:
         raise WiringError(f"{DIGITAL_DEF} has no readable PINS section")
     return pins
@@ -678,17 +734,10 @@ _DEF_PIN_METAL5_LAYER_RE = re.compile(
     r"\+\s*LAYER\s+Metal5\s*\(\s*(-?\d+)\s+(-?\d+)\s*\)\s*\(\s*(-?\d+)\s+(-?\d+)\s*\)"
 )
 
-#: Matches a PINS entry's own `+ FIXED ( x y ) N` (or `+ PLACED ...`)
-#: placement line -- every `PORT LAYER` rectangle in that entry is drawn
-#: relative to this reference point. The trailing `N` (no rotation) is
-#: matched literally, not just captured: both `vddd` and `vss` carry it in
-#: the committed DEF (verified directly), and a rotated pin would place the
-#: `PORT` rectangles this function reads at coordinates this simple
-#: translate-only arithmetic would get wrong.
-_DEF_PIN_FIXED_N_RE = re.compile(r"\+\s*(?:FIXED|PLACED)\s*\(\s*(-?\d+)\s+(-?\d+)\s*\)\s+N\b")
 
-
-def digital_pdn_strap_bands(pin_name: str) -> list[tuple[float, float, float, float]]:
+def digital_pdn_strap_bands(pin_name: str,
+                            def_pins: _DefPins | None = None
+                            ) -> list[tuple[float, float, float, float]]:
     """Every Metal5 `PORT` rectangle `trng_top.def`'s own `PINS` section
     declares for `pin_name` (`"vddd"` or `"vss"`), as `(x0, y0, x1, y1)` in
     `digital`'s own local frame, sorted by `y0` ascending -- so `[0]` is
@@ -700,49 +749,32 @@ def digital_pdn_strap_bands(pin_name: str) -> list[tuple[float, float, float, fl
     returns each pin's `+ FIXED` or `+ PLACED` coordinate. For the supply
     pins that coordinate is the origin of the `PORT LAYER` rectangles.
     The rectangles give the extent of the drawn metal (gf180-trng#224).
+
+    The DEF is read here unless `def_pins` is an already-parsed read
+    (`_read_digital_def()`), which is how `wiring_plan()` shares one read
+    between this view and `digital_pin_positions()`.
     """
-    text = DIGITAL_DEF.read_text(errors="replace")
-    match = _DEF_UNITS_RE.search(text)
-    if not match:
-        raise WiringError(f"{DIGITAL_DEF} declares no `UNITS DISTANCE MICRONS`")
-    units = float(match.group(1))
-
-    start = text.find("\nPINS ")
-    end = text.find("\nEND PINS", start) if start != -1 else -1
-    if start == -1 or end == -1:
-        raise WiringError(f"{DIGITAL_DEF} has no readable PINS section")
-    section = text[start:end]
-
-    # Each PINS entry starts with a `- <name> ...` line, indented (the
-    # committed DEF uses 4 spaces -- see `digital_pin_positions()`'s own
-    # line-based reader, which strips the same way rather than assuming a
-    # fixed column). Matched line-by-line, not by a raw substring search
-    # anchored at `\n- `, so this does not depend on that indentation width.
-    entry_start_re = re.compile(rf"\n[ \t]*-\s+{re.escape(pin_name)}\s")
-    next_entry_re = re.compile(r"\n[ \t]*-\s+\S")
-
-    entry_match = entry_start_re.search(section)
-    if entry_match is None:
+    if def_pins is None:
+        def_pins = _read_digital_def()
+    entry = def_pins.entries.get(pin_name)
+    if entry is None:
         raise WiringError(
             f"{DIGITAL_DEF} PINS section has no `- {pin_name} ...` entry"
         )
-    entry_start = entry_match.start()
-    next_match = next_entry_re.search(section, entry_match.end())
-    entry = section[entry_start: next_match.start() if next_match else len(section)]
 
-    fixed_match = _DEF_PIN_FIXED_N_RE.search(entry)
-    if not fixed_match:
+    fixed_match = _DEF_PIN_PLACEMENT_RE.search(entry)
+    if not fixed_match or fixed_match.group(3) != "N":
         raise WiringError(
             f"{DIGITAL_DEF}'s `- {pin_name} ...` PINS entry has no `+ FIXED "
             "(...) N` placement this reader knows how to interpret"
         )
-    origin_x = int(fixed_match.group(1)) / units
-    origin_y = int(fixed_match.group(2)) / units
+    origin_x = int(fixed_match.group(1)) / def_pins.units
+    origin_y = int(fixed_match.group(2)) / def_pins.units
 
     bands = [
         (
-            origin_x + int(x0) / units, origin_y + int(y0) / units,
-            origin_x + int(x1) / units, origin_y + int(y1) / units,
+            origin_x + int(x0) / def_pins.units, origin_y + int(y0) / def_pins.units,
+            origin_x + int(x1) / def_pins.units, origin_y + int(y1) / def_pins.units,
         )
         for x0, y0, x1, y1 in _DEF_PIN_METAL5_LAYER_RE.findall(entry)
     ]
@@ -969,15 +1001,17 @@ def _resolve_endpoint_anchor(rid: str, pin: str, *,
                              ring_anchor_tables: dict[str, dict[str, tuple]],
                              cs_table: dict[str, tuple],
                              digital_pins: dict[str, tuple[float, float]],
+                             digital_def: _DefPins,
                              digital_bbox: dict[str, float],
                              top_slot_count: int,
                              next_top_slot: int) -> tuple[tuple, int]:
     """`(anchor, next free top-edge slot)` for one declared `(region, pin)`
     endpoint -- `wiring_plan`'s whole endpoint validation, as a pure
     function of the plan-level tables: the slot counter comes in as
-    `next_top_slot` and goes back out, so nothing is captured or mutated.
-    Only a `digital` signal endpoint off the bottom edge consumes a slot;
-    every other endpoint hands `next_top_slot` straight back."""
+    `next_top_slot` and goes back out, so nothing is captured or mutated,
+    and `digital_def` is the one parsed read of the DEF the whole plan
+    shares. Only a `digital` signal endpoint off the bottom edge consumes
+    a slot; every other endpoint hands `next_top_slot` straight back."""
     if rid in ring_anchor_tables:
         table = ring_anchor_tables[rid]
         if pin not in table:
@@ -1002,7 +1036,7 @@ def _resolve_endpoint_anchor(rid: str, pin: str, *,
             # end of a real PDN strap, not the small per-pin Metal4 stub
             # every other `digital` endpoint uses; see
             # `digital_pdn_strap_bands` and the module docstring.
-            _bx0, band_y0, band_x1, band_y1 = digital_pdn_strap_bands(pin)[0]
+            _bx0, band_y0, band_x1, band_y1 = digital_pdn_strap_bands(pin, digital_def)[0]
             riser_x = pdn_riser_x_local(pin, digital_bbox["x1"], top_slot_count)
             return (("digital_pdn_strap", riser_x, band_y0, band_y1,
                      band_x1 - PDN_STRAP_DOCK_REACH_UM), next_top_slot)
@@ -1026,6 +1060,7 @@ def _route_net(index: int, net: dict, origins: dict[str, dict[str, float]], *,
                ring_anchor_tables: dict[str, dict[str, tuple]],
                cs_table: dict[str, tuple],
                digital_pins: dict[str, tuple[float, float]],
+               digital_def: _DefPins,
                digital_bbox: dict[str, float],
                top_slot_count: int,
                next_top_slot: int) -> tuple[list[dict], dict, dict, int]:
@@ -1044,7 +1079,8 @@ def _route_net(index: int, net: dict, origins: dict[str, dict[str, float]], *,
         anchor, next_top_slot = _resolve_endpoint_anchor(
             rid, pin,
             ring_anchor_tables=ring_anchor_tables, cs_table=cs_table,
-            digital_pins=digital_pins, digital_bbox=digital_bbox,
+            digital_pins=digital_pins, digital_def=digital_def,
+            digital_bbox=digital_bbox,
             top_slot_count=top_slot_count, next_top_slot=next_top_slot)
         origin = origins[rid]
         geometry, riser_x, reach = _endpoint_geometry(anchor, origin, trunk_y)
@@ -1129,10 +1165,15 @@ def wiring_plan(origins: dict[str, dict[str, float]],
     guard ring. Returns `{"shapes": [...], "labels": [...], "routes": [...]}`:
     the first two are a `klt draw` params document, the third is the
     human/JSON report of what was drawn per net.
+
+    `layout/digital/trng_top.def` is read once per call, for every `digital`
+    anchor this plan needs: the one parsed read feeds both the signal pin
+    placements and the `vddd`/`vss` PDN strap bands (#1195).
     """
     ring_anchor_tables = {rid: ring_anchors(rid) for rid in _RING_BUILD}
     cs_table = cs_anchors(content_bboxes["combiner_sampler"]["x1"])
-    digital_pins = digital_pin_positions()
+    digital_def = _read_digital_def()
+    digital_pins = digital_pin_positions(digital_def)
     digital_bbox = content_bboxes.get("digital") or digital_die_bbox()
     nets = drawn_nets()
     top_slot_count = _count_top_edge_slots(nets, digital_pins, digital_bbox)
@@ -1146,7 +1187,8 @@ def wiring_plan(origins: dict[str, dict[str, float]],
         net_shapes, label, route, next_top_slot = _route_net(
             index, net, origins,
             ring_anchor_tables=ring_anchor_tables, cs_table=cs_table,
-            digital_pins=digital_pins, digital_bbox=digital_bbox,
+            digital_pins=digital_pins, digital_def=digital_def,
+            digital_bbox=digital_bbox,
             top_slot_count=top_slot_count, next_top_slot=next_top_slot)
         shapes.extend(net_shapes)
         labels.append(label)
@@ -1221,21 +1263,25 @@ def extracted_label_set(net_name: str) -> set[str]:
     return {net_name} | set(REGION_CELL_LABELS.get(net_name, ()))
 
 
-_DEF_PIN_NET_RE = re.compile(r"^\s*-\s+(\S+)\s+\+\s+NET\s+(\S+)", re.MULTILINE)
+#: A pin's DEF net name: the `+ NET <name>` that follows the name on its
+#: entry's own `- <name> ...` opening line.
+_DEF_PIN_NET_RE = re.compile(r"^\s*-\s+\S+\s+\+\s+NET\s+(\S+)")
 
 
 def digital_pin_def_nets() -> dict[str, str]:
     """`{pin name: DEF net name}` from `trng_top.def`'s `PINS` section
-    (`- ring_bit[0] + NET ring_bit[0] ...`)."""
-    text = DIGITAL_DEF.read_text(errors="replace")
-    start = text.find("\nPINS ")
-    end = text.find("\nEND PINS", start)
-    if start < 0 or end < 0:
-        raise WiringError(f"{DIGITAL_DEF} has no readable PINS section")
-    return dict(_DEF_PIN_NET_RE.findall(text[start:end]))
+    (`- ring_bit[0] + NET ring_bit[0] ...`). A pin whose entry declares no
+    `+ NET` is left out, and `route_net_labels` falls back to the pin name
+    for it."""
+    nets: dict[str, str] = {}
+    for pin, entry in _digital_def_pins(DIGITAL_DEF.read_text(errors="replace")).items():
+        named = _DEF_PIN_NET_RE.search(entry)
+        if named:
+            nets[pin] = named.group(1)
+    return nets
 
 
-def route_net_labels(net: dict) -> set[str]:
+def route_net_labels(net: dict, pin_nets: dict[str, str] | None = None) -> set[str]:
     """Every label the one extracted net carrying drawn net `net` (a
     `drawn_nets()` entry or a `wiring_plan()` route) may be reported under: its own trunk label plus
     the DEF net name of each `digital` endpoint.
@@ -1247,9 +1293,13 @@ def route_net_labels(net: dict) -> set[str]:
     joined `ring_bit1` net comes back as `ring_bit[0]`, not `ring_bit1`.
     Counting the extracted nets that carry *any* of these labels keeps the
     connectivity check exact either way: joined is one net, an unjoined
-    `digital` endpoint is two (`ring_bit[1]` plus `q|ring_bit2`)."""
+    `digital` endpoint is two (`ring_bit[1]` plus `q|ring_bit2`).
+
+    `pin_nets` is `digital_pin_def_nets()`'s own map, for a caller that
+    resolves several nets over one read (`floorplan.py`'s own
+    `_check_drawn_connectivity`). Left out, the map is read at the first
+    `digital` endpoint; a net with none never touches the DEF."""
     labels = {net["name"]}
-    pin_nets = None
     for endpoint in net["endpoints"]:
         # a `drawn_nets()` `(region, pin)` pair, or a `wiring_plan()`
         # route's `{"region": ..., "pin": ...}` endpoint record
