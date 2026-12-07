@@ -241,16 +241,16 @@ The ratified rollup (`python3 sim/tools/power_rollup.py`) is unchanged and still
 
 Nothing is changed. `python3 sim/tools/power_rollup.py` still prices the digital
 term at its ratified 338.1 uW (uniform activity, `ff_125C_3v60`/`max`) and
-reports the worst active corner at 748.2 uW, 149.6 % of the < 500 uW row. The
+reports the worst active corner at 809.8 uW, 162.0 % of the < 500 uW row. The
 illustration at the end of section 3 shows what a substitution would do: the
 digital term would fall by 82.1 uW, taking that worst-corner total to about
-666.1 uW, still above the row (about 133 %). The verdict (the active-power row is
+727.7 uW, still above the row (about 146 %). The verdict (the active-power row is
 not met) is therefore the same under either digital term, which is why this is
-recorded as characterization. The 748.2 uW (and the 666.1 uW illustration) are a lower bound on the
-analog side: the ledger now carries the shipped liveness samplers as a required
-term (#463), measured at 1 of 27 corners so far and a gap at this one, so the
-analog term here excludes them. That is independent of the digital choice and
-does not change the comparison, which is digital-only. Adopting an activity-derived term in the rollup
+recorded as characterization. The 809.8 uW (and the 727.7 uW illustration) include the shipped
+liveness samplers the ledger carries as a required term (#463): they are measured
+at this corner (#810, `2026-11-09-sampler-core-liveness-active-01`), so neither
+figure is a lower bound on that account. That is independent of the digital
+choice and does not change the comparison, which is digital-only. Adopting an activity-derived term in the rollup
 would change the published number, and under [DR-0023] that goes through a
 decision record, not through this document. The idle-current row is untouched:
 it is a leakage-only quantity and this campaign adds no stopped-clock state.

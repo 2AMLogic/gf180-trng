@@ -5,8 +5,9 @@
     python3 sim/tools/active_power_breakdown.py --reconcile      # reconcile with power_rollup.py
     python3 sim/tools/active_power_breakdown.py --rate 1e6   # one rate only
 
-This splits the figure ``sim/tools/power_rollup.py`` reports (748.2 uW at the
-historical 1 MHz sample clock; the same tool's default, the ratified 2 kHz, is
+This splits the figure ``sim/tools/power_rollup.py`` reports (809.8 uW at the
+historical 1 MHz sample clock, of which 748.2 uW is the Power row's figure
+without the liveness samplers; the same tool's default, the ratified 2 kHz, is
 the second column) into sub-blocks, every one read from a committed record:
 
 ========================  =====================================================
@@ -174,12 +175,14 @@ def breakdown(rate_hz: float, *, arrays=None, samplers=None, by_block=None, spli
     live = liveness_at_rate(rate_hz, sampler, lives)
     tree_rows = ([(MERGED_ROW, a[MERGED_ROW], "MEASURED")] if split is None else
                  [(label, a[label], "MEASURED (split-rail)") for label in SPLIT_ROWS])
+    liveness_rows = [(LIVENESS_ROW, live["p_total_w"], "MEASURED")] if live else []
     rows = [
         ("ring 1", a["ring 1"], "MEASURED"),
         ("ring 2", a["ring 2"], "MEASURED"),
         *tree_rows,
         ("sampler (xsb, xsv)", a["sampler (xsb, xsv)"], "MEASURED"),
-    ] + ([(LIVENESS_ROW, live["p_total_w"], "MEASURED")] if live else []) + [(label, d[key], "MEASURED-at-gate-level") for label, key in DIGITAL_ROWS]
+        *liveness_rows,
+    ] + [(label, d[key], "MEASURED-at-gate-level") for label, key in DIGITAL_ROWS]
     total = sum(w for _, w, _ in rows)
     return {"rows": rows, "total": total, "array_total": a["_array_total"], "liveness": live,
             "sampler": a["sampler (xsb, xsv)"], "digital": sum(d.values()),

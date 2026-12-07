@@ -3,15 +3,19 @@
 Issue [#463](https://github.com/2AMLogic/gf180-trng/issues/463). Status:
 **the ledger now accounts for the two shipped per-ring liveness samplers
 (`xsr1`, `xsr2`) and the measurement is defined, committed and unit-tested, but
-only one of its 27 PVT points was simulated** (`tt` / 27 °C / 3.30 V, a local
-single-point probe). The other 26 points are explicit gaps because the batch
+only two of its 27 PVT points were simulated**: `tt` / 27 °C / 3.30 V and the
+ledger's binding corner `ff` / −40 °C / 3.63 V
+([#810](https://github.com/2AMLogic/gf180-trng/issues/810)), both local
+single-point probes. The other 25 points are explicit gaps because the batch
 submit failed. See "Run status". Until they are filled, every active total the
 ledger prints at an unmeasured corner **excludes** the liveness samplers and is
-a lower bound.
+a lower bound; the binding corner's total carries every term the ledger models.
 
 **This document is an ordinary summary, not evidence.** The evidence is
-`sim/records/2026-10-10-sampler-core-liveness-active-01.md` and the attempt
-record `…-attempt-01.md`. It changes no specification row, no decision record
+`sim/records/2026-10-10-sampler-core-liveness-active-01.md` with the attempt
+record `…-attempt-01.md`, and
+`sim/records/2026-11-09-sampler-core-liveness-active-01.md` for the binding
+corner. It changes no specification row, no decision record
 and no signoff verdict. In particular it does **not** ratify
 [`DR-0016`](../spec/decision-records/DR-0016-per-ring-liveness-monitor.md), which
 stays `Proposed`: the samplers are already in `design/sampler_core.spice`
@@ -77,7 +81,8 @@ the 27-point PVT grid of `ro-array-core-pvt-q` (`tt`/`ff`/`ss` × −40/27/125 �
 
 ## What was measured
 
-One point, `tt` / 27 °C / 3.30 V, pre-layout, local `ngspice` 42:
+First point, `tt` / 27 °C / 3.30 V, pre-layout, local `ngspice` 42; the binding
+corner, `ff` / −40 °C / 3.63 V, is run 3 of "Run status" below:
 
 | Quantity | Value |
 |---|---|
@@ -92,8 +97,10 @@ Like-for-like effect on that corner's whole-block active total
 (`power_rollup.py`): 540.8 µW without the samplers, **566.1 µW with them**
 (113.2 % of the 500 µW row; the sum without them was already 108.2 %). The
 samplers add 5.1 % of the row's budget at this corner. The ledger's binding
-corner is `ff` / −40 °C / 3.63 V; that point is not measured, so its 758.2 µW
-total remains a lower bound.
+corner is `ff` / −40 °C / 3.63 V; when only that first point existed its total
+was a lower bound, and run 3 below measures it: 748.2 µW without the samplers,
+**809.8 µW with them** (162.0 % of the row at the historical 1 MHz clock;
+479.8 µW, 96.0 %, at the ratified 2 kHz).
 
 The loading delta is not small next to the flops themselves: roughly a quarter
 of the liveness cost at this corner is the array's own supply power rising with the taps
@@ -116,7 +123,7 @@ counted the samplers twice, and a test pins that.
 |---|---|---|---|
 | 1 | 2026-10-10 | Whole 27-unit grid, `--backend batch` (fleet job `klt-sim-36eae9fed238`) | Rejected by the runner before any simulation: runner `klt 0.5.0`, client `0.7.0` (`batch_runner_version_mismatch`); no measurement. Recorded in `2026-10-10-sampler-core-liveness-active-attempt-01`. The same skew blocked the `sampler-array-fs-sf` campaign; no compatible client/runner pair exists, and it is already tracked upstream, so no new tool issue was filed. |
 | 2 | 2026-10-10 | Single-point probe `tt/27/3.30`, `--backend local` | Measured: `2026-10-10-sampler-core-liveness-active-01`. |
-| 3 | 2026-11-09 | Single-point probe `ff/-40/3.63` (the corner where the array terms bind), `--backend local` | Measured: `2026-11-09-sampler-core-liveness-active-01`. Data term `p_live_data_w` 39.81 uW (rate-independent; the clock-charge part is added per rate by `power_rollup.liveness_active`) plus 21.78 uW signed array loading; `sim/tools/active_power_breakdown.py` now carries this as a measured row, giving a whole-block total of 811.0 uW at 1 MHz and 479.8 uW at the ratified 2 kHz (corners: array and sampler `ff`/-40 C/3.63 V, digital `ff_125C_3v60`). The Power row and its bound are not edited. |
+| 3 | 2026-11-09 | Single-point probe `ff/-40/3.63` (the corner where the array terms bind), `--backend local` | Measured: `2026-11-09-sampler-core-liveness-active-01`. Data term `p_live_data_w` 39.81 uW (rate-independent; the clock-charge part is added per rate by `power_rollup.liveness_active`) plus 21.78 uW signed array loading; `sim/tools/active_power_breakdown.py` now carries this as a measured row, giving a whole-block total of 809.8 uW at 1 MHz and 479.8 uW at the ratified 2 kHz (corners: array and sampler `ff`/-40 C/3.63 V, digital `ff_125C_3v60`). The Power row and its bound are not edited. |
 
 The grid was **not** run as a local loop. Remaining gaps, to be filled by one
 `liveness_sampler_power.py run --backend batch` submit when a compatible fleet is
@@ -135,9 +142,10 @@ is already missed by the whole block (see
 and DR-0023), and the liveness term moves that miss further, not across the line.
 `sim/characterization-analog-summary.md` is pinned by a signoff evidence envelope
 (its content hash is cited by `signoff/evidence/characterization-analog.generic.json`),
-so it is deliberately not edited here; its whole-block figures at the binding
-corner are the same lower bound this document describes, and it is refreshed
-together with its envelope when the grid is complete.
+so it is not edited by a measurement alone: on #810 the operator widened that
+issue's scope (2026-12-06), and the summary, its envelope and the higher-rate
+study were refreshed together with the binding-corner record. The other 25
+corners' totals stay lower bounds until the grid is complete.
 
 Once the full grid is measured, the corrected default total at the binding corner
 is presented from `power_rollup.py` for whatever decision follows; the ledger is
