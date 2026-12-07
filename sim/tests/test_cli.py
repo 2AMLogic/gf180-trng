@@ -18,9 +18,11 @@ from unittest import mock
 
 SIM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM_DIR))
+sys.path.append(str(SIM_DIR.parent))
 
 from harness import cli, report, runner  # noqa: E402
 from harness.pdk import Pdk  # noqa: E402
+from sim.tests._temp_git_repo import TempGitRepoCase  # noqa: E402
 sys.path.append(str(Path(__file__).resolve().parent))  # sim/tests: _fake_store
 import _fake_store  # noqa: E402
 
@@ -107,9 +109,8 @@ class _CliFixture:
     """
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        super().setUp()
+        self.root = self.repo
         self.records_dir = self.root / "records"
 
         self.tb_dir = self.root / "tb" / "an-experiment"
@@ -146,7 +147,7 @@ class _CliFixture:
         patcher = mock.patch.object(cli.runner, "ngspice_version", return_value="ngspice-46")
         patcher.start()
         self.addCleanup(patcher.stop)
-        _fake_store.install(self, self.root, cli)
+        _fake_store.install(self, cli)
 
     def _install_runner(self, on_run=None):
         """Stub run_one: write the deck + log a real run would leave behind."""
@@ -179,7 +180,7 @@ class _CliFixture:
         return status, out.getvalue(), err.getvalue()
 
 
-class RunIntegrityTests(_CliFixture, unittest.TestCase):
+class RunIntegrityTests(_CliFixture, TempGitRepoCase):
     """A completed run re-hashes its raw output before it reports success.
 
     Regression coverage for #60: two concurrent ``run_corners.py``
@@ -284,7 +285,7 @@ class RunIntegrityTests(_CliFixture, unittest.TestCase):
         self.assertIn("raw output changed after it was hashed", err)
 
 
-class NoWriteScratchIsolationTests(_CliFixture, unittest.TestCase):
+class NoWriteScratchIsolationTests(_CliFixture, TempGitRepoCase):
     """``--no-write`` invocations never share scratch directories (#499).
 
     Reuses the ``_CliFixture`` fixture (fake PDK, tiny testbench); the
@@ -403,7 +404,7 @@ class NoWriteScratchIsolationTests(_CliFixture, unittest.TestCase):
         self.assertTrue(any(self.work_dir.rglob("*.log")))
 
 
-class InvalidPlanRejectionTests(_CliFixture, unittest.TestCase):
+class InvalidPlanRejectionTests(_CliFixture, TempGitRepoCase):
     """A plan that repeats a seed or a PVT point, or whose points alias to one
     output id, is refused before anything is allocated (#511).
 
@@ -536,7 +537,7 @@ class InvalidPlanRejectionTests(_CliFixture, unittest.TestCase):
         self.assertEqual(len(list(self.work_dir.glob("*/run-*"))), 1)
 
 
-class ArtifactCollisionRejectionTests(_CliFixture, unittest.TestCase):
+class ArtifactCollisionRejectionTests(_CliFixture, TempGitRepoCase):
     """A DUT include named like a generated artifact is refused before any
     record stem, scratch directory or simulator launch (#565)."""
 
@@ -595,7 +596,7 @@ class ArtifactCollisionRejectionTests(_CliFixture, unittest.TestCase):
         self.assertEqual(status, cli.EXIT_OK, err)
 
 
-class NonpositiveTimeoutRejectionTests(_CliFixture, unittest.TestCase):
+class NonpositiveTimeoutRejectionTests(_CliFixture, TempGitRepoCase):
     """``--timeout`` must be a strictly positive integer: coreutils
     ``timeout(1)`` treats 0 as "no timeout", which would disable the
     independent watchdog. An invalid bound is refused before PDK discovery,
@@ -670,7 +671,7 @@ class NonpositiveTimeoutRejectionTests(_CliFixture, unittest.TestCase):
                 self.setUp()
 
 
-class TimeoutSummaryTests(_CliFixture, unittest.TestCase):
+class TimeoutSummaryTests(_CliFixture, TempGitRepoCase):
     """A corner ``runner.run_one`` reports as killed by the wall-clock bound
     (issue #83) must stand out in the summary and still leave a written
     breadcrumb record naming the deck and elapsed time -- not vanish the
@@ -735,7 +736,7 @@ class TimeoutSummaryTests(_CliFixture, unittest.TestCase):
         self.assertIn(".spice", text)
 
 
-class ExecutionFailureExitTests(_CliFixture, unittest.TestCase):
+class ExecutionFailureExitTests(_CliFixture, TempGitRepoCase):
     """A fake ngspice that prints every measurement but exits nonzero (issue
     #498) must fail the CLI run; the real ``runner.run_one`` is exercised."""
 

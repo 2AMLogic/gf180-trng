@@ -28,15 +28,16 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
 SIM_DIR = Path(__file__).resolve().parents[1]
 TOOL = SIM_DIR / "tools" / "klt_pin_sites.py"
 sys.path.insert(0, str(SIM_DIR / "tools"))
+sys.path.append(str(SIM_DIR.parent))
 
 import klt_pin_sites as kps  # noqa: E402
+from sim.tests._temp_git_repo import TempGitRepoCase  # noqa: E402
 
 GRADER = "2.0.0"
 ENGINE = "0.30.9"
@@ -52,18 +53,6 @@ CHECK_PY = f'''\
 KLAYOUT_PIN = "{ENGINE}"
 KLT_GRADER_PIN = "{GRADER}"
 '''
-
-
-def build_repo(root: Path, files: dict[str, str],
-               check_py: str = CHECK_PY) -> None:
-    """A git repo with signoff/check.py plus ``files``, all tracked."""
-    tree = {"signoff/check.py": check_py, **files}
-    for rel, text in tree.items():
-        path = root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
 
 
 GOOD = {
@@ -89,23 +78,38 @@ def report(engine: str = ENGINE, **extra) -> str:
     return json.dumps(payload, indent=2) + "\n"
 
 
-class KltPinSitesTest(unittest.TestCase):
+class KltPinSitesTest(TempGitRepoCase):
+    def setUp(self):
+        super().setUp()
+        self.built = 0
+
+    def build_repo(self, files: dict[str, str],
+                   check_py: str = CHECK_PY) -> Path:
+        """A new git repo with signoff/check.py plus ``files``, all tracked.
+
+        One directory per call under ``self.repo``, so a case that builds
+        several trees never sees an earlier one's files.
+        """
+        self.built += 1
+        root = self.repo / f"tree-{self.built}"
+        for rel, text in {"signoff/check.py": check_py, **files}.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        self.git("-C", str(root), "init", "-q")
+        self.git("-C", str(root), "add", "-A")
+        return root
 
     def run_tree(self, files: dict[str, str], **kw) -> list[str]:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            build_repo(root, files, **kw)
-            _, _, _, problems = kps.check_tree(root)
-            return problems
+        _, _, _, problems = kps.check_tree(self.build_repo(files, **kw))
+        return problems
 
     def test_matching_pins_pass(self):
         self.assertEqual(self.run_tree(GOOD), [])
 
     def test_producer_is_unpinned_and_only_engine_and_grader_are_constants(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            build_repo(root, GOOD)
-            pins, mentions, _, _ = kps.check_tree(root)
+        root = self.build_repo(GOOD)
+        pins, mentions, _, _ = kps.check_tree(root)
         self.assertEqual(
             pins, {"klayout-tools": None, "klayout": ENGINE, kps.GRADER_KEY: GRADER})
         self.assertEqual(
@@ -190,11 +194,9 @@ class KltPinSitesTest(unittest.TestCase):
         # Under the workflow directory only *.yml/*.yaml are scanned.
         files[".github/workflows/readme.md"] = stale
         self.assertEqual(self.run_tree(files), [])
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            build_repo(root, GOOD)
-            (root / "untracked.md").write_text(stale, encoding="utf-8")
-            self.assertEqual(kps.check_tree(root)[3], [])
+        root = self.build_repo(GOOD)
+        (root / "untracked.md").write_text(stale, encoding="utf-8")
+        self.assertEqual(kps.check_tree(root)[3], [])
 
     def test_name_boundaries(self):
         text = (f"{pin('foo-klayout', '9.9')} {pin('klayout-toolsx', '9.9')} "
@@ -207,27 +209,23 @@ class KltPinSitesTest(unittest.TestCase):
         for check_py in ('KLT_GRADER_PIN = "1.0.0"\n',
                          f'KLAYOUT_PIN = str(1)\nKLT_GRADER_PIN = "{GRADER}"\n'):
             with self.subTest(check_py=check_py):
-                with tempfile.TemporaryDirectory() as tmp:
-                    root = Path(tmp)
-                    build_repo(root, GOOD, check_py=check_py)
-                    with self.assertRaises(ValueError):
-                        kps.check_tree(root)
+                root = self.build_repo(GOOD, check_py=check_py)
+                with self.assertRaises(ValueError):
+                    kps.check_tree(root)
 
     def test_cli_exit_codes(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            build_repo(root, GOOD)
-            ok = subprocess.run(
-                [sys.executable, str(TOOL), "--check", "--root", str(root)],
-                capture_output=True, text=True)
-            self.assertEqual(ok.returncode, 0, ok.stderr)
-            (root / "layout/README.md").write_text(
-                f"`{pin('klayout', '0.0.1')}`\n", encoding="utf-8")
-            bad = subprocess.run(
-                [sys.executable, str(TOOL), "--check", "--root", str(root)],
-                capture_output=True, text=True)
-            self.assertEqual(bad.returncode, 1)
-            self.assertIn("FAIL: layout/README.md:1:", bad.stderr)
+        root = self.build_repo(GOOD)
+        ok = subprocess.run(
+            [sys.executable, str(TOOL), "--check", "--root", str(root)],
+            capture_output=True, text=True)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        (root / "layout/README.md").write_text(
+            f"`{pin('klayout', '0.0.1')}`\n", encoding="utf-8")
+        bad = subprocess.run(
+            [sys.executable, str(TOOL), "--check", "--root", str(root)],
+            capture_output=True, text=True)
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("FAIL: layout/README.md:1:", bad.stderr)
 
     # ---- recorded engines in committed layout reports (#858) ----------
 
@@ -290,13 +288,11 @@ class KltPinSitesTest(unittest.TestCase):
         # Under layout/, but not JSON.
         files["layout/notes.md"] = "klayout_version 0.30.13\n"
         self.assertEqual(self.run_tree(files), [])
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            build_repo(root, GOOD)
-            (root / "layout" / "reports").mkdir(parents=True, exist_ok=True)
-            (root / "layout/reports/untracked.json").write_text(
-                off_pin, encoding="utf-8")
-            self.assertEqual(kps.check_tree(root)[3], [])
+        root = self.build_repo(GOOD)
+        (root / "layout" / "reports").mkdir(parents=True, exist_ok=True)
+        (root / "layout/reports/untracked.json").write_text(
+            off_pin, encoding="utf-8")
+        self.assertEqual(kps.check_tree(root)[3], [])
 
     def test_null_engine_field_does_not_pass(self):
         files = dict(GOOD)
@@ -321,16 +317,18 @@ class KltPinSitesTest(unittest.TestCase):
         self.assertEqual(len(self.run_tree(files, check_py=bumped)), 3)
 
     def test_cli_fails_on_an_off_pin_report(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            files = dict(GOOD)
-            files["layout/reports/xor2.lvs.json"] = report("0.30.13")
-            build_repo(root, files)
-            done = subprocess.run(
-                [sys.executable, str(TOOL), "--check", "--root", str(root)],
-                capture_output=True, text=True)
-            self.assertEqual(done.returncode, 1)
-            self.assertIn("FAIL: layout/reports/xor2.lvs.json:", done.stderr)
+        files = dict(GOOD)
+        files["layout/reports/xor2.lvs.json"] = report("0.30.13")
+        root = self.build_repo(files)
+        done = subprocess.run(
+            [sys.executable, str(TOOL), "--check", "--root", str(root)],
+            capture_output=True, text=True)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("FAIL: layout/reports/xor2.lvs.json:", done.stderr)
+
+
+class CommittedTreeTests(unittest.TestCase):
+    """The real checkout, read in the caller's environment: no fixture repo."""
 
     def test_real_tree_agrees(self):
         _, mentions, recordings, problems = kps.check_tree(kps.REPO_ROOT)

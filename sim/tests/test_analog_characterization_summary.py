@@ -16,6 +16,12 @@ family moves (a digital rebuild, a re-run array family), the tool output
 moves, this test fails, and the summary has to be re-read and re-pinned in
 the same change. Needs no PDK and no ngspice. The tools read committed
 records only.
+
+The same holds for the envelope's restatement of those figures. The sha256
+pin proves the summary has not changed since it was cited; it says nothing
+about the envelope's own ``summary`` prose, which repeats the whole-block and
+area figures in its limits (c) and (d) and once drifted from them unnoticed
+(#1196). Those are held to the same tool output here.
 """
 
 from __future__ import annotations
@@ -30,6 +36,7 @@ from pathlib import Path
 SIM_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = SIM_DIR.parent
 SUMMARY = SIM_DIR / "characterization-analog-summary.md"
+ENVELOPE = REPO_ROOT / "signoff" / "evidence" / "characterization-analog.generic.json"
 AREA = REPO_ROOT / "layout" / "floorplan" / "reports" / "area.json"
 TOOLS = SIM_DIR / "tools"
 
@@ -130,6 +137,38 @@ class AnalogSummaryAgreesWithItsTools(unittest.TestCase):
                 self.assertIn(snippet, self.summary, "summary no longer quotes this figure")
                 self.assertRegex(self.out[run], pattern,
                                  f"{RUNS[run]} no longer prints what the summary quotes")
+
+    def test_generic_envelope_restates_the_figures_the_tools_print(self) -> None:
+        """The envelope writes figures the way the tools do (``uW``, no space
+        before ``%``), so each snippet is built from the tool's own tokens
+        rather than copied from the summary's typography."""
+        envelope = json.loads(ENVELOPE.read_text())
+        self.assertEqual(envelope["source"], SUMMARY.relative_to(REPO_ROOT).as_posix())
+
+        def printed(run: str, pattern: str) -> tuple[str, ...]:
+            match = re.search(pattern, self.out[run])
+            self.assertIsNotNone(match, f"{RUNS[run]} no longer prints {pattern!r}")
+            return match.groups()
+
+        active = printed("power", r"Worst active corner: ff/-40/3\.63\s*-> (\S+) uW\s*= (\S+)%")
+        idle = printed("power", r"Worst idle corner: ff/125/3\.63\s*-> (\S+) uA\s*= (\S+)%")
+        analog = printed("power_analog", r"Worst active corner: ff/-40/3\.63\s*-> (\S+) uW\s*= (\S+)%")
+        analog_idle = printed("power", r"analog, whole sampler_core \(measured\):\s*(\S+ nA)")
+        current = printed("power_current", r"Worst active corner: ff/-40/3\.63\s*-> (\S+) uW\s*=")
+        area = json.loads(AREA.read_text())["rollup"]["subtotals"]["analog"]["share_of_budget_pct"]
+        for limit, snippet in [
+            ("(c) whole-block rows",
+             f"at {active[0]} uW ({active[1]}%) and {idle[0]} uA ({idle[1]}%)"),
+            ("(c) analog share",
+             f"the analog terms are {analog[0]} uW active ({analog[1]}% of the row)"
+             f" and {analog_idle[0]} idle pre-layout"),
+            ("(c) current-rate derivation",
+             f"at the current 2 kbps: {current[0]} uW, in the summary's section 1.1"),
+            ("(d) area", f"the analog regions are {area:.2f}% of the row"),
+        ]:
+            with self.subTest(limit=limit):
+                self.assertIn(snippet, envelope["summary"],
+                              "envelope no longer quotes this figure as the tools print it")
 
     def test_one_mbps_shortfall_is_the_ratio_of_the_tool_rates(self) -> None:
         # Q is proportional to the sample period, so the 1 Mbps shortfall is

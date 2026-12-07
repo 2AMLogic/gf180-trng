@@ -7,9 +7,12 @@ run without it. ``install`` gives a test:
   entry per file into the manifest, in klt's schema) and answers
   ``artifact put --help``; no network is involved;
 * ``$KLT_ARTIFACT_BROKER`` set to a placeholder;
-* ``root`` initialised as a git checkout that ignores ``.work/``, so the
-  staging-directory check passes;
-* ``cli.WORK_DIR`` pointed at ``root/.work``.
+* the fixture's repository (``testcase.repo``) initialised as a git checkout
+  that ignores ``.work/``, so the staging-directory check passes;
+* ``cli.WORK_DIR`` pointed at ``<repo>/.work``.
+
+``testcase`` must be a ``TempGitRepoCase``: the repository is created and
+addressed through that fixture, never by a path of the caller's own.
 
 Behaviour is switched per test with ``FAKE_KLT_MODE``: ``fail`` (every put
 exits 1, echoing the broker value so the scrubbing can be tested) or
@@ -19,8 +22,6 @@ exits 1, echoing the broker value so the scrubbing can be tested) or
 from __future__ import annotations
 
 import os
-import subprocess
-from pathlib import Path
 from unittest import mock
 
 BROKER = "https://broker.invalid/secret-path"
@@ -63,7 +64,8 @@ json.dump(data, open(manifest, "w"), indent=2)
 '''
 
 
-def install(testcase, root: Path, cli_module) -> None:
+def install(testcase, cli_module) -> None:
+    root = testcase.repo
     bin_dir = root / "klt-bin"
     bin_dir.mkdir(exist_ok=True)
     shim = bin_dir / "klt"
@@ -75,7 +77,7 @@ def install(testcase, root: Path, cli_module) -> None:
     })
     env.start()
     testcase.addCleanup(env.stop)
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    testcase.init_repo()
     (root / ".gitignore").write_text(".work/\nwork/\n")
     patcher = mock.patch.object(cli_module, "WORK_DIR", root / ".work")
     patcher.start()

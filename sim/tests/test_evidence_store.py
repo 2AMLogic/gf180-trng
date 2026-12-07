@@ -17,19 +17,20 @@ from unittest import mock
 
 SIM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM_DIR))
+sys.path.append(str(SIM_DIR.parent))
 sys.path.append(str(Path(__file__).resolve().parent))  # sim/tests: _fake_store
 
 import _fake_store  # noqa: E402
 from harness import cli, evidence_store as es, report  # noqa: E402
 import test_cli  # noqa: E402
+from sim.tests._temp_git_repo import TempGitRepoCase  # noqa: E402
 
 
-class StoreTests(unittest.TestCase):
+class StoreTests(TempGitRepoCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
-        _fake_store.install(self, self.root, cli)
+        super().setUp()
+        self.root = self.repo
+        _fake_store.install(self, cli)
         self.stage = self.root / ".work" / ".stage" / "s-01"
         self.stage.mkdir(parents=True)
         self.dest = self.root / "manifests" / "artifacts" / "s-01.manifest.json"
@@ -126,7 +127,7 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(es.validate_manifest({"schema_version": 1, "entries": [good, good]}))
 
 
-class RecordedRunTests(test_cli._CliFixture, unittest.TestCase):
+class RecordedRunTests(test_cli._CliFixture, TempGitRepoCase):
     """A ``run_corners.py`` run stores its raw output and commits only a manifest.
 
     Mixes in the shared CLI fixture (fake PDK/testbench, patched ``cli``
