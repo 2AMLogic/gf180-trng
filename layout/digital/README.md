@@ -1158,9 +1158,12 @@ The wrapper bind-mounts the working directory **and** the resolved PDK root
 at their own absolute host paths, because the generated Tcl carries absolute
 paths for the netlist, the LEF/liberty deck and every output — source ==
 target is what makes those resolve identically on both sides of the container
-boundary.
+boundary. `gen_sdf.py`'s Tcl checks each of its three library inputs is
+visible before the first library read, so a mount that is missing fails the
+guard naming the unavailable path ([#1190][gf1190]).
 
 [gf507]: https://github.com/2AMLogic/gf180-trng/issues/507
+[gf1190]: https://github.com/2AMLogic/gf180-trng/issues/1190
 [gf111]: https://github.com/2AMLogic/gf180-trng/issues/111
 [gf145]: https://github.com/2AMLogic/gf180-trng/issues/145
 [gf147]: https://github.com/2AMLogic/gf180-trng/issues/147
