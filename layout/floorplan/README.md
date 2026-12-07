@@ -1793,14 +1793,17 @@ trip.
 
 ### Supply connectivity over the whole composed stream (`klt erc`) — issue #447
 
-One `klt erc` run (klt 0.6.0, the repo pin) over
-`trng_floorplan.gds`, top cell `trng_floorplan`, with
-[`erc-supply-spec.json`](erc-supply-spec.json): Metal1-Metal5 and
-Via1-Via4, with the five supplies the inter-region trunks carry declared as
-`kind: supply` nets (`vddr1`, `vddr2`, `vdd`, `vddd`, `vss`). The response,
-trimmed of its ~10 MB per-gate antenna tables, is
-[`reports/erc-supply.json`](reports/erc-supply.json), pinned to the stream
-and the spec by `provenance.input.content_hash` / `provenance.spec.content_hash`.
+One `klt erc` run (klt 0.9.2 on KLayout 0.30.10, the build the committed
+report's `provenance` names; there has been no producer pin since
+[DR-0026]'s 2026-11-09 amendment) over `trng_floorplan.gds`, top cell
+`trng_floorplan`, with [`erc-supply-spec.json`](erc-supply-spec.json):
+Metal1-Metal5 and Via1-Via4, with the five supplies the inter-region trunks
+carry declared as `kind: supply` nets (`vddr1`, `vddr2`, `vdd`, `vddd`,
+`vss`), and since [#1210] with `ties[]` for every body the stream draws
+(next section). The response, trimmed of its ~10 MB per-gate antenna tables,
+is [`reports/erc-supply.json`](reports/erc-supply.json), pinned to the
+stream and the spec by `provenance.input.content_hash` /
+`provenance.spec.content_hash`.
 
 **Baseline result: `erc_status: clean`, zero findings.** Each of the five
 supplies is in `erc_coverage.checked` (`erc.net_connectivity`), nothing is
@@ -1823,13 +1826,11 @@ Choices that shape what the pass means:
   name with no label in the stream is reported as `erc.unconnected_net`
   (control below), and the freshness check also requires every declared
   supply in `erc_coverage.checked`.
-- **Disclosed, not passed:** well ties (`erc.missing_tie`) are not computed
-  and the substrate/guard-ring identity is not asserted. `vsubs` is not
-  declared (no label of that name exists, and merging the guard ring into
-  `vss` is the `net.merged` failure documented in `interregion.py`); the
-  analog regions draw no Nplus/Pplus/LVPWELL; the digital partition's own
-  spec covers its tap sites. The report carries the spec's
-  `ties_disclosure` of kind `unexpressible`.
+- **`vsubs` is not declared.** The guard/substrate ring exists only in the
+  floorplan abstract and is kept separate from `vss` (merging them is the
+  `net.merged` failure documented in `interregion.py`), so there is no label
+  to declare and substrate isolation from `vss` is not asserted by this
+  spec. The well taps themselves are declared and computed: next section.
 
 **Which stream this read.** The committed `trng_floorplan.gds` was, when this
 section was first written, the depth-8 stream. [#256] has since regenerated it
@@ -1838,22 +1839,164 @@ section was first written, the depth-8 stream. [#256] has since regenerated it
 The ERC report is pinned by hash to the committed stream.
 
 **Controls**, in [`../tests/test_floorplan_erc.py`](../tests/test_floorplan_erc.py).
-The composed stream takes minutes per `klt erc` run, so the controls run the
-same committed spec against a small synthetic stream on the real layer
-numbers, mutated in a temp dir (no committed file is touched): a baseline with
-a shared two-stack `vss` is clean; removing Via1 under one `vss` stack gives
+The composed stream is pinned by hash, so the controls run `klt erc` against
+small synthetic streams on the real layer numbers, mutated in a temp dir (no
+committed file is touched). The supply controls run a copy of the committed
+spec without its `ties`: those name the composed placement, and a tie
+declaration cannot alter the `nets[]` findings. A baseline with a shared
+two-stack `vss` is clean; removing Via1 under one `vss` stack gives
 `erc.unconnected_net`; a Metal4 bar across two trunks (`vddr1`/`vddr2`, and
 separately `vdd`/`vddd`) gives `erc.supply_short`; a trunk with no label gives
-`erc.unconnected_net`. They need a release klt first on PATH and skip
-otherwise (`uvx --from klayout-tools klt`). No control was run on
-the full composed stream.
+`erc.unconnected_net`. The tie controls run the committed spec verbatim on a
+stand-in that puts a well inside each of its own boxes (next section). They
+need a release klt first on PATH and skip otherwise (`uvx --from
+klayout-tools klt`). The controls run on the full composed stream for #1210
+are recorded in the next section; none of those is committed.
 
 **Freshness.** `python3 layout/floorplan/floorplan.py` fails when the report's
 two content hashes no longer match the committed stream and spec, when the klt
-version is not the pin, or when the report is not clean with all five supplies
-computed (a tool-free check, so it runs even where `klt` is absent).
+version is not a tagged release, or when the report is not clean with all five
+supplies and all six ties computed and no `ties_disclosure` (a tool-free
+check, so it runs even where `klt` is absent).
 `--write` re-runs `klt erc` after regenerating the stream and refreshes the
 report; findings are written into it before the run fails.
+
+### The `ties[]`: one Nwell entry per region — issue #1210
+
+Until #1210 the spec declared no `ties[]` and carried a `ties_disclosure` of
+kind `unexpressible`, on the reasoning that the analog regions drew no
+Nplus, Pplus or LVPWELL and gave every PMOS a floating well. [#705] drew the
+taps and [#701] declared them on the three analog specs; this spec was left
+stating an obstacle its own stream no longer had. The stream draws 21/0,
+31/0, 32/0 and 204/0, and each of its 66 merged Nwell shapes reaches a
+supply through a drawn `Comp ∩ Nplus` strap.
+
+**Measured first, control before candidate** (klt 0.9.2 on KLayout 0.30.10).
+The committed spec on the committed stream reproduced the committed report
+byte for byte. Then a single `nwell_tap` entry (`well_layer` 21/0,
+`tap_layer` 22/0, `tap_requires` 32/0, `connect_to` Metal1), declared
+against each candidate net in turn:
+
+| `net`                      | `erc.missing_tie` on the composed stream      |
+|----------------------------|-----------------------------------------------|
+| `vddr1`                    | 55: ring2 11, combiner_sampler 7, digital 37  |
+| `vddr2`                    | 55: ring1 11, combiner_sampler 7, digital 37  |
+| `vdd`                      | 59: ring1 11, ring2 11, digital 37            |
+| `vddd`                     | 29: ring1 11, ring2 11, combiner_sampler 7    |
+| `VDD`, the digital rail's 34/10 spelling | 29: the same wells              |
+
+A `ties[]` entry names one net, and this stream's Nwell shapes are biased at
+four: 11 in ring1 on `vddr1`, 11 in ring2 on `vddr2`, 7 in combiner_sampler
+on `vdd`, 37 in digital on the rail this spec declares as `vddd`. One pair
+does not span both partitions, then: each run reports the wells of the three
+regions it does not name. The complement of each row is the named region's
+own wells, so all 66 pass in the run that names their region. The substrate
+half does span: one `substrate_tap` is checked and clean, with no pocket to
+exclude.
+
+**So the spec declares six entries**, and nothing about the taps is left to
+a disclosure (`ties_disclosure` is `null` in the report):
+
+- `nwell_tap_ring1`, `nwell_tap_ring2`, `nwell_tap_combiner_sampler` and
+  `nwell_tap_digital`: the PMOS body of one region each, the same
+  `Comp ∩ Nplus` strap `layout/analog/README.md` describes, wired to Metal1
+  and declared against the region's trunk spelling. Each is scoped to its
+  region with `well_requires_boxes`, that region's placed bounding box in
+  [`reports/compose.json`](reports/compose.json) (`bbox_um` of `ring1_ring`,
+  `ring2_ring`, `combiner_sampler_ring` and `digital_ring`). The digital
+  entry names `vddd`, not the rail's `VDD`: both grade the same 37 wells,
+  and `vddd` is the spelling this spec declares for that island.
+- `pwell_tap`: the digital rows' NMOS body, as
+  `layout/digital/erc-supply-spec.json` declares it. `well_layer` 204/0
+  (LVPWELL), Comp narrowed by 31/0 (Pplus), net `vss`. The stream has 38
+  merged LVPWELL shapes, all in the digital region.
+- `substrate_tap`: the analog regions' NMOS body. No layer marks the P-type
+  bulk there, so `well_layer` is `null` and the spec asserts the substrate
+  as the top-cell extent minus merged Nwell (`well_complement_of` 21/0), the
+  form the rings' spec uses. On this stream that complement is one polygon
+  of 164 611.60 µm² around the 66 wells.
+
+The committed report reads `erc_status: clean`, zero findings, all six
+entries in `erc_coverage.checked`, `skipped` empty and
+`missing_tie_checked: true`. Five of the six are also in
+`erc_coverage.checked_by_well_assertion`: the four box-scoped Nwell entries,
+because which shapes an entry owns is this spec's statement, and
+`substrate_tap`, because its region is. `pwell_tap` rests on a drawn layer
+alone. `erc_coverage.layers_in_stream_without_declaration` no longer lists
+21/0, 31/0, 32/0 or 204/0. Nothing else moved: the five supplies, the 4 016
+gate checks and `provenance.input` are those of the previous report.
+
+**Re-verify the boxes.** A box need only touch a merged Nwell shape to
+select it, and a shape no box touches is graded by no entry, so coverage of
+the whole layer is not something the report can show. It is this: the four
+boxes select 11, 11, 7 and 37 shapes, 66 in all, each exactly once.
+[`../tests/test_floorplan_erc.py`](../tests/test_floorplan_erc.py) holds the
+boxes to `compose.json`; check the selection against the committed stream
+after any placement change (needs the `klayout` Python module):
+
+```python
+import json
+import klayout.db as kdb
+
+ly = kdb.Layout()
+ly.read("layout/floorplan/trng_floorplan.gds")
+top, um = ly.top_cell(), ly.dbu
+nwell = kdb.Region(top.begin_shapes_rec(ly.find_layer(21, 0))).merged()
+spec = json.load(open("layout/floorplan/erc-supply-spec.json"))
+selected = kdb.Region()
+for tie in spec["ties"]:
+    for x0, y0, x1, y1 in tie.get("well_requires_boxes", []):
+        box = kdb.Box(round(x0 / um), round(y0 / um), round(x1 / um), round(y1 / um))
+        picked = nwell.interacting(kdb.Region(box))
+        print(tie["name"], picked.count())
+        assert (selected & picked).is_empty()
+        selected += picked
+assert (nwell - selected).is_empty()
+```
+
+On the committed stream it prints 11, 11, 7 and 37. The two assertions are
+that no shape is selected twice and that none is left out.
+
+**What the declared ties do not cover:**
+
+- *The partition is this spec's statement, and only the four boxes' wells
+  are asked for a tap.* An Nwell drawn outside every box is graded by no
+  entry: on the tie stand-in, adding an untied well between the boxes leaves
+  the report `clean` with the same six entries checked
+  (`test_an_untied_well_outside_every_box_is_graded_by_no_entry`). That is
+  what the re-verification above is for.
+- *One region, one tap, for the substrate.* `klt erc` merges the asserted
+  region into one polygon and asks for at least one `Comp ∩ Pplus` shape in
+  it that reaches `vss`. The P+ diffusion outside Nwell on this stream is
+  the analog regions' 34 taps (11, 11 and 12), the digital tapcells' 262,
+  all inside LVPWELL, and the four guard rings (1 571.28 µm² of P+ between
+  them). The check passes if any one of them reaches `vss`. It does not
+  check tap-to-tap spacing, or that each device lies next to a tap.
+- *The guard ring.* It draws P+ diffusion, and nothing here says what it
+  connects to: `vsubs` is still not declared, for the reason under
+  "Choices" above.
+- *`erc.supply_short` stays `inapplicable`*
+  (`substrate_isolation_undecidable`). `klt erc` does not treat the bulk as
+  a conductor, so a short *through* the substrate is outside its model;
+  declaring the ties changed only that entry's `missing` list.
+
+**Controls on the composed stream** (scratch runs, none committed). With
+the six entries in place: swapping the ring1 and ring2 nets reports 22
+findings (11 + 11); declaring the digital entry against `vddr1` reports 37;
+declaring `substrate_tap` against `vdd` reports one, over the whole
+complement; declaring `pwell_tap` against `vdd` reports 38, one per merged
+LVPWELL shape; a fifth Nwell entry whose box touches no well is skipped as
+`degenerate_well_selection` and the run reads `clean_partial`. A scratch
+spec carrying the same six entries read the same under klt 0.10.0 and a
+0.10.1 development build — clean, six checked, none skipped — but the
+committed report is the 0.9.2 one. The committed controls are the tie tests
+named above: the spec
+verbatim is clean with all six entries checked; a well that keeps a
+contacted P+ source/drain on its supply but loses its N+ strap is one
+finding, on its own entry, which is the `tap_requires` narrowing doing its
+job; a well strapped to the rail's `VDD` spelling is one finding on
+`nwell_tap_digital`; with both P+ taps gone, `pwell_tap` and `substrate_tap`
+report and nothing else does.
 
 ---
 
@@ -2229,6 +2372,9 @@ would not block that separate question.
 [#255]: https://github.com/2AMLogic/gf180-trng/issues/255
 [#315]: https://github.com/2AMLogic/gf180-trng/issues/315
 [#449]: https://github.com/2AMLogic/gf180-trng/issues/449
+[#701]: https://github.com/2AMLogic/gf180-trng/issues/701
+[#705]: https://github.com/2AMLogic/gf180-trng/issues/705
 [#717]: https://github.com/2AMLogic/gf180-trng/issues/717
 [#866]: https://github.com/2AMLogic/gf180-trng/issues/866
+[#1210]: https://github.com/2AMLogic/gf180-trng/issues/1210
 [DR-0035]: ../../spec/decision-records/DR-0035-digital-facing-trunk-estimates-follow-the-bottom-edge-pins.md
