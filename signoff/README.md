@@ -15,8 +15,8 @@ hand-maintained checkbox list does. Issue
 gap-to-T1 tracker — cites it and no longer keeps a parallel checklist of its
 own.
 
-<!-- current-t1-status:begin -->**Today: `tier: null`, T1 18 of 22 items met.**
-Unmet: `3.digital`, `5.analog`, `6.digital`, `11.analog`.<!-- current-t1-status:end --> A `mixed-signal` block is
+<!-- current-t1-status:begin -->**Today: `tier: null`, T1 19 of 22 items met.**
+Unmet: `3.digital`, `5.analog`, `6.digital`.<!-- current-t1-status:end --> A `mixed-signal` block is
 graded twice over, once per partition, so the eleven-item checklist renders
 22 rows. That block is the only composition statement in this file, and it is
 not hand-maintained: `check.py` holds its tier, count **and** unmet-row names
@@ -28,7 +28,10 @@ names.
 
 Item 11 digital's `met`
 ([#662](https://github.com/2AMLogic/gf180-trng/issues/662)) is a computed
-power-connectivity match: see "Item 11's `ties[]`" below. Item 5 digital's
+power-connectivity match, and item 11 analog's `met`
+([#701](https://github.com/2AMLogic/gf180-trng/issues/701)) rests on a
+substrate region the spec asserts because no layer draws it: see "Item 11's
+`ties[]`" below. Item 5 digital's
 `met` ([#699](https://github.com/2AMLogic/gf180-trng/issues/699)) is
 evidence-kind coverage
 (a `klt sta` envelope over fifteen corners plus a `klt
@@ -519,7 +522,7 @@ requires of the claimant rather than of the tool.
 | 8 Characterization | **`met`** | **`met`** | Digital cites `evidence/characterization-digital.generic.json`, wrapping `sim/characterization-digital-sta-area-power.md`. Analog cites `evidence/characterization-analog.generic.json`, wrapping `sim/characterization-analog-summary.md` (#313). Both mean that a current aggregate exists. Neither means the rows in it pass. See below. |
 | 9 Testbenches shipped | **`met`** | **`met`** | Cites `evidence/t1-item-9-{analog,digital}.json`, bound to `evidence/inventory-9-{analog,digital}.json`: every file of the `sim/tb/` testbench directories, split by partition (a directory with an ngspice `.sp` deck is analog; the nine behavioural/RTL/gate-level ones listed in `signoff/inventories.py`'s `DIGITAL_TESTBENCHES` are digital), each with its documented cold-start invocation, and the PDK revision `pdk-nightly.yml` pins (open_pdks `f6eeac7d…`, variant `gf180mcuD`), which `check.py` requires `README.md` to state too. A new `sim/tb/` directory that is neither fails the audit. No testbench is run here. |
 | 10 Repo hygiene | **`met`** | **`met`** | Cites `evidence/t1-item-10-{analog,digital}.json`, bound to `evidence/inventory-10-{analog,digital}.json`: `README.md`, `LICENSE` (Apache-2.0), the ratified spec table, `sim/README.md` and `.github/workflows/ci.yml`, with assertions about each (the README's sections, that it documents how that partition is reproduced, that the workflow runs the named commands). **CI status is not captured**: the workflow file is hashed and its commands named, but whether its last run was green is a property of a run, not of a file, and is not part of what this `met` asserts. |
-| 11 Power delivery | `unmet` / `supply_spec_disclosed_unexpressible` | **`met`** | Item 11 is a compound claim, and as of [#655](https://github.com/2AMLogic/gf180-trng/issues/655) both columns cite the whole set, so each reads a graded verdict instead of `wrong_kind`. **Analog** (`11.analog`): the three region `klt erc` supply reports under `layout/analog/reports/` ([#327](https://github.com/2AMLogic/gf180-trng/issues/327)) plus item 4's own LVS envelope `layout/reports/combiner_sampler.lvs.json`, each pinned. The grader reads the ERC specs' `ties_disclosure` (still kind `unexpressible`, no `ties[]` declared), so well-tie coverage stays unverified, not passed; the disclosure's stated reason — that these streams draw no Nplus/Pplus/LVPWELL — no longer matches the streams, which #705/PR #826 gave Nplus and Pplus taps (LVPWELL still absent), and #701 tracks the disclosure's refresh. **Digital** (`11.digital`): `layout/digital/reports/erc-supply.json` ([#268](https://github.com/2AMLogic/gf180-trng/issues/268), [#276](https://github.com/2AMLogic/gf180-trng/issues/276), [#321](https://github.com/2AMLogic/gf180-trng/issues/321); zero `erc.missing_tie`, clean supplies), item 4's LVS envelope `layout/digital/reports/lvs.json`, and the committed `klt place-and-route` response `layout/digital/reports/place_and_route.json`. Since [#662](https://github.com/2AMLogic/gf180-trng/issues/662) the LVS envelope compares against `trng_top.pnr.v` as `reference.form: "gate-level-verilog"`, so `power_connectivity.status` is a computed `"match"` (4816 instances, zero findings) and the row reads `met`. See "Item 11's `ties[]`" below. |
+| 11 Power delivery | **`met`** | **`met`** | Item 11 is a compound claim, and as of [#655](https://github.com/2AMLogic/gf180-trng/issues/655) both columns cite the whole set, so each reads a graded verdict instead of `wrong_kind`. **Analog** (`11.analog`): the three region `klt erc` supply reports under `layout/analog/reports/` ([#327](https://github.com/2AMLogic/gf180-trng/issues/327)) plus item 4's own LVS envelope `layout/reports/combiner_sampler.lvs.json`, each pinned. The grader reads the last artifact of each kind in that list, so its citation is the combiner/sampler ERC report and this LVS envelope, both pinned to the same combiner/sampler GDS; the two ring reports stay in the list as separately checked per-region evidence. `met` since [#701](https://github.com/2AMLogic/gf180-trng/issues/701): both analog specs declare `ties[]`, so on all three streams `erc.missing_tie` is computed and zero for a drawn-Nwell `Comp ∩ Nplus` tie to the region's supply and a `Comp ∩ Pplus` substrate tie to `vss`, `ties_disclosure` is `null`, and `layers_in_stream_without_declaration` is empty. The substrate region is the spec's assertion, not a drawn layer (no LVPWELL), and the citation says so: `power_delivery.ties_checked_by_well_assertion` names `substrate_tap`. What the `met` does not carry: `erc.supply_short` is `inapplicable` (`substrate_continuity_not_modelled`), `supply_unlabelled_islands` is `{}` because no `nets[].roles` is declared, and the combiner/sampler assertion leaves the PMOS diffusion inside Nwell outside its boxes by construction (`uncovered_tap_area_um2` 52.272 of 98.9824 drawn). See "Item 11's `ties[]`" below and `layout/analog/README.md`. **Digital** (`11.digital`): `layout/digital/reports/erc-supply.json` ([#268](https://github.com/2AMLogic/gf180-trng/issues/268), [#276](https://github.com/2AMLogic/gf180-trng/issues/276), [#321](https://github.com/2AMLogic/gf180-trng/issues/321); zero `erc.missing_tie`, clean supplies), item 4's LVS envelope `layout/digital/reports/lvs.json`, and the committed `klt place-and-route` response `layout/digital/reports/place_and_route.json`. Since [#662](https://github.com/2AMLogic/gf180-trng/issues/662) the LVS envelope compares against `trng_top.pnr.v` as `reference.form: "gate-level-verilog"`, so `power_connectivity.status` is a computed `"match"` (4816 instances, zero findings) and the row reads `met`. See "Item 11's `ties[]`" below. |
 
 ### Item 6: install route and statistical rows
 
@@ -815,12 +818,13 @@ change verdict: DRC clean, LVS match, ERC clean.
     envelope's `net_correspondence` pairs layout `d|vdd` and `vss` with
     reference `VDD` and `VSS` (the `vsubs` port is gone from the composition
     since #705/PR #826 dropped it) — but not via this field.
-    **`"unchecked"` is not a power-delivery verdict, and this re-run does not
+    **`"unchecked"` is not a power-delivery verdict, and this re-run did not
     advance T1 item 11.** Item 11's Analog column does not ask for
     `power_connectivity` at all: it asks for `klt erc` supply evidence plus
-    exactly that `net_correspondence` pairing. `11.analog` is cited as of #655
-    (supply-ERC plus this LVS envelope, see "Item 11's `ties[]`" below), and
-    the row reads `unmet` / `supply_spec_disclosed_unexpressible`.
+    exactly that `net_correspondence` pairing. `11.analog` cites supply-ERC
+    plus this LVS envelope since #655, and the row has read `met` since #701
+    declared the analog specs' `ties[]` (see "Item 11's `ties[]`" below); its
+    ERC half is what moved it, not this field.
     The Digital column does ask for `power_connectivity.status: "match"`,
     and there `"unchecked"` explicitly does not satisfy it.
   - `body_verification`, verbatim under the tapped layout:
@@ -956,7 +960,7 @@ Item 8 is also the only T1 item a `generic` envelope may satisfy. Every other
 item rejects `"kind": "generic"` outright, so this hand-rolled wrapper cannot
 be pointed at items 3–7 to make their rows go green.
 
-### Item 11's `ties[]` is now declared and computed, and `11.analog` is still unmet
+### Item 11's `ties[]` is declared and computed on both partitions
 
 `layout/digital/erc-supply-spec.json` previously declared no `ties[]` at
 all: klayout-tools#2169 made a declared tie collapse this routed
@@ -1004,40 +1008,89 @@ the zero `erc.missing_tie` and clean supply nets above are not yet a graded
 result.
 
 As of [#655](https://github.com/2AMLogic/gf180-trng/issues/655) item 11 is
-cited as the compound list the grader asks for in both partitions, and it now
-renders a graded verdict, not `wrong_kind`. Both are `unmet`, for specific
-reasons:
+cited as the compound list the grader asks for in both partitions, and it
+renders a graded verdict, not `wrong_kind`. Both columns read `unmet` at
+that point, each for a specific reason, and each has since reached `met`:
 
 - **Analog** cites the three region ERC reports plus the `4.analog` LVS
   envelope (`layout/reports/combiner_sampler.lvs.json`) and reads
-  `unmet` / `supply_spec_disclosed_unexpressible`. The runs:
+  `met` since [#701](https://github.com/2AMLogic/gf180-trng/issues/701). It
+  had read `unmet` / `supply_spec_disclosed_unexpressible` because the
+  specs declared no `ties[]`: each carried a disclosure of kind
+  `unexpressible` whose stated reason — no Nplus/Pplus/LVPWELL drawn, every
+  PMOS on a floating well — was true when #327 wrote it and had not matched
+  the streams since #705/PR #826 drew Nplus (32/0) and Pplus (31/0) taps
+  and the reference netlists tied every PMOS bulk to its supply. The runs:
   `layout/analog/erc-supply-spec-rings.json` on `ro_ring11` (ring1) and
   `ro_ring11_ring2` (ring2), and
   `layout/analog/erc-supply-spec-combiner_sampler.json` on `combiner_sampler`;
   reports in `layout/analog/reports/`, each pinned to the
-  `provenance.input.content_hash` of its GDS. All three read
-  `erc_status: clean`, zero findings, one island per declared supply
-  (`vddr`/`vss` on the rings, `vdd`/`vss` on combiner_sampler). What that
-  does **not** cover: the specs still declare no `ties[]`, so
-  `erc.missing_tie` is not computed and `ties_disclosure.kind` is still
-  `unexpressible` — well-tie coverage stays ERC-side unverified. The
-  disclosure's stated reason, that these streams draw no Nplus/Pplus/LVPWELL
-  and the reference netlists give every PMOS a floating well, no longer
-  matches its artifacts as of #705/PR #826: the streams draw Nplus (32/0)
-  and Pplus (31/0) — LVPWELL (204/0) is still absent — and the netlists tie
-  every PMOS bulk to `vddr`; #701 tracks refreshing the disclosure, and
-  until it does `11.analog` keeps its `unmet` verdict. Also not covered:
-  `vsubs` is not declared because no label of that name
-  exists in any of the three streams (the guard ring lives only in the
-  floorplan abstract, which also contains the digital region); the supply
-  names are the cell-level `vddr`, not the region-level `vddr1`/`vddr2`; and
-  the LVS `body_verification` field, now `"verified"` with `device_count: 0`
-  since the taps, is disclosed in "What each compare did and did not verify"
-  above. These three reports cover only the rings' and combiner's own GDS. The
-  composed floorplan stream has its own whole-block run,
-  `layout/floorplan/reports/erc-supply.json` (issue #447; five region-level
-  supplies, Metal1-Metal5, clean), which is not cited by any manifest item
-  here and changes no tier.
+  `provenance.input.content_hash` of its GDS and produced by klt 0.9.0 on
+  KLayout 0.30.10. All three read `erc_status: clean`, zero findings, one
+  island per declared supply (`vddr`/`vss` on the rings, `vdd`/`vss` on
+  combiner_sampler), and since #701 both declared ties in
+  `erc_coverage.checked` with `erc.missing_tie` computed and zero:
+  `nwell_tap`, the drawn-Nwell (21/0) `Comp ∩ Nplus` (22/0 ∩ 32/0) strap
+  against the region's supply, graded on each merged Nwell shape; and
+  `substrate_tap`, the `Comp ∩ Pplus` (22/0 ∩ 31/0) strap against `vss`,
+  over a substrate region the spec asserts because no LVPWELL (204/0) is
+  drawn. `ties_disclosure` is `null` and
+  `erc_coverage.layers_in_stream_without_declaration` is empty on all
+  three (it listed 21/0, 31/0 and 32/0 before).
+
+  The asserted region is named two ways, because the streams differ. On the
+  rings `klt erc` derives it from the layout on every run
+  (`well_complement_of: "21/0"`, the top-cell extent minus merged Nwell).
+  On combiner/sampler that complement holds a second, disconnected pocket
+  with no Comp and no device, which the tool would grade as a substrate
+  region without a tap; so that spec asserts 22 boxes derived from the
+  connected polygon instead. The derivation, the excluded pocket's
+  coordinates and a re-verification of the committed boxes against the
+  committed GDS are in `layout/analog/README.md`.
+
+  What the `met` does **not** cover. The substrate region is the caller's
+  word, and the citation says so: the graded `power_delivery` block carries
+  `ties_checked_by_well_assertion: ["erc.missing_tie:[\"substrate_tap\"]"]`
+  beside an empty `ties_checked_by_assertion`. `klt erc` merges the asserted
+  region into one polygon and checks that at least one tap in it reaches
+  `vss`; it does not check tap spacing. `erc.supply_short` stays
+  `inapplicable` (`substrate_continuity_not_modelled`), as on the digital
+  report. `power_delivery.supply_unlabelled_islands` is `{}`: these specs
+  declare no `nets[].roles`, so the severed-rail half of "one island" was
+  not measured on the analog column. The combiner/sampler `well_boxes`
+  assertion is re-measured in the cited envelope's
+  `erc_coverage.well_assertion_coverage` — `drawn_tap_area_um2` 98.9824,
+  `uncovered_tap_area_um2` 52.272, `uncovered_tap_fraction` 0.528094 — and
+  that uncovered Comp is the PMOS diffusion and N+ straps inside Nwell
+  (`nwell_tap`'s side), counted because the tool measures the whole
+  `tap_layer` before its `tap_requires` narrowing; no Comp outside Nwell
+  lies outside the boxes (the offset is filed generically as
+  [klayout-tools#9344](https://github.com/2AMLogic/klayout-tools/issues/9344)).
+  Also not covered: `vsubs` is not declared
+  because no label of that name exists in any of the three streams (the
+  guard ring lives only in the floorplan abstract, which also contains the
+  digital region); the supply names are the cell-level `vddr` and `vdd`,
+  not the region-level `vddr1`/`vddr2`; and the LVS `body_verification`
+  field, `"verified"` with `device_count: 0` since the taps, is a zero-count
+  `verified`, disclosed in "What each compare did and did not verify"
+  above.
+
+  **Region coverage of the citation.** The grader reads the last artifact of
+  each kind in the compound list, so the graded `met` rests on
+  `layout/analog/reports/erc-supply-combiner_sampler.json` and
+  `layout/reports/combiner_sampler.lvs.json` — the combiner/sampler pair,
+  where the ERC report's declared supplies `vdd` and `vss` are the two nets
+  that LVS report's `net_correspondence` pairs to reference `VDD` and
+  `VSS`, and where both artifacts pin the same GDS. The two ring reports
+  stay in the list ahead of them as separately pinned, separately checked
+  per-region evidence: they carry the same verdicts over `vddr`/`vss`, but
+  they are not what the grader read, and a regression on a ring alone would
+  not move this row. These three reports cover only the rings' and
+  combiner's own GDS. The composed floorplan stream has its own whole-block
+  run, `layout/floorplan/reports/erc-supply.json` (issue #447; five
+  region-level supplies, Metal1-Metal5, clean), which is not cited by any
+  manifest item here and changes no tier; its spec still discloses its ties
+  as `unexpressible`, on a reasoning #705 and #701 have overtaken.
 - **Digital** cites the ERC report, the `4.digital` LVS envelope
   (`layout/digital/reports/lvs.json`) and the `klt place-and-route` response
   (`layout/digital/reports/place_and_route.json`) and reads
@@ -1187,6 +1240,20 @@ stood before #699 under 0.8.0: **no row changed status or reason**; only
   and no `"match"` power-connectivity result; the digital one carries no
   body verdict at all; both are disclosed above rather than folded into the
   word "match".
+- **Item 11 analog's substrate assertion** is *reported* by `klt signoff`
+  and never graded: the `substrate_tap` tie of each analog spec names a
+  region the spec asserts, because no layer draws the bulk, and the met
+  citation repeats that under
+  `power_delivery.ties_checked_by_well_assertion`. `klt erc` checks that
+  the asserted region holds at least one tap reaching `vss`, not tap
+  spacing; `erc.supply_short` is `inapplicable` on these reports
+  (`substrate_continuity_not_modelled`); `supply_unlabelled_islands` is
+  `{}` because no `nets[].roles` is declared; and the combiner/sampler
+  `well_boxes` assertion's `well_assertion_coverage` counts, as uncovered,
+  the PMOS diffusion inside Nwell that it excludes by construction. Each is
+  quoted in "Item 11's
+  `ties[]`" below; the boxes' derivation and re-verification are in
+  `layout/analog/README.md`.
 
 ## Evidence this repo has but cannot cite
 
@@ -1376,16 +1443,18 @@ In dependency order, not effort order:
    `sufficient` and `negative_control: detected` on all four measurements,
    with no `target_yield` ratified so the estimates stay `reported`. See
    "Item 6: install route and statistical rows".
-5. ~~**A `klt erc` supply spec and run**~~ **Done, in two steps** — the spec
+5. ~~**A `klt erc` supply spec and run**~~ **Done, in three steps** — the spec
    and report first landed via [#268](https://github.com/2AMLogic/gf180-trng/issues/268),
    and [#276](https://github.com/2AMLogic/gf180-trng/issues/276) declared
    the spec's `ties[]` once klayout-tools#2186 shipped, so `erc.missing_tie`
-   is now computed and zero. Item 11 reads `met` on digital only: `11.digital` is cited
-   (#321) and `11.analog` (#327) with ERC reports, and as of #655 both cite the
-   full compound set and read a graded verdict (analog `unmet` /
-   `supply_spec_disclosed_unexpressible`); `11.digital` has read `met` since #662, once the LVS
+   is now computed and zero. Item 11 reads `met` on both partitions:
+   `11.digital` is cited (#321) and `11.analog` (#327) with ERC reports, and
+   as of #655 both cite the full compound set and read a graded verdict.
+   `11.digital` has read `met` since #662, once the LVS
    reference became gate-level Verilog and `power_connectivity.status` became
-   `"match"` — see "Item 11's `ties[]`" above.
+   `"match"`, and `11.analog` since
+   [#701](https://github.com/2AMLogic/gf180-trng/issues/701) declared the
+   analog specs' `ties[]` — see "Item 11's `ties[]`" above.
 
 Items 1, 2, 9 and 10 were the ones that needed nothing built — only an honest
 artifact to cite. [#653](https://github.com/2AMLogic/gf180-trng/issues/653)

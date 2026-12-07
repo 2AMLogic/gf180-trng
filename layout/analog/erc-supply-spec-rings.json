@@ -44,8 +44,23 @@
       "kind": "supply"
     }
   ],
-  "ties_disclosure": {
-    "kind": "unexpressible",
-    "reason": "This stream draws no Nplus/Pplus (31/0, 32/0) or LVPWELL (204/0) layer, so a well tap cannot be told from source/drain diffusion by layer, and the committed reference netlist (layout/rings/ro_ring11/ro_ring11.spice and layout/rings/ro_ring11_ring2/ro_ring11_ring2.spice) gives every PMOS an anonymous floating well (NWELL_FLOAT_*) and every NMOS the deck's vsubs global, so no drawn well tie exists to check. No ties[] is declared and erc.missing_tie is not computed: well-tie coverage and the vsubs body connection are unverified for this region, not passed."
-  }
+  "ties": [
+    {
+      "name": "nwell_tap",
+      "well_layer": "21/0",
+      "tap_layer": "22/0",
+      "tap_requires": ["32/0"],
+      "connect_to": "Metal1",
+      "net": "vddr"
+    },
+    {
+      "name": "substrate_tap",
+      "well_layer": null,
+      "well_complement_of": "21/0",
+      "tap_layer": "22/0",
+      "tap_requires": ["31/0"],
+      "connect_to": "Metal1",
+      "net": "vss"
+    }
+  ]
 }

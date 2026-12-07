@@ -1,6 +1,6 @@
 # Work Log
 
-Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-06.
+Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-07.
 Earlier history remains available in GitHub. Entries record repository activity,
 not independent verification of the claims in issue or PR titles.
 
@@ -11,8 +11,28 @@ not independent verification of the claims in issue or PR titles.
 
 ## Entries
 
+### 2026-12-07
+
+- **PR #1202**: fix(sim): realign envelope and liveness-note figures with the rollup
+- **PR #413**: feat(sim): quantify ring1 floating-well error against a well-tied extracted netlist (#339)
+- **PR #1197**: test: isolate three temporary Git fixtures on TempGitRepoCase
+- **PR #1198**: ci: run the harness unit suite once per check list (selftest --skip-unit-tests)
+- **PR #1199**: refactor(sim): share the klt sim request tools' argparse front end in _power_cli
+- **PR #1189**: feat(sim): add the measured liveness-sampler term to the power totals
+- **PR #1187**: chore(loom): resync installed Loom to v0.20.101
+- **Issue #1196** (closed): Reconcile idle, area, and nominal-corner figures in characterization evidence
+- **Issue #411** (closed): Decide whether ring cells should draw n-well ties (floating wells make ring1 re-sims ~10-18 % too fast)
+- **Issue #339** (closed): Post-layout re-sims run on floating PMOS wells; quantify against a well-tied extracted netlist
+- **Issue #520** (closed): Replace ad-hoc sys.path.insert bootstraps with one import convention and a lint guard
+- **Issue #1192** (closed): Finish #1171: move three remaining temporary-repository test fixtures onto TempGitRepoCase
+- **Issue #991** (closed): xschem pin migration: migrate gf180-trng to the fleet 3.4.7
+- **Issue #810** (closed): Power: record ring-liveness sampler (xsr1/xsr2) active current at the binding corner
+- **Issue #1193** (closed): Consolidate four copy-pasted argparse front ends in sim/tools into _power_cli, as #837 did for the power tools
+- **Issue #1191** (closed): sim/check.sh runs the harness unit suite twice: selftest.sh stage 1 repeats npm run test (~100 s per CI leg)
+
 ### 2026-12-06
 
+- **PR #581**: Add shared sys.path bootstrap and sys.path.insert lint guard (#520)
 - **PR #992**: ci: build the fleet-pinned xschem 3.4.7 from source in pdk-nightly
 
 ### 2026-12-05
@@ -851,9 +871,4 @@ not independent verification of the claims in issue or PR titles.
 - **Issue #309** (closed): floorplan.py's inter-region pin-count expectation (107) is stale: klt 0.6.0 extracts 114, naming the five pins the formula subtracts as unnameable
 - **Issue #308** (closed): Auditor Capability Request: Python 3 unavailable for local validation
 - **Issue #281** (closed): Re-run the analog LVS under a settled producer pin, so item 4's analog citation carries a freshness pin and real power_connectivity/body_verification verdicts
-
-### 2026-10-07
-
-- **PR #306**: fix(digital): rebuild place-and-route from the re-baselined netlist, guard the input hash (#293)
-- **Issue #293** (closed): Digital P&R evidence records a superseded input netlist: place_and_route.json pins the pre-#292 trng_top.synth.v hash
 
