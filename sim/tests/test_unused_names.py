@@ -11,15 +11,16 @@ from __future__ import annotations
 
 import subprocess
 import sys
-import tempfile
 import textwrap
 import unittest
 from pathlib import Path
 
 SIM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM_DIR / "tools"))
+sys.path.append(str(SIM_DIR.parent))
 
 import unused_names as un  # noqa: E402
+from sim.tests._temp_git_repo import TempGitRepoCase  # noqa: E402
 
 
 def found(src: str, path: str = "m.py") -> list[tuple[int, str, str]]:
@@ -694,7 +695,16 @@ class Failures(unittest.TestCase):
             """), [(7, "F841", "x")])
 
 
-class Discovery(unittest.TestCase):
+class Discovery(TempGitRepoCase):
+    def _tracked_repo(self) -> Path:
+        self.init_repo()
+        self.write_file("sim/tracked.py", "import os\n")
+        self.write_file("sim/untracked.py", "import sys\n")
+        self.write_file(".loom/tooling.py", "import json\n")
+        self.git("add", "sim/tracked.py")
+        self.git("add", "-f", ".loom/tooling.py")
+        return self.repo
+
     def test_select_files_scope_and_order(self):
         listing = [
             "sim/z.py", "sim/a.py", "sim/notes.md", "design/d.py",
@@ -706,59 +716,40 @@ class Discovery(unittest.TestCase):
         self.assertEqual(un.select_files(listing), [
             "design/d.py", "layout/l.py", "signoff/s.py", "sim/a.py", "sim/z.py"])
 
-    def _git_repo(self, root: Path) -> None:
-        def git(*a):
-            subprocess.run(["git", "-C", str(root), *a], check=True,
-                           capture_output=True)
-        git("init", "-q")
-        (root / "sim").mkdir()
-        (root / ".loom").mkdir()
-        (root / "sim" / "tracked.py").write_text("import os\n")
-        (root / "sim" / "untracked.py").write_text("import sys\n")
-        (root / ".loom" / "tooling.py").write_text("import json\n")
-        git("add", "sim/tracked.py")
-        git("-c", "user.name=t", "-c", "user.email=t@example.invalid",
-            "add", "-f", ".loom/tooling.py")
-
     def test_only_tracked_first_party_files_are_scanned(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            self._git_repo(root)
-            files = un.select_files(un.tracked_files(root))
-            self.assertEqual(files, ["sim/tracked.py"])
-            findings = un.check_files(root, files)
-            self.assertEqual([(f.path, f.code, f.name) for f in findings],
-                             [("sim/tracked.py", "F401", "os")])
+        root = self._tracked_repo()
+        files = un.select_files(un.tracked_files(root))
+        self.assertEqual(files, ["sim/tracked.py"])
+        findings = un.check_files(root, files)
+        self.assertEqual([(f.path, f.code, f.name) for f in findings],
+                         [("sim/tracked.py", "F401", "os")])
 
     def test_cli_exit_codes_and_output(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            self._git_repo(root)
-            cmd = [sys.executable, "-m", "sim.tools.unused_names", "--check",
-                   "--root", str(root)]
-            repo = SIM_DIR.parent
-            bad = subprocess.run(cmd, cwd=repo, capture_output=True, text=True)
-            self.assertEqual(bad.returncode, 1, bad.stderr)
-            self.assertIn("sim/tracked.py:1:", bad.stdout)
-            self.assertIn("F401 'os'", bad.stdout)
-            (root / "sim" / "tracked.py").write_text("import os\nos.getcwd()\n")
-            ok = subprocess.run(cmd, cwd=repo, capture_output=True, text=True)
-            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
-            (root / "sim" / "tracked.py").write_text("def f(:\n")
-            err = subprocess.run(cmd, cwd=repo, capture_output=True, text=True)
-            self.assertEqual(err.returncode, 2)
-            self.assertIn("sim/tracked.py:1: checker error", err.stderr)
+        root = self._tracked_repo()
+        cmd = [sys.executable, "-m", "sim.tools.unused_names", "--check",
+               "--root", str(root)]
+        repo = SIM_DIR.parent
+        bad = subprocess.run(cmd, cwd=repo, capture_output=True, text=True)
+        self.assertEqual(bad.returncode, 1, bad.stderr)
+        self.assertIn("sim/tracked.py:1:", bad.stdout)
+        self.assertIn("F401 'os'", bad.stdout)
+        (root / "sim" / "tracked.py").write_text("import os\nos.getcwd()\n")
+        ok = subprocess.run(cmd, cwd=repo, capture_output=True, text=True)
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        (root / "sim" / "tracked.py").write_text("def f(:\n")
+        err = subprocess.run(cmd, cwd=repo, capture_output=True, text=True)
+        self.assertEqual(err.returncode, 2)
+        self.assertIn("sim/tracked.py:1: checker error", err.stderr)
 
 
-class SysPathInsertGuard(unittest.TestCase):
+class SysPathInsertGuard(TempGitRepoCase):
     """The #520 guard: no new `sys.path.insert`, no stale allowlist entry."""
 
     CALL = "import sys\nsys.path.insert(0, '/x')\n"
 
-    def _tree(self, root: Path, files: dict[str, str]) -> list[str]:
+    def _tree(self, files: dict[str, str]) -> list[str]:
         for rel, text in files.items():
-            (root / rel).parent.mkdir(parents=True, exist_ok=True)
-            (root / rel).write_text(text)
+            self.write_file(rel, text)
         return sorted(files)
 
     def test_detects_call_but_not_strings_or_other_inserts(self):
@@ -768,28 +759,37 @@ class SysPathInsertGuard(unittest.TestCase):
             "l = []\nl.insert(0, 1)\nsys = l\nsys.insert(0, 1)\n"))
 
     def test_new_call_outside_allowlist_fails(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            files = self._tree(root, {"a.py": self.CALL, "b.py": "x = 1\n"})
-            problems = un.check_sys_path_inserts(root, files, frozenset())
-            self.assertEqual(len(problems), 1)
-            self.assertIn("a.py: SYSPATH sys.path.insert outside", problems[0])
+        files = self._tree({"a.py": self.CALL, "b.py": "x = 1\n"})
+        problems = un.check_sys_path_inserts(self.repo, files, frozenset())
+        self.assertEqual(len(problems), 1)
+        self.assertIn("a.py: SYSPATH sys.path.insert outside", problems[0])
 
     def test_stale_allowlist_entry_fails(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            files = self._tree(root, {"a.py": self.CALL, "b.py": "x = 1\n"})
-            problems = un.check_sys_path_inserts(root, files, frozenset({"a.py", "b.py"}))
-            self.assertEqual(len(problems), 1)
-            self.assertIn("b.py: SYSPATH stale allowlist entry", problems[0])
+        files = self._tree({"a.py": self.CALL, "b.py": "x = 1\n"})
+        problems = un.check_sys_path_inserts(self.repo, files, frozenset({"a.py", "b.py"}))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("b.py: SYSPATH stale allowlist entry", problems[0])
 
     def test_allowlisted_call_and_helper_pass(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            files = self._tree(root, {"a.py": self.CALL, "h/__init__.py": self.CALL})
-            self.assertEqual(
-                un.check_sys_path_inserts(root, files, frozenset({"a.py"}),
-                                          helper="h/__init__.py"), [])
+        files = self._tree({"a.py": self.CALL, "h/__init__.py": self.CALL})
+        self.assertEqual(
+            un.check_sys_path_inserts(self.repo, files, frozenset({"a.py"}),
+                                      helper="h/__init__.py"), [])
+
+    def test_cli_rejects_new_call_in_fixture_repo(self):
+        self.init_repo()
+        self._tree({"tool.py": self.CALL})
+        self.git("add", "tool.py")
+        res = subprocess.run(
+            [sys.executable, "-m", "sim.tools.unused_names", "--check",
+             "--root", str(self.repo)],
+            cwd=SIM_DIR.parent, capture_output=True, text=True)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("tool.py: SYSPATH", res.stdout)
+
+
+class CommittedTreeTests(unittest.TestCase):
+    """The real checkout, read in the caller's environment: no fixture repo."""
 
     def test_real_tree_matches_baseline_and_migrated_script_is_absent(self):
         root = SIM_DIR.parent
@@ -797,19 +797,6 @@ class SysPathInsertGuard(unittest.TestCase):
             un.check_sys_path_inserts(root, un.all_tracked_python(root)), [])
         self.assertNotIn("sim/tools/vss_trunk_ir_drop.py", un.SYS_PATH_INSERT_ALLOWLIST)
         self.assertNotIn(un.BOOTSTRAP_HELPER, un.SYS_PATH_INSERT_ALLOWLIST)
-
-    def test_cli_rejects_new_call_in_fixture_repo(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            subprocess.run(["git", "init", "-q", str(root)], check=True)
-            self._tree(root, {"tool.py": self.CALL})
-            subprocess.run(["git", "-C", str(root), "add", "tool.py"], check=True)
-            res = subprocess.run(
-                [sys.executable, "-m", "sim.tools.unused_names", "--check",
-                 "--root", str(root)],
-                cwd=SIM_DIR.parent, capture_output=True, text=True)
-            self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
-            self.assertIn("tool.py: SYSPATH", res.stdout)
 
 
 if __name__ == "__main__":

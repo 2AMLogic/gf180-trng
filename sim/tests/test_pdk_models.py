@@ -21,9 +21,11 @@ from unittest import mock
 
 SIM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM_DIR))
+sys.path.append(str(SIM_DIR.parent))
 
 from harness import cli, corners, pdk_models, report, runner, testbench  # noqa: E402
 from harness.pdk import Pdk  # noqa: E402
+from sim.tests._temp_git_repo import TempGitRepoCase  # noqa: E402
 
 sys.path.append(str(Path(__file__).resolve().parent))  # sim/tests: _fake_store
 import _fake_store  # noqa: E402
@@ -390,14 +392,13 @@ class RecordProvenanceTests(unittest.TestCase):
         self.assertEqual(report.verify_record_file(self._write(record), self.root), [])
 
 
-class MidRunModelChangeTests(unittest.TestCase):
+class MidRunModelChangeTests(TempGitRepoCase):
     """A model edit during execution withholds the record, keeps the raw
     output and both manifests, and fails the run with its own exit code."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        super().setUp()
+        self.root = self.repo
         self.records_dir = self.root / "records"
         self.tb_dir = self.root / "tb" / "an-experiment"
         self.tb_dir.mkdir(parents=True)
@@ -418,7 +419,7 @@ class MidRunModelChangeTests(unittest.TestCase):
         for patcher in patches:
             patcher.start()
             self.addCleanup(patcher.stop)
-        _fake_store.install(self, self.root, cli)
+        _fake_store.install(self, cli)
 
     def _install_runner(self, on_run=None):
         def fake_run_one(tb, pdk, point, workdir, seed=None, run_index=0, timeout_s=0, startup_snapshot=None):
