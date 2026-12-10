@@ -354,8 +354,8 @@
       "pin": false
     },
     {
-      "layout": "\\$21",
-      "layout_id": 9,
+      "layout": "\\$22",
+      "layout_id": 10,
       "reference": "NY_X4",
       "reference_id": 19,
       "pin": false
@@ -382,8 +382,8 @@
       "pin": false
     },
     {
-      "layout": "\\$22",
-      "layout_id": 10,
+      "layout": "\\$21",
+      "layout_id": 9,
       "reference": "NY_X8",
       "reference_id": 31,
       "pin": false

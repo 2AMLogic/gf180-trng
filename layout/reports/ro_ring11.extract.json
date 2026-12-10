@@ -8,7 +8,7 @@
   "top": "ro_ring11",
   "dbu_um": 0.001,
   "netlist_path": "layout/reports/ro_ring11.extracted.spice",
-  "netlist_sha256": "bc4cbc55757fb5800594adf4ff4b9127ae61fd9cd45a7369043342a4ed76d324",
+  "netlist_sha256": "e86f496b47ab5d4b180a77f1fa73ecde5d3cb187c42b20f34699940ac200c99d",
   "netlist_normalized_sha256": "2b6918e72e560be80ca3b8757229e6fcfc82d566f9b03bab4e23157ebd951cbc",
   "status": "extracted",
   "device_count": 46,
@@ -193,7 +193,7 @@
       "nets": {
         "s": "a|y",
         "g": "a|y",
-        "d": "\\$22",
+        "d": "\\$21",
         "b": "vss"
       },
       "params": {
@@ -217,7 +217,7 @@
       "nets": {
         "s": "vss",
         "g": "vddr",
-        "d": "\\$22",
+        "d": "\\$21",
         "b": "vss"
       },
       "params": {
@@ -1081,7 +1081,7 @@
       "nets": {
         "s": "a|y",
         "g": "a|y",
-        "d": "\\$21",
+        "d": "\\$22",
         "b": "vss"
       },
       "params": {
@@ -1105,7 +1105,7 @@
       "nets": {
         "s": "vss",
         "g": "vddr",
-        "d": "\\$21",
+        "d": "\\$22",
         "b": "vss"
       },
       "params": {
@@ -1216,7 +1216,7 @@
       "name": "\\$21",
       "pin": false,
       "device_count": 2,
-      "structural_id": "$anon<$7.d,$8.d>",
+      "structural_id": "$anon<$15.d,$16.d>",
       "net_id": 21,
       "pin_index": null,
       "label_positions_um": []
@@ -1225,7 +1225,7 @@
       "name": "\\$22",
       "pin": false,
       "device_count": 2,
-      "structural_id": "$anon<$15.d,$16.d>",
+      "structural_id": "$anon<$7.d,$8.d>",
       "net_id": 22,
       "pin_index": null,
       "label_positions_um": []
@@ -1936,17 +1936,17 @@
   },
   "timing": {
     "stages": {
-      "read_layout": 0.0,
-      "l2n_extract_netlist": 0.002,
-      "device_extraction": 0.012,
+      "read_layout": 0.001,
+      "l2n_extract_netlist": 0.011,
+      "device_extraction": 0.08,
       "diagnostics": 0.0,
       "unsupported_devices": 0.001,
       "unmodeled_marker_diagnostic": 0.0,
-      "netlist_write": 0.002,
+      "netlist_write": 0.004,
       "netlist_hash": 0.0,
       "netlist_normalized_hash": 0.001
     },
-    "total_seconds": 0.087,
-    "unattributed_seconds": 0.07
+    "total_seconds": 0.155,
+    "unattributed_seconds": 0.058
   }
 }
