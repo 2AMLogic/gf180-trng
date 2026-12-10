@@ -41,6 +41,7 @@
       "80/5",
       "81/0",
       "100/8",
+      "108/5",
       "110/5",
       "112/1",
       "115/5",
@@ -48,6 +49,7 @@
       "117/10",
       "125/5",
       "127/5",
+      "166/5",
       "167/5",
       "204/0",
       "210/0",
@@ -110,6 +112,7 @@
       "comp.tap_distance.nwell.mv.1",
       "comp.tap_distance.psub.lv.1",
       "comp.tap_distance.psub.mv.1",
+      "comp.width.moscap.1",
       "comp.width.mv.1",
       "diode_mk.ongrid.1",
       "dnwell.ongrid.1",
@@ -501,6 +504,10 @@
         "reason": "inapplicable_empty_checked_region"
       },
       {
+        "id": "comp.width.moscap.1",
+        "reason": "no_applicable_geometry"
+      },
+      {
         "id": "comp.width.mv.1",
         "reason": "no_applicable_geometry"
       },
@@ -843,17 +850,29 @@
     ],
     "unknown": [],
     "nothing_checked": false,
-    "nothing_checked_reasons": []
+    "nothing_checked_reasons": [],
+    "approximated_rules": [
+      {
+        "rule": "comp.tap_distance.nwell.lv.1",
+        "class": "whole_polygon_selection",
+        "description": "D1: selection is of whole active polygons that do not interact with the tap reach region, so a long active with one end near a tap is legal; the check under-reports monotonically and a violation count of 0 does not establish the DRM DF.13/DF.14 every-point-within-distance form"
+      },
+      {
+        "rule": "comp.tap_distance.nwell.lv.1",
+        "class": "non_complement_voltage_selection",
+        "description": "D3: the lv (touching neither v5_xtor nor dualgate) and mv (overlapping dualgate) selections are not complements; active touching v5_xtor without dualgate is evaluated by neither voltage column"
+      }
+    ]
   },
   "provenance": {
-    "klt_version": "0.9.2",
-    "klt_git_commit": "046ba74652fc096bd97071fc3237f7159dd40183",
-    "klt_reinstall_spec": "klayout-tools==0.9.2",
+    "klt_version": "0.10.0",
+    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
+    "klt_reinstall_spec": "klayout-tools==0.10.0",
     "klayout_version": "0.30.10",
     "pdk": null,
     "deck": {
       "name": "gf180mcu",
-      "content_hash": "sha256:c3f2cce49000857a3a71cb65203aabf0eb27cd0ee6b1c60e29792355c455c4b1",
+      "content_hash": "sha256:09232d1d451d53937b8796d243788049c5f3b124531b0d089f9e37b1fe1c5ea9",
       "released": true
     },
     "input": {
