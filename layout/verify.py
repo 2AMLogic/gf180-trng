@@ -760,9 +760,11 @@ def _committed_view(stem: str, stage: str, payload: dict) -> dict:
     committed netlist.
 
     Every stage also drops `provenance.pdk.source` / `.ambiguous_sources`
-    (klt's record of how it found the PDK on this machine) through
+    (klt's record of how it found the PDK on this machine; issue #897) and
+    `.install` / `.store_layout` (its record of how the PDK store was
+    provisioned and laid out; klt >= 0.10.0, issue #1221) through
     `layout/_klt.py`'s `committed_pdk_provenance`, so the committed file
-    and the compared view agree (issue #897).
+    and the compared view agree.
 
     This restatement cannot hide a difference: `netlist_sha256` sits directly
     beside it, is emitted by the tool, and IS compared, and the netlist itself
@@ -859,9 +861,11 @@ def _stable(payload: dict) -> dict:
       it verified.
 
     `provenance.pdk.source` / `.ambiguous_sources` (machine-local PDK
-    discovery) are NOT stripped here: `_committed_view` removes them at write
-    time via `layout/_klt.py`'s `committed_pdk_provenance` (issue #897), so a
-    report carrying either on disk is a real difference this gate reports.
+    discovery) and `.install` / `.store_layout` (machine-local PDK store
+    evidence, issue #1221) are NOT stripped here: `_committed_view` removes
+    them at write time via `layout/_klt.py`'s `committed_pdk_provenance`
+    (issue #897), so a report carrying any of them on disk is a real
+    difference this gate reports.
 
     Verified empirically (issue #148): running `klt extract` twice over the
     same `.gds`, identical in every argument except `--pdk-root` pointed at

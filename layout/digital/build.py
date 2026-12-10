@@ -760,9 +760,10 @@ def _committed_view(payload: dict) -> dict:
     copies them to, the same "restate the one field that names a scratch
     location" discipline `design/synth.py`/`layout/verify.py` apply to
     `netlist_path`/`extract`'s own scratch paths. Also drops
-    `provenance.pdk.source` and `.ambiguous_sources` (machine-local, not part
-    of what was verified -- `layout/_klt.py`'s `committed_pdk_provenance` is
-    the one shared helper every committed-report writer applies) and `layer_map.path` (an absolute host path into the
+    `provenance.pdk.source`, `.ambiguous_sources`, `.install` and
+    `.store_layout` (machine-local, not part of what was verified --
+    `layout/_klt.py`'s `committed_pdk_provenance` is the one shared helper
+    every committed-report writer applies) and `layer_map.path` (an absolute host path into the
     local PDK install, not a repository-relative one). Likewise restates the
     nested `power.placed.def_path` -- the same scratch DEF, which otherwise
     names the producing host and worktree -- to the committed DEF, when that

@@ -173,7 +173,12 @@ class EnsureOpenroadReachableTests(unittest.TestCase):
 
 
 class CommittedPdkProvenanceTests(unittest.TestCase):
-    """Issue #897: one path-scoped strip of machine-local PDK discovery."""
+    """Issue #897: one path-scoped strip of machine-local PDK discovery.
+
+    Issue #1221: the same strip covers the install-local store evidence klt
+    >= 0.10.0 adds (`install`, `store_layout`), which no helper test could
+    cover before those keys existed.
+    """
 
     def _payload(self):
         return {
@@ -221,6 +226,144 @@ class CommittedPdkProvenanceTests(unittest.TestCase):
     def test_pdk_without_the_keys_is_unchanged(self):
         payload = {"provenance": {"pdk": {"name": "n"}}}
         self.assertEqual(committed_pdk_provenance(payload), payload)
+
+
+def _marked_install(other_machine: bool = False) -> dict:
+    """`provenance.pdk.install` as klt 0.10.0 writes it beside a PDK store
+    marker (`.pdk-store.json`): what placed the install, and when *that
+    machine* fetched it."""
+    return {
+        "sha256": "3" * 63 + ("4" if other_machine else "3"),
+        "version": "open_pdks-1.0.0",
+        "via": "ciel" if other_machine else "artifact-broker",
+        "synced": "2026-12-02T09:41:07Z" if other_machine else "2026-11-23T07:17:56Z",
+    }
+
+
+def _store_payload(pdk: dict) -> dict:
+    """A report whose `provenance.pdk` is `pdk`, beside fields that must
+    survive the filter untouched."""
+    return {
+        "schema_version": 1,
+        "install": "not under provenance.pdk",
+        "reference_generation": {"store_layout": "not under provenance.pdk"},
+        "provenance": {
+            "klt_version": "0.10.0",
+            "klayout_version": "0.30.10",
+            "pdk": dict(pdk),
+            "deck": {"name": "gf180mcu", "content_hash": "sha256:deck"},
+            "input": {"content_hash": "sha256:input"},
+        },
+    }
+
+
+#: The PDK identity every committed view below must keep. The hosts that
+#: verify against it differ only in what surrounds it: a klt too old to emit
+#: the store keys, klt 0.10.0 with no store marker (what a `ciel enable`
+#: runner produces), and klt 0.10.0 beside a marker.
+_PDK_IDENTITY = {"name": "gf180mcuD", "version": "open_pdks-1.0.0"}
+
+
+class CommittedPdkProvenanceStoreEvidenceTests(unittest.TestCase):
+    """Issue #1221: `install` and `store_layout` describe the machine's PDK
+    store, not the PDK that was verified against."""
+
+    def test_marked_and_markerless_stores_commit_the_same_view(self):
+        views = [
+            committed_pdk_provenance(_store_payload(pdk))
+            for pdk in (
+                dict(_PDK_IDENTITY),
+                {**_PDK_IDENTITY, "install": None, "store_layout": "manager_family"},
+                {
+                    **_PDK_IDENTITY,
+                    "install": _marked_install(),
+                    "store_layout": "manager_family",
+                },
+                {
+                    **_PDK_IDENTITY,
+                    "source": "search root: ~/.ciel",
+                    "install": _marked_install(),
+                    "store_layout": "manager_family",
+                },
+            )
+        ]
+        for view in views[1:]:
+            self.assertEqual(views[0], view)
+
+    def test_another_machines_install_facts_do_not_reach_the_view(self):
+        """`synced` is when the generating machine fetched the PDK, so two
+        hosts that verified the identical PDK disagree on it by construction."""
+        here = committed_pdk_provenance(
+            _store_payload({**_PDK_IDENTITY, "install": _marked_install()})
+        )
+        there = committed_pdk_provenance(
+            _store_payload({**_PDK_IDENTITY, "install": _marked_install(True)})
+        )
+        self.assertEqual(here, there)
+
+    def test_store_layouts_commit_the_same_view(self):
+        views = [
+            committed_pdk_provenance(
+                _store_payload({**_PDK_IDENTITY, "store_layout": layout})
+            )
+            for layout in ("manager_family", "legacy_manager", "flat", None)
+        ]
+        for view in views[1:]:
+            self.assertEqual(views[0], view)
+
+    def test_the_committed_view_keeps_pdk_identity_and_the_rest(self):
+        view = committed_pdk_provenance(
+            _store_payload(
+                {
+                    **_PDK_IDENTITY,
+                    "install": _marked_install(),
+                    "store_layout": "manager_family",
+                }
+            )
+        )
+        self.assertEqual(view["provenance"]["pdk"], _PDK_IDENTITY)
+        self.assertEqual(view["provenance"]["klt_version"], "0.10.0")
+        self.assertEqual(view["provenance"]["klayout_version"], "0.30.10")
+        self.assertEqual(
+            view["provenance"]["deck"],
+            {"name": "gf180mcu", "content_hash": "sha256:deck"},
+        )
+        self.assertEqual(view["provenance"]["input"], {"content_hash": "sha256:input"})
+
+    def test_a_changed_pdk_version_still_differs(self):
+        a = committed_pdk_provenance(
+            _store_payload({**_PDK_IDENTITY, "install": _marked_install()})
+        )
+        b = committed_pdk_provenance(
+            _store_payload(
+                {**_PDK_IDENTITY, "version": "open_pdks-2.0.0", "install": None}
+            )
+        )
+        self.assertNotEqual(a, b)
+
+    def test_is_path_scoped_for_the_store_keys_too(self):
+        payload = _store_payload(
+            {**_PDK_IDENTITY, "install": _marked_install(), "store_layout": "flat"}
+        )
+        view = committed_pdk_provenance(payload)
+        self.assertEqual(view["install"], "not under provenance.pdk")
+        self.assertEqual(
+            view["reference_generation"], {"store_layout": "not under provenance.pdk"}
+        )
+
+    def test_does_not_mutate_the_input(self):
+        payload = _store_payload(
+            {**_PDK_IDENTITY, "install": _marked_install(), "store_layout": "flat"}
+        )
+        committed_pdk_provenance(payload)
+        self.assertEqual(
+            payload["provenance"]["pdk"],
+            {
+                **_PDK_IDENTITY,
+                "install": _marked_install(),
+                "store_layout": "flat",
+            },
+        )
 
 
 if __name__ == "__main__":

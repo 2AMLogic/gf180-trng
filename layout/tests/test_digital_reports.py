@@ -375,7 +375,8 @@ class KnownDigitalDrcViolationTests(unittest.TestCase):
 
 
 class CommittedTreeCarriesNoPdkDiscoveryTests(unittest.TestCase):
-    """Tool-free: no tracked report records how this machine found the PDK."""
+    """Tool-free: no tracked report records how this machine found the PDK
+    (issue #897) or how its PDK store is provisioned and laid out (#1221)."""
 
     def test_no_committed_report_carries_pdk_discovery_provenance(self):
         offenders = []
@@ -385,7 +386,12 @@ class CommittedTreeCarriesNoPdkDiscoveryTests(unittest.TestCase):
                 provenance = node.get("provenance")
                 pdk = provenance.get("pdk") if isinstance(provenance, dict) else None
                 if isinstance(pdk, dict):
-                    for key in ("source", "ambiguous_sources"):
+                    for key in (
+                        "source",
+                        "ambiguous_sources",
+                        "install",
+                        "store_layout",
+                    ):
                         if key in pdk:
                             offenders.append(f"{where}: provenance.pdk.{key}")
                 for value in node.values():
