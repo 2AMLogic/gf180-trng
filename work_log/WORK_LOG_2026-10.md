@@ -2,6 +2,228 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-10
+
+- **PR #540**: Consolidate duplicated result-bullet regexes onto the shared record parser
+- **PR #538**: Reject empty and non-finite PVT execution plans before simulation
+- **PR #536**: Reject unknown testbench analysis types at manifest load
+- **PR #533**: Include liveness and digital evidence in the Row D reproduction mapping
+- **PR #531**: Guard against unused imports and locals in npm run lint (#494)
+- **PR #530**: sim: reject non-finite ngspice measurements before declaring a run ok
+- **PR #525**: Remove tracked stale .loom/manifest.json.tmp
+- **PR #523**: ci: run nightly no-evidence-write assertion after earlier failures
+- **PR #521**: ci: bound ci.yml jobs with timeout-minutes (#519)
+- **PR #518**: Replace README status changelog with a short summary (#502)
+- **PR #517**: sim: reserve behavioral record stems before rendering raw artifacts
+- **Issue #537** (closed): Consolidate duplicated result-bullet regexes onto the shared record parser
+- **Issue #532** (closed): Reject empty and non-finite PVT execution plans before simulation
+- **Issue #534** (closed): Reject unknown testbench analysis types before stochastic seed planning
+- **Issue #528** (closed): Include required liveness power evidence in the Row D reproduction mapping
+- **Issue #494** (closed): Guard against unused imports and locals in npm run lint (recurring ruff F401/F841 cleanups)
+- **Issue #527** (closed): Reject overflowed non-finite ngspice measurements before declaring success
+- **Issue #524** (closed): Remove tracked .loom/manifest.json.tmp: stale install artifact matched by .gitignore
+- **Issue #526** (closed): Auditor Capability Request: Python 3 unavailable for local harness validation
+- **Issue #522** (closed): Run the nightly no-evidence-write assertion after verification failures
+- **Issue #519** (closed): Bound CI job runtime with timeout-minutes in ci.yml
+- **Issue #502** (closed): Replace the README status changelog paragraph with a short summary and relocate the history
+- **Issue #514** (closed): Reserve behavioral evidence stems before rendering raw artifacts
+
+### 2026-10-10
+
+- **PR #513**: sim: reject duplicate seeds and colliding PVT plans before allocation
+- **PR #512**: sim: snapshot the loaded testbench manifest with each run record
+- **PR #509**: sim: separate failed-run diagnostics from report summaries
+- **PR #505**: sim: record blocked ring2 paired PEX batch attempt (Part of #476)
+- **PR #504**: docs(signoff): combiner/sampler PVT grid attempt 5, still unrun (part of #418)
+- **PR #503**: test(sim): guard that every --check sim tool is wired or allowlisted
+- **PR #501**: Isolate per-invocation scratch directories for --no-write sweeps
+- **PR #500**: Fail unsuccessful ngspice executions even when all measurements are printed
+- **PR #497**: docs: move the spec-row change history out of the README table
+- **PR #496**: docs(signoff): combiner/sampler PEX grid attempt 4, all rows errored (partial #418)
+- **PR #493**: docs: refresh Chipalooza Row I area from regenerated floorplan report
+- **PR #492**: spec: ratify DR-0010, DR-0011-rate, DR-0015, DR-0016 and DR-0018 via the two-key mechanism
+- **PR #490**: sim: quantify DC drop through the digital supply docking path and PDN (#464)
+- **PR #489**: sim: reconcile shipped liveness samplers with the whole-block active-power ledger (#463)
+- **PR #488**: docs: DR-0029 disposition of the LU.3/LU.4 tie-distance column (#449)
+- **PR #483**: sim: stop git gc/maintenance racing tempdir cleanup in evidence-history tests (#479)
+- **Issue #511** (closed): Reject duplicate seeds and colliding PVT execution plans before allocation
+- **Issue #510** (closed): Snapshot simulation manifests alongside checksum-protected run evidence
+- **Issue #506** (closed): Separate failed-run diagnostic measurements from simulation evidence statistics
+- **Issue #499** (closed): Isolate scratch directories for concurrent no-write simulation sweeps
+- **Issue #498** (closed): Fail unsuccessful ngspice executions even when all measurements are printed
+- **Issue #484** (closed): Refresh Chipalooza area evidence after floorplan regeneration and derive its guard from the report
+- **Issue #481** (closed): Move the README spec-row change history out of the Target specification table
+- **Issue #480** (closed): Carry the remaining Proposed decision records (DR-0010/0011/0015/0016/0017/0018) through ratification
+- **Issue #479** (closed): Build/runtime failure on main: flaky tempdir cleanup in test_verify_evidence_history (Errno 39)
+- **Issue #474** (closed): Guard that every sim tool with a --check mode is wired into check:spec or explicitly allowlisted
+- **Issue #464** (closed): Quantify DC voltage loss through the digital supply docking path and parallel PDN
+- **Issue #463** (closed): Reconcile shipped liveness samplers with the whole-block active-power ledger
+
+### 2026-10-10
+
+- **PR #482**: sim: remove unused imports and an unused local (#478)
+- **PR #477**: docs: out-of-envelope health-test characterization model-bound audit and plan (#467)
+- **PR #475**: sim: fs/sf campaign second batch retry, refused again (#472)
+- **PR #473**: sim: integrated fs/sf capture campaign on the ring-array + XOR + sampler path (#472)
+- **PR #470**: docs(signoff): combiner/sampler PEX grid attempt 3, batch capacity refused (#418)
+- **Issue #478** (closed): Remove dead code: 3 unused imports, 1 unused local (ruff F401/F841)
+- **Issue #467** (closed): Establish model bounds and a feasible plan for out-of-envelope health-test characterization
+
+### 2026-10-10
+
+- **PR #466**: Price the top-edge digital pin legs in the STA interface load and re-run the sweep (#456)
+- **PR #465**: Skip superseded records in the remaining direct-glob record readers
+- **Issue #456** (closed): Price the top-edge digital pin legs in the STA interface load and re-run the sweep against the regenerated trunks
+- **Issue #427** (closed): Apply the superseded-record lifecycle filter to the remaining direct-glob record readers in sim/tools
+- **PR #461**: Enforce activity capture-source freshness and full campaign coverage (#457)
+- **PR #460**: Run tap-distance report regeneration in the mandatory nightly verification job
+- **Issue #457** (closed): Enforce activity capture-source freshness and full campaign coverage
+- **Issue #458** (closed): Run tap-distance report regeneration in the mandatory nightly verification job
+
+### 2026-10-10
+
+- **PR #455**: Characterize workload-dependent digital power with post-route per-net switching activity
+- **PR #454**: Regenerate composed floorplan reports and GDS under klt 0.6.0 (depth-2 digital)
+- **PR #452**: Record second batch attempt for combiner/sampler PEX grid (partial, #418)
+- **PR #451**: layout: whole-block supply ERC over the composed floorplan stream (#447)
+- **PR #450**: Measure digital well/substrate tap distances against GF180MCU DRM 14.3.1
+- **PR #445**: Reject ambiguous and body-sourced PVT/lifecycle evidence metadata
+- **Issue #453** (closed): Characterize workload-dependent digital power with post-route per-net switching activity
+- **Issue #448** (closed): Measure digital well and substrate tap distances against applicable PDK rules
+- **Issue #447** (closed): Verify supply isolation and connectivity on the composed routed floorplan
+- **Issue #443** (closed): Reject ambiguous and body-sourced PVT/lifecycle evidence metadata
+- **Issue #256** (closed): Regenerate the remaining floorplan reports and composed GDS from the depth-2 routed geometry
+
+### 2026-10-10
+
+- **PR #444**: Record batch capacity refusals for combiner/sampler PEX grid (partial #418)
+- **PR #442**: Refresh Chipalooza current-evidence table and Row C corner coverage (#436)
+- **PR #441**: Restate nested P&R DEF path and add host-path guard for tracked JSON
+- **PR #440**: Reject partially unsupported characterization row selections
+- **Issue #436** (closed): Refresh Chipalooza current-evidence table and reproduction corner coverage
+- **Issue #437** (closed): Reject partially unsupported characterization row selections before running campaigns
+- **Issue #404** (closed): Committed generated reports embed absolute host paths (home dir, worktree); add a guard
+
+### 2026-10-09
+
+- **PR #439**: Note supply-ripple batch retry; results still pending (#414)
+
+### 2026-10-09
+
+- **PR #435**: Keep current T1 summaries consistent with the graded verdict
+- **PR #431**: Test verify_record_checksums.py's committed-to-git check and main() exit paths
+- **PR #429**: Index characterization reports in sim/README.md and guard the index
+- **PR #426**: Exclude superseded evidence from current analog rollups
+- **PR #424**: Extend native ring pex comparison to ring2 (unrun fixture)
+- **PR #422**: sim: opt-in supply-ripple susceptibility campaign for the buffered RO array (#414)
+- **Issue #434** (closed): Keep current T1 summaries consistent with the graded verdict
+- **Issue #430** (closed): Unit-test verify_record_checksums.py's committed-to-git check and main() exit paths
+- **Issue #428** (closed): Index the characterization reports under sim/ and guard the index in corpus_counts --check
+- **Issue #425** (closed): Exclude superseded evidence from current analog rollups
+- **Issue #423** (closed): Extend native ring PEX comparison to the separately sized ring2
+
+- **PR #420**: feat: combiner/sampler schematic-vs-extracted klt pex fixture (grid not yet run)
+- **PR #417**: fix(floorplan): route digital's top-edge pins around the east flank (#315)
+- **PR #419**: sim: min-entropy re-run at ss/+125C/3.63V (#406)
+- **PR #416**: Run check:evidence-history in check:all; add check:ci/check:all parity test
+- **PR #415**: fix(lvs): SPICE continuation past comments; LvsFlowError for unnamed bits (#387)
+- **PR #409**: test(sim): unit-test build_dut port map refusal branches offline
+- **Issue #315** (closed): Inter-region stubs miss digital's top-edge pins after the re-place-and-route (clk, rst_n, raw_bit, raw_valid, ring_bit unjoined)
+- **Issue #406** (closed): Resolve the README's untracked 'still owed' min-entropy re-run at ss/+125C/3.63V
+- **Issue #408** (closed): check:all omits the append-only evidence-history guard that check:ci runs
+- **Issue #387** (closed): lvs.py: fix two latent gaps (SPICE continuation after comment; _bit_names net<id> fallback)
+- **Issue #403** (closed): Unit-test build_dut.py's extraction_port_map refusal branches offline
+
+### 2026-10-09
+
+- **PR #407**: test(signoff): unit-test compare_record, _print_item_diff, resolve_artifact
+- **PR #405**: ci: wire two missing --check self-checks into check:spec
+- **PR #402**: test: unit-test corner_sanity_check's pass/fail logic without ngspice
+- **PR #401**: ci: run the SDF regeneration guard in PDK nightly (#374)
+- **PR #397**: test: unit-test combiner_sampler and ro_ring11 row/wiring geometry helpers
+- **PR #399**: test: unit-test layout/pex/build.py's port-resolution and tap helpers
+- **PR #398**: test: unit-test worst_corner_entropy.py's --check gate
+- **PR #395**: test: unit-test floorplan.py's SPICE hierarchy-expansion helpers
+- **PR #394**: test: unit-test the tap-phase launcher's stale-record cleanup
+- **PR #389**: test: unit-test the digital LVS reference-netlist helpers
+- **PR #386**: test: unit-test digital place-and-route DEF/GDS checks
+- **Issue #391** (closed): Unit-test signoff/check.py's verdict-of-record comparison (compare_record, resolve_artifact)
+- **Issue #400** (closed): Wire the DR-0012-noise estimator-calibration and statistical-battery self-checks into check:spec / CI
+- **Issue #388** (closed): lvs.py: _bit_names documents a net<id> fallback it does not implement
+- **Issue #377** (closed): Unit-test the corner-sanity guardrail's pass/fail logic without ngspice
+- **Issue #374** (closed): Run the committed SDF regeneration guard in PDK nightly CI
+- **Issue #392** (closed): Unit-test the combiner_sampler and ro_ring11 row/wiring geometry helpers
+- **Issue #390** (closed): Unit-test layout/pex/build.py's port-resolution and tap-position helpers
+- **Issue #396** (closed): Unit-test sim/tools/worst_corner_entropy.py's --check gate: it is only ever run against the real corpus
+- **Issue #384** (closed): Unit-test floorplan.py's SPICE hierarchy-expansion helpers
+- **Issue #393** (closed): Unit-test run_array_liveness_tap_phase.py's stale-record cleanup so it cannot delete complete evidence
+- **Issue #382** (closed): Unit-test the digital LVS reference-netlist helpers in layout/digital/lvs.py
+- **Issue #383** (closed): Unit-test the digital place-and-route DEF/GDS checks in layout/digital/build.py
+
+### 2026-10-09
+
+- **PR #381**: test: add unit tests for the shared layout engine _mos_row
+- **Issue #378** (closed): Add unit tests for the shared hand-drawn layout engine layout/cells/_mos_row.py
+- **PR #376**: Add unit tests for the hand-rolled GDSII writer
+- **PR #375**: Unit-test gen_sdf SDF filter; raise SdfError on malformed input
+- **PR #371**: pdk-nightly: provision gf180mcu_fd_sc_mcu7t5v0 for the floorplan step
+- **PR #370**: Reject malformed raw provenance in the checksum gate
+- **PR #368**: Add fail-path unit tests for the coupling and tap-phase --check gates
+- **PR #364**: Fail closed when --changed record discovery cannot run git diff
+- **Issue #373** (closed): Unit-test gen_sdf's SDF filter without openroad and raise SdfError on malformed input
+- **Issue #372** (closed): Add unit tests for the hand-rolled GDSII writer in layout/testcells/gdsii.py
+- **Issue #369** (closed): Reject malformed raw provenance instead of accepting a parsed checksum prefix
+- **Issue #367** (closed): Guard telemetry: preserve fail-closed handling for computed path variables
+- **Issue #365** (closed): Auditor Capability Request: Python 3 runtime for gf180-trng validation
+- **Issue #362** (closed): Fail closed when checksum --changed cannot resolve its Git base
+- **Issue #357** (closed): Add fail-path unit tests for the untested sim tool --check spec gates
+- **Issue #310** (closed): pdk-nightly.yml does not provision gf180mcu_fd_sc_mcu7t5v0, so the floorplan step fails at the LEF lookup before checking anything
+- **PR #361**: Guard the check:spec gate count and name list restated in prose
+- **PR #358**: test(sim): fail-path tests for four spec-guarding --check gates
+- **Issue #360** (closed): Guard the check:spec gate count and name list restated in README, ci.yml and package.json (11 / 11 / 13 vs 15 actual)
+- **PR #356**: test(sim): add direct unit tests for the shared record parser
+- **Issue #345** (closed): Unit-test the shared evidence-record parser (sim/tools/_record_parsing.py), which has no direct tests
+
+### 2026-10-08
+
+- **PR #354**: Pin RTL and verification sources in the item-7 digital freshness gate
+- **PR #353**: Verify item-7 analog schematic DUT against its design source
+- **Issue #351** (closed): Verify analog item-7 generated schematic DUT against its canonical source
+- **Issue #350** (closed): Pin RTL and verification sources in the digital item-7 freshness gate
+- **PR #349**: Guard every restated klt/klayout pin against signoff/check.py
+- **PR #348**: Drop stale test counts from ci.yml self-check header
+- **PR #347**: Require a complete current-DEF family for digital STA aggregates
+- **PR #343**: Unit-test the signoff freshness gate against its failure branches
+- **PR #342**: Consolidate duplicate klt_origin() into layout/_klt.py
+- **PR #340**: Cite a native klt pex report over ring1 as T1 item 7 analog (#326)
+- **Issue #344** (closed): Single-source the pinned klt/klayout build: guard the six restated pins against signoff/check.py KLT_PIN
+- **Issue #341** (closed): Guard digital STA aggregates against mixed and stale routed-DUT revisions
+- **Issue #337** (closed): Unit-test the signoff freshness gate (check_envelope_against_its_input) against its failure branches
+- **Issue #336** (closed): ci.yml self-check inventory quotes test counts that are ~7x stale (71/43 vs 540/121)
+- **Issue #335** (closed): Consolidate duplicate klt_origin(): verify.py fork vs layout/_klt.py
+- **Issue #326** (closed): T1 item 7 (analog): emit the post-layout extraction as a native klt pex report and cite it
+- **PR #334**: Enforce append-only simulation evidence against the PR base in CI
+- **PR #333**: Consolidate duplicated Variant scaffold across sim/tools --check scripts
+- **PR #332**: Cite 11.analog supply-ERC reports in the T1 manifest (#327)
+- **PR #329**: Record why the digital STA sweep is not cited as a klt sta envelope (#322)
+- **PR #324**: Cite 11.digital supply-ERC report in the T1 manifest (#321)
+- **PR #323**: Guard the corpus totals quoted in README.md against the tree
+- **PR #318**: Cite an aggregated analog characterization summary as T1 item 8 analog
+- **PR #317**: feat(signoff): publish post-route functional run as T1 item 7 digital citation (#314)
+- **PR #316**: floorplan: derive the composed interface for klt 0.6.0 and compare it by name (#309)
+- **PR #311**: Ratify DR-0026 amended to klayout-tools 0.6.0; re-produce layout/reports/ and pin 4.analog
+- **Issue #330** (closed): Consolidate duplicated Variant scaffold across sim/tools --check scripts
+- **Issue #328** (closed): Enforce append-only simulation evidence against the PR base in CI
+- **Issue #327** (closed): T1 item 11 (analog): write and run a klt erc supply spec for the analog regions and cite it
+- **Issue #322** (closed): T1 item 5 (digital): emit the fifteen-corner STA sweep as a graded klt envelope and cite it
+- **Issue #321** (closed): T1 item 11: cite the committed digital supply-ERC report in signoff/block-manifest.json so the grader sees it
+- **Issue #320** (closed): Guard the corpus counts quoted in README.md (decision records, characterization summaries, evidence records) against the tree
+- **Issue #314** (closed): Publish native post-route functional evidence for the T1 digital item-7 citation
+- **Issue #313** (closed): Aggregate analog characterization into a pinned T1 item-8 evidence artifact
+- **Issue #309** (closed): floorplan.py's inter-region pin-count expectation (107) is stale: klt 0.6.0 extracts 114, naming the five pins the formula subtracts as unnameable
+- **Issue #308** (closed): Auditor Capability Request: Python 3 unavailable for local validation
+- **Issue #281** (closed): Re-run the analog LVS under a settled producer pin, so item 4's analog citation carries a freshness pin and real power_connectivity/body_verification verdicts
+
 ### 2026-10-07
 
 - **PR #306**: fix(digital): rebuild place-and-route from the re-baselined netlist, guard the input hash (#293)
