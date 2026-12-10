@@ -34,7 +34,8 @@
       "VPWR",
       "VSS"
     ],
-    "finfet_bulk": null
+    "finfet_bulk": null,
+    "normalize_stacks": false
   },
   "hints_applied": null,
   "constant_nets_applied": null,
@@ -48,6 +49,8 @@
     "expected_nets": null,
     "unchecked_expected_pins": [],
     "excluded_pins": [],
+    "well_pin_method": null,
+    "substrate_pin_method": null,
     "findings": [],
     "finding_count": 0
   },
@@ -56,10 +59,73 @@
     "reason": null,
     "device_classes": [],
     "device_count": 0,
+    "inspected_count": 46,
     "findings": [],
     "finding_count": 0
   },
-  "device_parameter_coverage": [],
+  "top_level_pin_anchoring": {
+    "enabled": false,
+    "anchored_pin_count": 0
+  },
+  "device_parameter_coverage": [
+    {
+      "class": "nfet",
+      "device_kind": "mos",
+      "layout_devices": 23,
+      "reference_devices": 23,
+      "compared": [
+        "L",
+        "W"
+      ],
+      "not_compared": [
+        {
+          "parameter": "AS",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "AD",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "PS",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "PD",
+          "reason": "secondary"
+        }
+      ]
+    },
+    {
+      "class": "pfet",
+      "device_kind": "mos",
+      "layout_devices": 23,
+      "reference_devices": 23,
+      "compared": [
+        "L",
+        "W"
+      ],
+      "not_compared": [
+        {
+          "parameter": "AS",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "AD",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "PS",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "PD",
+          "reason": "secondary"
+        }
+      ]
+    }
+  ],
+  "mismatches_omitted": false,
   "mismatch_count": 1,
   "error_count": 0,
   "category_counts": {
@@ -83,6 +149,21 @@
       "matched": 14
     }
   },
+  "pin_set_difference": {
+    "deck_synthesized_layout_pins": [],
+    "layout_only_pins": [
+      "a,y"
+    ],
+    "layout_only_pins_count": 1,
+    "layout_only_pins_truncated": false,
+    "reference_only_pins": [
+      "RO"
+    ],
+    "reference_only_pins_count": 1,
+    "reference_only_pins_truncated": false
+  },
+  "ignored_layers": [],
+  "warnings": [],
   "device_classes": [
     "nfet",
     "pfet",
@@ -113,14 +194,14 @@
     "extracted_netlist": null
   },
   "provenance": {
-    "klt_version": "0.9.2",
-    "klt_git_commit": "046ba74652fc096bd97071fc3237f7159dd40183",
-    "klt_reinstall_spec": "klayout-tools==0.9.2",
+    "klt_version": "0.10.0",
+    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
+    "klt_reinstall_spec": "klayout-tools==0.10.0",
     "klayout_version": "0.30.10",
     "pdk": null,
     "deck": {
       "name": "gf180mcu",
-      "content_hash": "sha256:c3f2cce49000857a3a71cb65203aabf0eb27cd0ee6b1c60e29792355c455c4b1",
+      "content_hash": "sha256:09232d1d451d53937b8796d243788049c5f3b124531b0d089f9e37b1fe1c5ea9",
       "released": true,
       "options": {
         "metal_top": "9K",
@@ -162,187 +243,261 @@
   "net_correspondence": [
     {
       "layout": "en",
+      "layout_id": 0,
       "reference": "EN",
+      "reference_id": 0,
       "pin": true
     },
     {
       "layout": "a|y",
+      "layout_id": 1,
       "reference": "N1",
+      "reference_id": 5,
       "pin": true
     },
     {
       "layout": "a|y",
+      "layout_id": 1,
       "reference": "N10",
+      "reference_id": 33,
       "pin": true
     },
     {
       "layout": "a|y",
+      "layout_id": 1,
       "reference": "N2",
+      "reference_id": 9,
       "pin": true
     },
     {
       "layout": "a|y",
+      "layout_id": 1,
       "reference": "N3",
+      "reference_id": 12,
       "pin": true
     },
     {
       "layout": "a|y",
+      "layout_id": 1,
       "reference": "N4",
+      "reference_id": 15,
       "pin": true
     },
     {
       "layout": "a|y",
+      "layout_id": 1,
       "reference": "N5",
+      "reference_id": 18,
       "pin": true
     },
     {
       "layout": "a|y",
+      "layout_id": 1,
       "reference": "N6",
+      "reference_id": 21,
       "pin": true
     },
     {
       "layout": "a|y",
+      "layout_id": 1,
       "reference": "N7",
+      "reference_id": 24,
       "pin": true
     },
     {
       "layout": "a|y",
+      "layout_id": 1,
       "reference": "N8",
+      "reference_id": 27,
       "pin": true
     },
     {
       "layout": "a|y",
+      "layout_id": 1,
       "reference": "N9",
+      "reference_id": 30,
       "pin": true
     },
     {
       "layout": "\\$14",
+      "layout_id": 2,
       "reference": "NM_XG",
+      "reference_id": 6,
       "pin": false
     },
     {
       "layout": "\\$17",
+      "layout_id": 5,
       "reference": "NY_X1",
+      "reference_id": 10,
       "pin": false
     },
     {
       "layout": "\\$16",
+      "layout_id": 4,
       "reference": "NY_X10",
+      "reference_id": 36,
       "pin": false
     },
     {
       "layout": "\\$18",
+      "layout_id": 6,
       "reference": "NY_X2",
+      "reference_id": 13,
       "pin": false
     },
     {
       "layout": "\\$20",
+      "layout_id": 8,
       "reference": "NY_X3",
+      "reference_id": 16,
       "pin": false
     },
     {
       "layout": "\\$22",
+      "layout_id": 10,
       "reference": "NY_X4",
+      "reference_id": 19,
       "pin": false
     },
     {
       "layout": "\\$23",
+      "layout_id": 11,
       "reference": "NY_X5",
+      "reference_id": 22,
       "pin": false
     },
     {
       "layout": "\\$25",
+      "layout_id": 13,
       "reference": "NY_X6",
+      "reference_id": 25,
       "pin": false
     },
     {
       "layout": "\\$24",
+      "layout_id": 12,
       "reference": "NY_X7",
+      "reference_id": 28,
       "pin": false
     },
     {
       "layout": "\\$21",
+      "layout_id": 9,
       "reference": "NY_X8",
+      "reference_id": 31,
       "pin": false
     },
     {
       "layout": "\\$19",
+      "layout_id": 7,
       "reference": "NY_X9",
+      "reference_id": 34,
       "pin": false
     },
     {
       "layout": "\\$15",
+      "layout_id": 3,
       "reference": "NY_XG",
+      "reference_id": 7,
       "pin": false
     },
     {
       "layout": "\\$28",
+      "layout_id": 16,
       "reference": "PY_X1",
+      "reference_id": 8,
       "pin": false
     },
     {
       "layout": "\\$37",
+      "layout_id": 25,
       "reference": "PY_X10",
+      "reference_id": 35,
       "pin": false
     },
     {
       "layout": "\\$29",
+      "layout_id": 17,
       "reference": "PY_X2",
+      "reference_id": 11,
       "pin": false
     },
     {
       "layout": "\\$30",
+      "layout_id": 18,
       "reference": "PY_X3",
+      "reference_id": 14,
       "pin": false
     },
     {
       "layout": "\\$31",
+      "layout_id": 19,
       "reference": "PY_X4",
+      "reference_id": 17,
       "pin": false
     },
     {
       "layout": "\\$32",
+      "layout_id": 20,
       "reference": "PY_X5",
+      "reference_id": 20,
       "pin": false
     },
     {
       "layout": "\\$33",
+      "layout_id": 21,
       "reference": "PY_X6",
+      "reference_id": 23,
       "pin": false
     },
     {
       "layout": "\\$34",
+      "layout_id": 22,
       "reference": "PY_X7",
+      "reference_id": 26,
       "pin": false
     },
     {
       "layout": "\\$35",
+      "layout_id": 23,
       "reference": "PY_X8",
+      "reference_id": 29,
       "pin": false
     },
     {
       "layout": "\\$36",
+      "layout_id": 24,
       "reference": "PY_X9",
+      "reference_id": 32,
       "pin": false
     },
     {
       "layout": "\\$27",
+      "layout_id": 15,
       "reference": "PY_XG",
+      "reference_id": 4,
       "pin": false
     },
     {
       "layout": "a|y",
+      "layout_id": 1,
       "reference": "RO",
+      "reference_id": 1,
       "pin": true
     },
     {
       "layout": "vddr",
+      "layout_id": 14,
       "reference": "VDDR",
+      "reference_id": 2,
       "pin": true
     },
     {
       "layout": "vss",
+      "layout_id": 26,
       "reference": "VSS",
+      "reference_id": 3,
       "pin": true
     }
   ]
