@@ -49,7 +49,7 @@
     },
     {
       "path": "design/trng_top/trng_top.synth.json",
-      "sha256": "sha256:a406c8b2498995b39da3cd9dd39c04a2cc71111b59494165c9a0e792c8ebbb22"
+      "sha256": "sha256:b8e1eff4beafd6e1b8d287a985c186c675456af5eeed89651762c394c4e4abe4"
     },
     {
       "path": "design/trng_top/trng_top.synth.v",
@@ -63,7 +63,7 @@
     },
     {
       "path": "design/synth.py",
-      "sha256": "sha256:0a72407cbf5653ae40c2003a1e61e8ef00a84081bef99bbe98d54f6c8f6f8d49"
+      "sha256": "sha256:9af4105c71a4d13445e09bcae87af70c25f78b0e2025007fab541b9e43b0c906"
     }
   ]
 }

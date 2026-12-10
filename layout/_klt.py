@@ -348,7 +348,21 @@ def _build_identity_origin(executable: str) -> dict | None:
 #: (klt's record of *how* it found the PDK, and the search roots it did not
 #: use), not the PDK that was verified against. `provenance.pdk.name` /
 #: `.version` are what was verified, and stay.
-_PDK_DISCOVERY_KEYS = ("source", "ambiguous_sources")
+#:
+#: klt >= 0.10.0 adds two more of the same kind (issue #1221), read from the
+#: nearest `.pdk-store.json` and from where the PDK tree sits: `install`
+#: (`{sha256, version, via, synced}` -- what placed the install, and when
+#: *that machine* fetched it; `null` where no marker exists) and
+#: `store_layout` (the directory shape the tree sits in: `manager_family`,
+#: `legacy_manager`, `flat`, or `null`). Both are properties of the host's
+#: PDK store, so a report regenerated on a marker-carrying host could never
+#: match a fresh run on a marker-free one.
+_PDK_DISCOVERY_KEYS = (
+    "source",
+    "ambiguous_sources",
+    "install",
+    "store_layout",
+)
 
 
 def committed_pdk_provenance(payload: dict) -> dict:
@@ -360,11 +374,12 @@ def committed_pdk_provenance(payload: dict) -> dict:
     `layout/verify.py`, `layout/floorplan/floorplan.py`) applies it at write
     time, so what is on disk is what the freshness gate compares.
 
-    Path-scoped, not a key filter: only `source` and `ambiguous_sources`
-    directly under `provenance.pdk` are removed; a `source` key anywhere
-    else in a report (e.g. `reference_generation.source`) is untouched. A
-    payload whose `provenance` or `provenance.pdk` is absent, `None`, or not
-    a dict is returned as a shallow copy with no key added. Modified dicts are
+    Path-scoped, not a key filter: only the keys in `_PDK_DISCOVERY_KEYS`
+    (`source`, `ambiguous_sources`, `install`, `store_layout`) directly under
+    `provenance.pdk` are removed; a key of any of those names anywhere else
+    in a report (e.g. `reference_generation.source`) is untouched. A payload
+    whose `provenance` or `provenance.pdk` is absent, `None`, or not a dict
+    is returned as a shallow copy with no key added. Modified dicts are
     copied, never mutated in place.
     """
     restated = dict(payload)

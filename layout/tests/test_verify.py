@@ -131,9 +131,12 @@ class StableMachineLocalFieldsTests(unittest.TestCase):
         # Issue #897: `provenance.pdk.source` / `.ambiguous_sources` are
         # stripped at write time by `_committed_view`, so `_stable()` must
         # not hide them -- a committed report carrying either is drift.
+        # Issue #1221: the same holds for `install` / `store_layout`.
         for key, value in (
             ("source", "--pdk-root flag"),
             ("ambiguous_sources", ["search root: ~/.ciel"]),
+            ("install", {"sha256": "3" * 64, "via": "artifact-broker"}),
+            ("store_layout", "flat"),
         ):
             a = _extract_payload()
             b = copy.deepcopy(a)
@@ -141,11 +144,20 @@ class StableMachineLocalFieldsTests(unittest.TestCase):
             self.assertNotEqual(verify._stable(a), verify._stable(b), key)
 
     def test_committed_view_drops_provenance_pdk_discovery(self):
+        # One search root or two (#897), and a marker-free store or a marked
+        # one (#1221), all commit the same view.
         a = _extract_payload()
         a["provenance"]["pdk"]["ambiguous_sources"] = ["search root: ~/.ciel"]
+        a["provenance"]["pdk"]["install"] = None
         b = copy.deepcopy(a)
         b["provenance"]["pdk"]["source"] = "--pdk-root flag"
         b["provenance"]["pdk"]["ambiguous_sources"] = []
+        b["provenance"]["pdk"]["install"] = {
+            "sha256": "3" * 64,
+            "via": "artifact-broker",
+            "synced": "2026-11-23T07:17:56Z",
+        }
+        b["provenance"]["pdk"]["store_layout"] = "manager_family"
         for stage in ("extract", "lvs"):
             va = verify._committed_view("ro_stage", stage, a)
             vb = verify._committed_view("ro_stage", stage, b)
@@ -155,6 +167,7 @@ class StableMachineLocalFieldsTests(unittest.TestCase):
             )
         # input is not mutated
         self.assertIn("source", a["provenance"]["pdk"])
+        self.assertIn("install", b["provenance"]["pdk"])
 
     def test_both_machine_local_fields_together_compare_equal(self):
         a = _extract_payload()

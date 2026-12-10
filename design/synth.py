@@ -342,6 +342,13 @@ def _committed_view(payload: dict) -> dict:
     single-install runner. The same shared helper drops this field too
     (#866, #897).
 
+    `provenance.pdk.install` and `.store_layout` (klt >= 0.10.0) are the same
+    idea for the PDK *store* (#1221): `install` is the nearest
+    `.pdk-store.json`'s record of what placed the install and when *that
+    machine* fetched it (`null` where no marker exists), and `store_layout`
+    is the directory shape the PDK tree sits in. Neither says which PDK was
+    verified against, so the same shared helper drops both.
+
     `memory_mapping.script_path` (klt >= 0.9.0) names the memory-evidence
     `.ys` script inside the per-invocation `.klt/synthesize/<run_id>/`
     directory, so -- exactly like the top-level `script_path` and the

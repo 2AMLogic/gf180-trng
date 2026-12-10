@@ -577,10 +577,11 @@ def _committed_view(payload: dict, reference_summary: dict) -> dict:
     `environment.reference_sha256`, `provenance.input.content_hash`) are
     left exactly as `klt` wrote them.
 
-    **`provenance.pdk.source` / `.ambiguous_sources` are dropped** through
-    `layout/_klt.py`'s `committed_pdk_provenance` (issue #897), the same
-    shared helper every committed-report writer uses; the rest of the
-    envelope stays whole, which is what #170/#273 require of it.
+    **`provenance.pdk.source` / `.ambiguous_sources` / `.install` /
+    `.store_layout` are dropped** through `layout/_klt.py`'s
+    `committed_pdk_provenance` (issues #897, #1221), the same shared helper
+    every committed-report writer uses; the rest of the envelope stays
+    whole, which is what #170/#273 require of it.
 
     **One more path field is anonymized: `provenance.pin_order_sources`.**
     klt 0.9.x records which library SPICE file it read the gate-level
