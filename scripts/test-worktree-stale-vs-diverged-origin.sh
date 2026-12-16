@@ -15,31 +15,52 @@
 # would review/edit the wrong code).
 #
 # Fix: before treating a worktree as stale, also fetch and compare against
-# origin/$BRANCH_NAME. If it has commits not in local HEAD, do not reset to
-# $BASE_REF — fast-forward to origin/$BRANCH_NAME when safe, otherwise warn
-# and leave the worktree as-is.
+# origin/$BRANCH_NAME. When that branch is live and unmerged it is the
+# staleness reference in place of $BASE_REF: a worktree whose HEAD is behind
+# it is reset onto the pushed tip (never onto main), and one that has diverged
+# from it is preserved as it is.
 #
-# Coverage:
+# Coverage, against the installed .loom/scripts/worktree.sh:
 #   1. Local branch at 0-ahead-of-main parity, origin/$BRANCH_NAME has real
 #      unmerged commits reachable as a fast-forward from local HEAD -> the
-#      pushed commits are NOT discarded (local worktree is fast-forwarded to
-#      match origin/$BRANCH_NAME, not reset to main).
+#      pushed commits are NOT discarded: the re-invoke lands HEAD on the
+#      pushed tip and names origin/<branch> as the reset target.
 #   2. Local branch diverged from origin/$BRANCH_NAME (not a fast-forward
-#      ancestor) -> the script warns and leaves the worktree exactly as it
-#      is (no reset to main, no forced overwrite of local history either).
+#      ancestor) -> the worktree is left exactly as it is (no reset to main,
+#      no forced overwrite of local history either) and the output says so.
 #   3. origin/$BRANCH_NAME does not exist yet (never pushed) -> degrades
-#      gracefully to today's behavior: stale-reset to $BASE_REF, no error.
+#      gracefully to the ordinary behavior: stale-reset to $BASE_REF, no error.
 #
 # Pattern follows test-worktree-sentinel-reinvoke.sh: throwaway bare origin +
 # repo copy of worktree.sh (+ lib/) in a mktemp dir.
+#
+# Home: this suite is repository-owned and lives outside the Loom-installed
+# .loom/ tree on purpose. Loom's suite inventory requires every
+# .loom/scripts/tests/test-*.sh to be listed in Loom's own ci-wired.txt or
+# ci-excluded.txt, which a repository-owned suite never is; there it failed
+# test-ci-suite-manifest-installed-layout.sh (#1228). A top-level scripts/
+# directory is outside that inventory, and a Loom resync leaves it alone.
+#
+# Usage:
+#   bash scripts/test-worktree-stale-vs-diverged-origin.sh   (npm run test:loom-worktree)
+#
+# Needs git and a loom-daemon providing `worktree-existing`: worktree.sh
+# delegates its whole "already exists" arm to it, and without that daemon the
+# arm always preserves, so scenario 1 cannot land on the pushed tip. That is
+# why it is not on the PR-blocking check list; run it by hand after a Loom
+# resync or a change to .loom/scripts/worktree.sh.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPTS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-REPO_ROOT="$(cd "$SCRIPTS_DIR/../.." && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+SCRIPTS_DIR="$REPO_ROOT/.loom/scripts"
 
 WORKTREE_SH="$SCRIPTS_DIR/worktree.sh"
+if [[ ! -f "$WORKTREE_SH" ]]; then
+    echo "FATAL: installed worktree.sh not found at $WORKTREE_SH" >&2
+    exit 1
+fi
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -58,6 +79,17 @@ fail() { TESTS_RUN=$((TESTS_RUN + 1)); TESTS_FAILED=$((TESTS_FAILED + 1)); echo 
 # registered worktrees look unregistered and get spuriously recreated.
 TMP_ROOT=$(cd "$(mktemp -d /tmp/loom-stale-vs-diverged.XXXXXX)" && pwd -P)
 trap 'rm -rf "$TMP_ROOT"; cd "$REPO_ROOT" 2>/dev/null || true' EXIT
+
+# Does a re-invoke's captured output carry a diagnostic (case-insensitive
+# ERE)? The scratch root is redacted first: worktree.sh quotes $TMP_ROOT paths
+# in its output, and a pattern that matches the template's name ("diverged")
+# passes on the path alone.
+out_has() { # <ERE> <captured-output-file>
+    local text
+    text="$(<"$2")"
+    text="${text//"$TMP_ROOT"/<scratch>}"
+    grep -qi -- "$1" <<<"$text"
+}
 
 # Build a fresh throwaway repo with a bare origin/main and a copy of
 # worktree.sh, returning its path via stdout.
@@ -132,9 +164,12 @@ if [[ "$(cat "$TMP_ROOT/t1.result" 2>/dev/null)" == "PRESERVED" ]]; then
 else
     fail "pushed origin/feature/issue-51 commit was DISCARDED by re-invoke (see $TMP_ROOT/t1.out)"
 fi
-grep -qi "not resetting\|fast-forward" "$TMP_ROOT/t1.out" \
-    && pass "re-invoke output signals the diverged-origin-aware path was taken" \
-    || fail "re-invoke output does not mention the diverged-origin-aware path (see $TMP_ROOT/t1.out)"
+# The installed helper reports the stale reset by its target rather than
+# saying "fast-forward"; the target being the pushed branch is what keeps
+# the pushed commits visible.
+out_has "reset to origin/feature/issue-51\|fast-forward" "$TMP_ROOT/t1.out" \
+    && pass "re-invoke output names origin/feature/issue-51 as the reset target" \
+    || fail "re-invoke output does not name the pushed branch as the reset target (see $TMP_ROOT/t1.out)"
 
 # --- Test 2: origin/$BRANCH_NAME diverged (non-fast-forward) -> warn, leave as-is ---
 echo ""
@@ -181,9 +216,11 @@ if [[ "$(cat "$TMP_ROOT/t2.result" 2>/dev/null)" == "UNCHANGED" ]]; then
 else
     fail "diverged (non-FF) origin/<branch> case unexpectedly changed local HEAD (see $TMP_ROOT/t2.out)"
 fi
-grep -qi "diverged\|not resetting" "$TMP_ROOT/t2.out" \
-    && pass "re-invoke output warns about the diverged origin branch" \
-    || fail "re-invoke output does not warn about divergence (see $TMP_ROOT/t2.out)"
+# The installed helper has no "diverged" wording: it reports the branch as
+# ahead of and behind the pushed tip and preserves the worktree.
+out_has "preserving existing work" "$TMP_ROOT/t2.out" \
+    && pass "re-invoke output reports the diverged worktree as preserved" \
+    || fail "re-invoke output does not report the diverged worktree as preserved (see $TMP_ROOT/t2.out)"
 
 # --- Test 3: origin/$BRANCH_NAME never pushed -> degrades gracefully to today's behavior ---
 echo ""
@@ -198,7 +235,7 @@ REPO=$(make_repo t3)
     ./.loom/scripts/worktree.sh 53 >"$TMP_ROOT/t3.out" 2>&1
 )
 if [[ $? -eq 0 ]] 2>/dev/null; then :; fi
-grep -qi "reset to origin/main\|Stale worktree" "$TMP_ROOT/t3.out" \
+out_has "reset to origin/main\|Stale worktree" "$TMP_ROOT/t3.out" \
     && pass "never-pushed branch: re-invoke still takes the ordinary stale-reset path (no error)" \
     || fail "never-pushed branch: re-invoke did not take the stale-reset path (see $TMP_ROOT/t3.out)"
 grep -qi "fatal\|error" "$TMP_ROOT/t3.out" \
