@@ -77,18 +77,22 @@ fail() { TESTS_RUN=$((TESTS_RUN + 1)); TESTS_FAILED=$((TESTS_FAILED + 1)); echo 
 # /private/tmp, and worktree.sh's orphan-cleanup compares `git worktree list`
 # paths (physical) against a resolved path. A symlinked temp root would make
 # registered worktrees look unregistered and get spuriously recreated.
-TMP_ROOT=$(cd "$(mktemp -d /tmp/loom-stale-vs-diverged.XXXXXX)" && pwd -P)
+TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/loom-stale-vs-diverged.XXXXXX")
+TMP_ROOT=$(cd "$TMP_ROOT" && pwd -P)
 trap 'rm -rf "$TMP_ROOT"; cd "$REPO_ROOT" 2>/dev/null || true' EXIT
 
-# Does a re-invoke's captured output carry a diagnostic (case-insensitive
-# ERE)? The scratch root is redacted first: worktree.sh quotes $TMP_ROOT paths
-# in its output, and a pattern that matches the template's name ("diverged")
-# passes on the path alone.
-out_has() { # <ERE> <captured-output-file>
+# Each fixture uses its own repo's default .loom/worktrees directory.
+unset LOOM_WORKTREE_ROOT
+
+# Redact fixture paths so their names cannot satisfy a diagnostic. Strip the
+# helper's terminal color reset so a branch at the end of a line matches '$'.
+out_has() { # <captured-output-file> [grep options] <ERE>
     local text
-    text="$(<"$2")"
+    text="$(<"$1")"
+    shift
     text="${text//"$TMP_ROOT"/<scratch>}"
-    grep -qi -- "$1" <<<"$text"
+    text="${text//$'\033[0m'/}"
+    grep -Eq "$@" <<<"$text"
 }
 
 # Build a fresh throwaway repo with a bare origin/main and a copy of
@@ -167,7 +171,7 @@ fi
 # The installed helper reports the stale reset by its target rather than
 # saying "fast-forward"; the target being the pushed branch is what keeps
 # the pushed commits visible.
-out_has "reset to origin/feature/issue-51\|fast-forward" "$TMP_ROOT/t1.out" \
+out_has "$TMP_ROOT/t1.out" 'Stale worktree reset to origin/feature/issue-51([[:space:]]|$)' \
     && pass "re-invoke output names origin/feature/issue-51 as the reset target" \
     || fail "re-invoke output does not name the pushed branch as the reset target (see $TMP_ROOT/t1.out)"
 
@@ -218,7 +222,7 @@ else
 fi
 # The installed helper has no "diverged" wording: it reports the branch as
 # ahead of and behind the pushed tip and preserves the worktree.
-out_has "preserving existing work" "$TMP_ROOT/t2.out" \
+out_has "$TMP_ROOT/t2.out" -i 'preserving existing work' \
     && pass "re-invoke output reports the diverged worktree as preserved" \
     || fail "re-invoke output does not report the diverged worktree as preserved (see $TMP_ROOT/t2.out)"
 
@@ -235,10 +239,10 @@ REPO=$(make_repo t3)
     ./.loom/scripts/worktree.sh 53 >"$TMP_ROOT/t3.out" 2>&1
 )
 if [[ $? -eq 0 ]] 2>/dev/null; then :; fi
-out_has "reset to origin/main\|Stale worktree" "$TMP_ROOT/t3.out" \
+out_has "$TMP_ROOT/t3.out" 'Stale worktree reset to (origin/)?main([[:space:]]|$)' \
     && pass "never-pushed branch: re-invoke still takes the ordinary stale-reset path (no error)" \
     || fail "never-pushed branch: re-invoke did not take the stale-reset path (see $TMP_ROOT/t3.out)"
-grep -qi "fatal\|error" "$TMP_ROOT/t3.out" \
+out_has "$TMP_ROOT/t3.out" -i 'fatal|error' \
     && fail "never-pushed branch: unexpected error/fatal in output (see $TMP_ROOT/t3.out)" \
     || pass "never-pushed branch: no error from the best-effort origin/<branch> fetch"
 
