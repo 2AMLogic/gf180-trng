@@ -1,6 +1,6 @@
 # Work Log
 
-Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-13.
+Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-16.
 Earlier history remains available in GitHub. Entries record repository activity,
 not independent verification of the claims in issue or PR titles.
 
@@ -10,6 +10,17 @@ not independent verification of the claims in issue or PR titles.
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 
 ## Entries
+
+### 2026-12-16
+
+- **PR #1231**: Bump Repo Skills 0.27.4 -> 0.29.20
+- **PR #1229**: test: move worktree stale-vs-diverged suite to repo-owned scripts/
+- **Issue #1228** (closed): Local worktree regression test fails the installed Loom suite inventory check
+- **PR #1227**: chore(loom): resync installed Loom to v0.20.144
+
+### 2026-12-15
+
+- **PR #1225**: chore(loom): resync installed Loom to v0.20.136
 
 ### 2026-12-13
 
@@ -557,21 +568,4 @@ not independent verification of the claims in issue or PR titles.
 
 - **Issue #663** (closed): Remove run_array_liveness_tap_phase.py: finished one-experiment launcher (~600 LOC)
 - **PR #672**: docs(sim): assess retiring the array tap-phase launcher; keep it pending replacement
-
-### 2026-10-17
-
-- **PR #667**: refactor(signoff): share the klt pex publish pipeline across publishers
-- **PR #666**: refactor(sim): share behavioral record frontmatter across six runners
-- **PR #646**: ci(nightly): pin yowasp-yosys to 0.69.0.0.post1233
-- **Issue #665** (closed): Deduplicate signoff publish scripts: combiner_sampler and ring2 share one pipeline
-- **Issue #660** (closed): Consolidate duplicated behavioral-record frontmatter across six sim/tb runners
-- **Issue #630** (closed): PDK nightly red: Yosys 0.70 (yowasp-yosys, unpinned) makes trng_top.synth.{v,json} STALE
-- **PR #664**: lvs: compare digital layout to trng_top.pnr.v as gate-level Verilog
-- **PR #661**: signoff: cite hashed inventories for T1 items 1, 2, 9 and 10 on both partitions
-- **PR #659**: docs(signoff): enumerate analog spec rows against klt 0.7.0 expr, declare no citable row
-- **PR #658**: signoff: cite item 11 as a compound evidence set so both partitions grade
-- **PR #657**: docs(signoff): record that no reproducible klt yield install route exists for item 6
-- **Issue #662** (closed): T1 item 11 digital: compute LVS power_connectivity from a gate-level Verilog reference
-- **Issue #655** (closed): T1 item 11: cite the ERC, LVS and P&R evidence as one compound set so the row grades for real instead of wrong_kind
-- **Issue #653** (closed): T1 items 1, 2, 9 and 10: cite artifact-anchored evidence in both partitions
 
