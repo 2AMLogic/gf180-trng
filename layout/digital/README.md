@@ -33,9 +33,10 @@ it is solved — [#111][gf111].
 >
 > **Every `klt drc` row in this and the two update notes below predates the
 > klayout-tools 0.9.0 re-target and is a record of what that deck reported
-> then, not the current verdict.** The committed stream now reports 2737
-> `comp.tap_distance.{nwell,psub}.mv.1` violations against the deck pinned
-> today — see [DRC](#drc) and [#449][gf449]/[#717][gf717].
+> then, not the current verdict.** From that re-target until [#717][gf717]'s
+> re-placement the committed stream reported only
+> `comp.tap_distance.{nwell,psub}.mv.1` violations; since the re-placement it
+> is clean again — see [DRC](#drc) and [#449][gf449].
 >
 > The corner-swept, extraction-based STA/area/power figures this directory's
 > own Timing/Area/Power sections point to
@@ -166,6 +167,70 @@ it is solved — [#111][gf111].
 > bottom-edge pin drops into the `combiner_sampler | digital` isolation
 > channel instead of wrapping the east flank on a Metal5 track and a 442 µm
 > Metal3 riser.
+
+> **Update — re-placed at a tapcell pitch chosen by measurement (issue
+> [gf717]).** `build.py` now passes `TAPCELL_DISTANCE_UM = 30.0` as
+> `request.power.tapcell.distance_um` (klayout-tools#3051), and the tool
+> echoes the pitch it applied as `power.tapcell_distance_um` in
+> `reports/place_and_route.json`. `None` omits the field and reproduces the
+> request every earlier build on this page sent, in which case the tool
+> applies its per-library default of 100 µm. 30 µm is the limit's 2×
+> relation, the issue's own starting point (the default's worst measured
+> distance, 49.7 µm, is about half its pitch). It is kept for what measures
+> on the result, not for the number: `tap_distance.py --write` finds both
+> rails inside the retained 15 µm MV limit, with every one of the 604 N-well
+> taps and 604 substrate taps on the rail its rule requires. No larger pitch
+> was tried: the worst distance lands 0.143 µm under the limit, so none is
+> expected to measure within it. The
+> placement is stochastic, so every placed-and-routed figure moved, not only
+> the tap counts; the 111 pin positions did not.
+>
+> | | [gf866] (`-distance 100`, superseded) | [gf717] (`-distance 30`, current) |
+> |---|---:|---:|
+> | Well/substrate ties (`filltie`) | 114 | **456** |
+> | Endcaps / fillers | 148 / 3130 | **148 / 3567** |
+> | DEF `COMPONENTS` (incl. tapcell/endcap/filler) | 4816 | **5596** |
+> | Placed logical instances | 1424 | **1425** |
+> | Die (40 % utilization target) | 394.24 × 394.24 µm = 155 425 µm² | **unchanged** |
+> | Core utilization | 43.2 % | **44.8 %** |
+> | Worst slack, `ss_125C_3v00`, 50 ns period | +33.2 ns | **+33.2 ns** |
+> | Swept worst setup / hold, all 15 shipped `.lib` corners | −5.2 / +0.50 ns | **−5.0 / +0.50 ns** |
+> | Routed wirelength | 73 059 µm | **74 790 µm** |
+> | Max boundary-to-tap distance `LU.4` / `LU.3` (limit 15 µm) | 49.727 / 49.691 µm, all 37 Nwell islands over | **14.857 / 14.739 µm, none over** |
+> | `klt drc` | 2737 violations, all `comp.tap_distance.*` | **clean, 0 violations** |
+> | `klt lvs` against `trng_top.pnr.v` | match, 2 warnings | **match, 2 warnings** |
+> | `klt erc` supply spec | `erc_status: clean`, 0 findings | **`erc_status: clean`, 0 findings** |
+> | `_power_isolation_check` | ok | **ok** |
+>
+> **Geometry provenance.** Stream `trng_top.gds` sha256 `c44a926f0b44942a…`
+> (`reports/tap-distance.json`'s `input.gds_sha256` carries it in full).
+> Produced from a throwaway virtual environment holding the latest tagged
+> klayout-tools release, klt `0.10.0` (tag v0.10.0, commit `9152898a`), with
+> `klayout==0.30.10` — there has been no producer pin since [#705][gf705]
+> landed (DR-0026, 2026-11-09 amendment), so the flow tracks the fleet's
+> release and each report names the one that produced it. Yosys is the
+> nightly's pinned 0.69 build (the LVS reference), OpenROAD the same
+> 26Q3-1510 build as [gf866]. The reports moved from klt 0.9.1 to 0.10.0 with
+> the geometry, so a reader comparing them against [gf866]'s should expect
+> shape differences that are the tool's (0.10.0 adds `ignored_layers`,
+> `mismatches_omitted`, `pin_set_difference`, `top_level_pin_anchoring` and
+> `warnings` to the LVS envelope) beside the ones that are the pitch's.
+>
+> **The earlier failing evidence stays readable.** `c1749815` (#866,
+> 2026-11-13) holds the 49.727 / 49.691 µm report for stream `338a1668…`, and
+> `b65a4909` ([#448][gf448]) the first one (49.73 / 49.69 µm). Re-running
+> this tree's deck over that earlier stream still reports the same 2737
+> violations (measured 2026-12-19, klt `0.10.0`), so the clean verdict below
+> is the re-placement's and not a deck change's.
+>
+> **Not refreshed here, by the issue's own scope.** Every record derived from
+> the routed geometry that DR-0029 lists — the `sim/` STA, activity and
+> post-route record families, the floorplan reports composed from the earlier
+> `trng_top.gds`, the DR-0027/DR-0028 trunk estimates and the signoff
+> inventories — still describes the [gf866] geometry. That is [#718][gf718],
+> the evidence unit of [#487][gf487], which stacks on this change; the gate
+> steps that compare those records against the committed DEF fail until it
+> lands, which is what they are for.
 
 ## The one command
 
@@ -415,9 +480,9 @@ place-and-route`'s `request.power` block ([klayout-tools#1120][klt1120],
 | Supply / ground net | `vddd` / `vss` — **not** the tool's `VDD`/`VSS` default; see below |
 | Rails | `Metal1`, 0.90 µm wide, 5.04 µm pitch, `followpins` (the standard-cell rows' own rails) |
 | Straps | `Metal4` 4.48 µm / 44.8 µm pitch / 22.4 µm offset; `Metal5` 4.48 µm / 89.6 µm pitch / 44.8 µm offset |
-| Well/substrate ties | 265 × `gf180mcu_fd_sc_mcu9t5v0__filltie` at OpenROAD's `tapcell -distance 100` |
-| Row ends | 208 × `gf180mcu_fd_sc_mcu9t5v0__endcap` |
-| Fillers | 5588 instances across the library's seven `fill_*` widths |
+| Well/substrate ties | 456 × `gf180mcu_fd_sc_mcu9t5v0__filltie` at `tapcell -distance 30` (`build.py`'s `TAPCELL_DISTANCE_UM`, [#717][gf717]); 265 at the tool's per-library default of 100 µm before that |
+| Row ends | 148 × `gf180mcu_fd_sc_mcu9t5v0__endcap` |
+| Fillers | 3567 instances across the library's seven `fill_*` widths |
 | `SPECIALNETS` in the DEF | 2 nets (`checks.def.special_nets: true`, was `false`) |
 | Top-level supply pins | `vddd`, `vss` — the DEF's `PINS` count goes 109 → 111 |
 
@@ -432,11 +497,12 @@ not reproduced — its `Metal4` stripe's `-spacing 0.56`, and the
 calls, which are the platform's own answer to a via-array DRC question.
 Filed generically upstream as [klayout-tools#1133][klt1133], per this
 repository's friction protocol. The resulting geometry is checked rather than
-assumed: `klt drc` over the merged GDS reported no via-array or spacing
-violations from this PDN (see [DRC](#drc); the deck pinned now reports 2737
+assumed: `klt drc` over the merged GDS reports no via-array or spacing
+violations from this PDN (see [DRC](#drc); from the klayout-tools 0.9.0
+re-target until [#717][gf717]'s re-placement the deck reported 2737
 violations over the stream, every one of them the
 `comp.tap_distance.{nwell,psub}.mv.1` latch-up tie-distance class of
-[#449][gf449]/[#717][gf717], none of them a PDN geometry rule) — but
+[#449][gf449], none of them a PDN geometry rule) — but
 "DRC-clean on this design" is standing in for "built the way the platform
 says", and that substitution is the reason the issue was filed.
 
@@ -609,25 +675,33 @@ geometrically valid stream for the first time.
 
 ### DRC
 
-`klt drc trng_top.gds --deck gf180mcu`: **2737 violations**, every one of
-them the `comp.tap_distance.{nwell,psub}.mv.1` latch-up tie-distance class
-(`nwell` 1432, `psub` 1305) that [#449][gf449]/[#717][gf717] track — recorded
-as known violations, not exempted
-([`reports/drc.json`](reports/drc.json), `status: violations`; figures read
-at this tree, from the report as regenerated by `c1749815`, 2026-11-13,
-under the nightly klt `0.9.1` toolchain — these counts move with every
-chain re-run, so re-read them from the committed report rather than
-trusting this prose).
+`klt drc trng_top.gds --deck gf180mcu`: **clean, 0 violations**
+([`reports/drc.json`](reports/drc.json), `status: clean`, `violations: []`,
+produced by klt `0.10.0`; re-read the committed report rather than this
+prose — the verdict moves with every chain re-run). Until [#717][gf717] the
+same deck reported **2737 violations**, every one of them the
+`comp.tap_distance.{nwell,psub}.mv.1` latch-up tie-distance class (`nwell`
+1432, `psub` 1305): that is what `c1749815` (2026-11-13, klt `0.9.1`)
+committed, and what the `0.10.0` deck still reports over that earlier stream
+(measured 2026-12-19). They were recorded as known violations, never
+exempted, and they are gone because the block was re-placed at a 30 µm
+tapcell pitch — not because a deck or a threshold moved.
 
-**That is a deck change, not a layout regression.** The stream graded
-`clean, 0 violations` from [#171][gf171] until the klayout-tools 0.9.0
-re-target, when the pinned `gf180mcu` deck gained the MV latch-up
-tie-distance rules; the geometry is byte-for-byte the one that graded clean,
-and the tie-pitch gap the new rules find is the long-known one
-[Tap distance](#tap-distance) measures and #449/#717 own. The fix is a
-tapcell re-place (#717), not a deck or threshold change. T1 item 3 reads
-`unmet` for the digital partition accordingly — see
-[`signoff/README.md`](../../signoff/README.md).
+**A clean verdict here is deck-relative, and narrower than [Tap
+distance](#tap-distance).** The stream graded `clean, 0 violations` from
+[#171][gf171] until the klayout-tools 0.9.0 re-target, when the `gf180mcu`
+deck gained the MV latch-up tie-distance rules; from then until
+[#717][gf717] the only violations were the tie-pitch gap those rules found.
+Two things a reader of the current `clean` has to keep. The deck's own
+`coverage.approximated_rules` says its tie-distance check selects whole Comp
+polygons, so "0 violations" does not establish the DRM's
+every-point-within-distance form — that is what [`tap_distance.py`](tap_distance.py)
+measures separately, to 14.857 µm (`LU.4`) and 14.739 µm (`LU.3`). And the
+deck does not model every rule in the DRM (its `coverage.unmodeled_rules`
+names the rest). T1 item 3 for the digital partition is re-graded from this
+report by `signoff/check.py --write`, which belongs to the [#718][gf718]
+evidence refresh; until it lands, [`signoff/README.md`](../../signoff/README.md)'s
+item 3 reading describes the [gf866] stream.
 
 The #170 → #171 filler result below is [#171][gf171]'s, and it is still the
 interesting part of this section: the `nwell.space.1` class it closed
@@ -660,11 +734,14 @@ it committed a four-field digest instead (verdict, deck, violation count,
 rule counts), on the reasoning that the per-violation dump "runs to megabytes
 over a design this size". That reasoning only holds for a *dirty* run, and
 when #273 landed this run was clean, so `violations` was an empty array and
-the whole envelope 5.4 KB. **The klayout-tools 0.9.0 re-target made the run
-dirty and the prediction correct**: `violations` now carries 2737 entries and
-the envelope is 2.8 MB. Committing it whole is still the right trade — the
-per-violation geometry is what makes [#449][gf449]/[#717][gf717] auditable by
-a third party — but the size claim above is no longer the current one. What
+the whole envelope 5.4 KB. **The klayout-tools 0.9.0 re-target then made the
+run dirty and the prediction correct**: `violations` carried 2737 entries and
+the envelope was 2.8 MB until [#717][gf717] re-placed the block; it is an
+empty array again and the envelope 19 KB. Committing it whole was the right
+trade either way — the per-violation geometry is what made the tie-distance
+finding auditable by a third party, and `git show
+c1749815:layout/digital/reports/drc.json` still shows it — but the size
+claim above describes only a clean run. What
 the digest cost, meanwhile, was real — with no
 `schema_version`, no `violations` array and no `provenance` block, `klt
 signoff` could not classify the file as DRC evidence at all, so that clean
@@ -674,21 +751,24 @@ run graded `unmet`/`no_evidence` on T1 item 3 (see
 the *committed* `trng_top.gds` without re-deriving it through a fresh
 (stochastic, hours-long) place-and-route.
 
-**What a clean verdict here does not mean**, and why this one is no longer
-clean. Any verdict from this flow is a *deck-relative*
-statement: the gf180mcu deck this repository pins does not model every rule
-in the DRM (its own `coverage` block names what it checks and what it
-skips), and the clean result this section recorded before the 0.9.0
-re-target was bounded by that, exactly as
-`layout/README.md` says for every other cell here. The re-target is that
-bound moving: the newer deck codes the MV latch-up tie-distance rules, and
-the same stream that graded clean under the old deck now reports 2737
-`comp.tap_distance.{nwell,psub}.mv.1` violations — the geometry did not
-change, the deck's coverage did. They are recorded as known violations
-tracked by [#449][gf449]/[#717][gf717], not exempted. In particular the
-tapcell spacing is OpenROAD's `tapcell -distance 100` — ORFS's own gf180
-platform value, not a latch-up rule this deck independently enforces. The
-tie *distance* is measured separately, on the committed stream, by
+**What a clean verdict here does not mean.** Any verdict from this flow is a
+*deck-relative* statement: the gf180mcu deck this flow runs does not model
+every rule in the DRM (its own `coverage` block names what it checks and
+what it skips), and the clean result is bounded by that, exactly as
+`layout/README.md` says for every other cell here. The klayout-tools 0.9.0
+re-target showed that bound moving: the newer deck coded the MV latch-up
+tie-distance rules, and the stream that had graded clean under the old deck
+reported 2737 `comp.tap_distance.{nwell,psub}.mv.1` violations — the
+geometry had not changed, the deck's coverage had. [#717][gf717] closed that
+finding by re-placing the ties, not by re-reading the deck. In particular
+the tapcell spacing is the `-distance` that `build.py`'s
+`TAPCELL_DISTANCE_UM` hands OpenROAD (30 µm since [#717][gf717]; the tool's
+per-library default, 100 µm, before) — a placement input, not a latch-up
+rule this deck independently enforces, and `klt` says as much itself: a
+pitch above the deck's 15 µm reach draws a `warnings[]` entry in
+[`reports/place_and_route.json`](reports/place_and_route.json) saying the
+placed design *may* fail those rules. The tie *distance* is what decides it,
+measured separately on the committed stream by
 [Tap distance](#tap-distance) below. It also remains true that a
 clean DRC over a standalone core with no IO ring is not a signoff DRC over
 a chip.
@@ -700,16 +780,20 @@ substrate tie *distance* on the committed `trng_top.gds` ([#448][gf448]).
 This is a different question from the ERC section's `erc.missing_tie`
 (a well has a tie at all, `reports/erc-supply.json`, unchanged); a well with
 a connected tap can still have a diffusion too far from it. The
-configured `tapcell -distance 100` is a placement input and is not treated
+configured `tapcell -distance` pitch (`build.py`'s `TAPCELL_DISTANCE_UM`,
+30 µm since [#717][gf717]) is a placement input and is not treated
 as evidence of compliance.
 
 **Rule source.** GF180MCU Design Rule Manual §14.3.1 *Core Latch-up Rules and
 Guidelines* ([open-PDK documentation page][gf-lu], retrieved 2026-10-10).
-No executable deck carries it: the PDK's KLayout decks (variant `gf180mcuD`)
-code no `LU.*` rule, and `klt deck rules --deck gf180mcu` lists no
-tie-distance rule, so the limits are transcribed from the DRM text into
-[`tap-distance-spec.json`](tap-distance-spec.json), which holds the full
-rationale. The table has an `LV` (3.3 V) and an `MV` (5 V/6 V) column and
+The limits are transcribed from the DRM text into
+[`tap-distance-spec.json`](tap-distance-spec.json), which is the one place
+to check which deck implements each rule: its `_comment` and the report's
+`rule_source.executable_deck_coverage` record that the PDK's own KLayout
+decks (variant `gf180mcuD`) code no `LU.*` rule, while `klt`'s curated
+`gf180mcu` deck codes the two MV tie-distance rules
+`comp.tap_distance.nwell.mv.1` and `comp.tap_distance.psub.mv.1`
+([DRC](#drc)). The table has an `LV` (3.3 V) and an `MV` (5 V/6 V) column and
 three sub-cases keyed on a well clearance: LV is 50 / 30 / 15 µm, **MV is
 15 µm in every sub-case**. This library (`gf180mcu_fd_sc_mcu9t5v0`) is 5 V:
 the tool verifies every gate in the stream lies inside DualGate (55/0)
@@ -756,7 +840,11 @@ npm run test:layout                                    # includes the fixtures
 
 The fixtures (`layout/tests/test_digital_tap_distance.py`) cover a compliant
 arrangement, an over-limit gap, and a nearby tap wired to the wrong supply
-(geometry alone would pass, identity makes it fail). It needs the `klayout`
+(geometry alone would pass, identity makes it fail). The same file's
+`CommittedPlacementTests` needs no klayout: it reads the committed reports
+and holds both measured rules to `pass`, every tap to its rule's rail, and
+the measured stream to the one `place_and_route.json` records its pitch
+for. It needs the `klayout`
 Python module, the engine `klt` runs on; `--check` self-skips without it
 unless `--require-tools`.
 
@@ -770,13 +858,22 @@ failed. Both are read-only and test report freshness (the report follows from
 the current measuring program), not physical compliance.
 
 **Result on the committed stream.** Measured against the MV column, the
-placement does **not** meet `LU.3`/`LU.4`: the worst boundary-to-tap
-distance is 49.73 µm (`LU.4`) and 49.69 µm (`LU.3`) against a 15 µm limit,
-with 35 of 36 Nwell islands over the limit. The same distances sit just inside the LV
-column's 50 µm sub-case, which is consistent with the platform's
-`-distance 100` having been chosen for 3.3 V cells. This is a measurement
-result of the as-built geometry, recorded here without a design change; whether to re-place ties is
-tracked separately in [#449][gf449]. The §14.3.1 column assignment is read from the published
+placement as re-built by [#717][gf717] with `tapcell -distance 30` meets
+`LU.3`/`LU.4`: the worst boundary-to-tap distance is 14.857 µm (`LU.4`) and
+14.739 µm (`LU.3`) against a 15 µm limit, with none of the 37 Nwell islands
+over it and no boundary left uncovered at the limit. Every one of the 604
+N-well taps sits on the VDD side and every one of the 604 substrate taps on
+the VSS side, so the identity-checked distance equals the geometry-only one.
+The margin is 0.143 µm against a 0.009 µm error bound, which is why no
+larger pitch was kept. The report's overall verdict stays `incomplete`,
+because the rules the DRM lists beyond `LU.3`/`LU.4` are unsupported or not
+applicable — unchanged by the re-placement. The placements this replaces,
+built at the tool's default `-distance 100`, measured 49.73 µm (`LU.4`) and
+49.69 µm (`LU.3`) with 35 of 36 Nwell islands over the limit ([#448][gf448],
+report at `b65a4909`) and 49.727 / 49.691 µm with all 37 over on the [gf866]
+stream (`c1749815`); those distances sat just inside the LV column's 50 µm
+sub-case, consistent with that default having been chosen for 3.3 V cells.
+The limit itself did not move: the §14.3.1 column assignment is read from the published
 table and has **not** been confirmed against the controlled DRM (none was
 available; 2026-10-11 follow-up searches of public sources, recorded in
 [DR-0030](../../spec/decision-records/DR-0030-digital-latch-up-source-confirmation-outcome.md),
@@ -786,10 +883,12 @@ the FOSSi Foundation found the design-manual content byte-identical and still
 unversioned — and the table's `MV` header is not defined in either, so the
 MV reading remains an unconfirmed working interpretation, #486):
 [DR-0029](../../spec/decision-records/DR-0029-digital-latch-up-tie-distance-column-disposition.md)
-records the source reconciliation, the reproduction of this measurement
-(`--check --require-tools` exits 0 because the report is current; the physical
-verdict is still `fail`), the recommended placement remedy and the artifact
-refresh it would require. #449 stays open.
+records the source reconciliation, the reproduction of the 49.7 µm
+measurement (`--check --require-tools` exits 0 because the report is
+current; it is a freshness check, and the physical verdict is the report's
+own `verdict`), the placement remedy [#717][gf717] then carried out — a
+configurable pitch, kept only because this tool measures the result within
+the limit — and the artifact refresh it requires ([#718][gf718]). #449 stays open.
 
 ### LVS
 
@@ -1092,10 +1191,12 @@ moved with it:
   pinned then* — the 149 `nwell.space.1` violations #170 recorded were all
   the missing fillers, and inserting them closed every one. **That verdict
   did not survive the klayout-tools 0.9.0 re-target**: `reports/drc.json`
-  now reads `status: violations`, `violation_count: 2737`, every one of them
+  read `status: violations`, `violation_count: 2737`, every one of them
   the `comp.tap_distance.{nwell,psub}.mv.1` latch-up tie-distance class the
-  newer deck codes and [#449][gf449]/[#717][gf717] track — recorded as known
-  violations, not exempted. See [Tap distance](#tap-distance);
+  newer deck codes and [#449][gf449] tracks — recorded as known
+  violations, not exempted — until [#717][gf717] re-placed the block at a
+  30 µm tapcell pitch, since when it reads `status: clean` again. See
+  [Tap distance](#tap-distance);
 - `klt lvs` down from 7694 mismatches to **9**, with power connectivity now
   *inside* the comparison rather than excluded from it, and the whole
   `net.split`/`net.merged` cascade gone;
@@ -1111,11 +1212,12 @@ them errors, all traced to one CTS clock-load dummy cell — see
 [#187][gf187] for the remaining two (tracked separately; not resolved
 here). Not an unbounded DRC claim
 either: `klt drc`'s clean verdict is relative to the gf180mcu deck this
-repository pins, which does not model every DRM rule, and this repository
+flow runs, which does not model every DRM rule, and this repository
 checks the tapcell spacing against the DRM's own latch-up tie-spacing
-rule only through [Tap distance](#tap-distance), which finds the as-built
-spacing over the 5 V (MV) limit — `tapcell -distance 100` is ORFS's gf180
-platform value, adopted, not derived here. Not an area or power result. Not
+rule only through [Tap distance](#tap-distance) — which found the
+`tapcell -distance 100` default over the 5 V (MV) limit and now finds the
+30 µm pitch [#717][gf717] chose inside it, with 0.143 µm to spare and the
+column assignment still unconfirmed (#486). Not an area or power result. Not
 a corner characterization: one implementation corner, and the multi-corner
 sweep the tool does offer cannot yet be scoped to this block's supply; the
 extracted-parasitics characterizations (#145,
@@ -1205,3 +1307,6 @@ guard naming the unavailable path ([#1190][gf1190]).
 [gf448]: https://github.com/2AMLogic/gf180-trng/issues/448
 [gf-lu]: https://gf180mcu-pdk.readthedocs.io/en/latest/physical_verification/design_manual/drm_14_3_1.html
 [gf449]: https://github.com/2AMLogic/gf180-trng/issues/449
+[gf487]: https://github.com/2AMLogic/gf180-trng/issues/487
+[gf705]: https://github.com/2AMLogic/gf180-trng/issues/705
+[gf718]: https://github.com/2AMLogic/gf180-trng/issues/718

@@ -75,7 +75,7 @@
     "potential ordering), and DRM 14.3.2 (I/O latch-up; needs the",
     "Latchup_MK 137/5 marker semantics the tool does not evaluate).",
     "",
-    "The OpenROAD `tapcell -distance 100` configured in build.py is a",
+    "The OpenROAD `tapcell -distance` pitch configured in build.py is a",
     "placement parameter. It is not used or trusted here; only the committed",
     "stream's geometry is measured."
   ],

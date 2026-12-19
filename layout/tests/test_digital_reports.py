@@ -335,43 +335,50 @@ class InputNetlistGuardTests(unittest.TestCase):
                 self.assertEqual(build.check_input(), 1)
 
 
-#: The only DRC rules the digital partition may report, and only because the
-#: placed tap cells sit further apart than the curated deck's reach: a real
-#: latch-up finding, tracked by #717 (with #449) and recorded in
-#: `layout/digital/reports/tap-distance.json`. klayout-tools 0.9.0 reports it
-#: through the deck; 0.6.0 had no such rule and called the stream clean.
+#: The only DRC rules the digital partition has ever reported: the curated
+#: deck's tie-distance rules, which fired while the placed tap cells sat
+#: further apart than the deck's reach (#449, #717). Since #717 re-placed the
+#: block at a pitch chosen by measurement the partition's own DRC is clean.
+#: klt 0.9.0 was the first release whose deck reports them; 0.6.0 had no such
+#: rule and called the same geometry clean.
 KNOWN_DIGITAL_DRC_RULES = {
     "comp.tap_distance.nwell.mv.1",
     "comp.tap_distance.psub.mv.1",
 }
 
 
-class KnownDigitalDrcViolationTests(unittest.TestCase):
-    """The tap-distance hits are *recorded*, not hidden and not exempted.
+class KnownDigitalDrcRuleTests(unittest.TestCase):
+    """The tap-distance rules are answered, not hidden and not exempted.
 
-    The region stays in the graded DRC reports; this pins that nothing but
-    the tracked rules is in there, so a new rule firing on the digital
-    partition (or the floorplan) still turns a test red instead of hiding
-    behind the known ones.
+    The digital partition's own DRC must be clean -- a single violation of
+    any rule turns this red, the tap-distance ones included. The floorplan
+    report is composed from the regions' streams and may still list the
+    known rules until it is recomposed; nothing else may appear there, so a
+    new rule firing on the floorplan cannot hide behind the known ones.
     """
 
-    def test_digital_drc_reports_only_the_known_tap_rules(self):
+    def test_digital_drc_is_clean(self):
         drc = json.loads(DRC_REPORT.read_text())
-        self.assertEqual(drc["status"], "violations")
-        self.assertEqual(drc["violation_count"], sum(drc["rule_counts"].values()))
-        self.assertLessEqual(set(drc["rule_counts"]), KNOWN_DIGITAL_DRC_RULES)
-        self.assertEqual(len(drc["violations"]), drc["violation_count"])
+        self.assertEqual(drc["status"], "clean")
+        self.assertEqual(drc["violation_count"], 0)
+        self.assertEqual(drc["rule_counts"], {})
+        self.assertEqual(drc["violations"], [])
 
-    def test_floorplan_drc_adds_nothing_to_the_digital_baseline(self):
+    def test_floorplan_drc_adds_nothing_to_the_known_rules(self):
         fp = json.loads((LAYOUT_DIR / "floorplan" / "reports" / "floorplan.drc.json").read_text())
         self.assertLessEqual(set(fp["drc"]["rule_counts"]), KNOWN_DIGITAL_DRC_RULES)
         new = fp["new_violations_from_composition"]
         self.assertEqual(new["count"], 0)
         self.assertEqual(new["rule_counts"], {})
 
-    def test_digital_tap_distance_report_still_fails_and_is_tracked(self):
+    def test_digital_tap_distance_report_measures_within_the_limit(self):
         tap = json.loads((REPORTS_DIR / "tap-distance.json").read_text())
-        self.assertEqual(tap["verdict"], "fail")
+        self.assertNotEqual(tap["verdict"], "fail")
+        measured = [r for r in tap["rules"] if r["kind"] == "max_tap_distance"]
+        self.assertEqual([r["id"] for r in measured], ["LU.4", "LU.3"])
+        for rule in measured:
+            self.assertEqual(rule["status"], "pass", rule["id"])
+            self.assertLessEqual(rule["max_distance_um"], rule["limit_um"], rule["id"])
 
 
 class CommittedTreeCarriesNoPdkDiscoveryTests(unittest.TestCase):
