@@ -4,8 +4,10 @@
 Two groups:
 
 * stdlib-only: the committed report is pinned to the committed stream
-  (SHA-256) and to the committed spec, and never reports an unsupported rule
-  as a pass. No klayout needed.
+  (SHA-256) and to the committed spec, never reports an unsupported rule
+  as a pass, and measures both rails inside the retained limit on the
+  stream `place_and_route.json` records its tapcell pitch for. No klayout
+  needed.
 * geometry fixtures (need the `klayout` Python module, skipped without it):
   small synthetic streams that exercise the check on a compliant tap
   arrangement, an over-limit gap, and a nearby tap wired to the wrong supply.
@@ -69,6 +71,42 @@ class CommittedReportTests(unittest.TestCase):
                 self.assertIn("max_distance_um", r)
                 self.assertIn("worst_groups", r)
                 self.assertIn("coverage_profile", r)
+
+
+class CommittedPlacementTests(unittest.TestCase):
+    """The committed stream is placed at the pitch `build.py` configures, and
+    that pitch is justified here by what measures on the stream: both rails
+    inside the retained limit, every tap on the rail its rule requires
+    (#717). No klayout needed: these read the committed reports."""
+
+    def test_measured_rules_are_within_the_retained_limit(self):
+        for r in REPORT["rules"]:
+            if r["kind"] == "max_tap_distance":
+                self.assertEqual(r["status"], "pass", r["id"])
+                self.assertLessEqual(r["max_distance_um"], r["limit_um"], r["id"])
+                self.assertEqual(r["groups_over_limit"], 0, r["id"])
+                self.assertEqual(r["groups_without_qualifying_tap"], 0, r["id"])
+
+    def test_every_tap_counts_toward_the_rule_that_needs_it(self):
+        for r in REPORT["rules"]:
+            if r["kind"] == "max_tap_distance":
+                identity = r["tap_identity"]
+                self.assertEqual(
+                    identity["on_required_rail"], identity["tap_polygons_total"], r["id"]
+                )
+                for excluded in ("on_other_rail", "on_neither_rail", "on_shorted_rails"):
+                    self.assertEqual(identity[excluded], 0, (r["id"], excluded))
+
+    def test_measured_stream_is_the_one_place_and_route_records_the_pitch_for(self):
+        pnr = json.loads((DIGITAL / "reports" / "place_and_route.json").read_text())
+        pitch = pnr["power"]["tapcell_distance_um"]
+        self.assertEqual(pnr["request"]["power"]["tapcell"], {"distance_um": pitch})
+        drc = json.loads((DIGITAL / "reports" / "drc.json").read_text())
+        self.assertEqual(
+            drc["provenance"]["input"]["content_hash"],
+            "sha256:" + REPORT["input"]["gds_sha256"],
+        )
+        self.assertEqual(drc["file"]["path"], REPORT["input"]["gds"])
 
 
 # ---------------------------------------------------------------- fixtures

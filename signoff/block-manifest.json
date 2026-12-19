@@ -43,11 +43,11 @@
     "11.digital": [
       {
         "file": "layout/digital/reports/erc-supply.json",
-        "content_hash": "sha256:338a16684ecd4381bb9ea898c9b98e234c4f5c33700b6eac106d80f157b711a6"
+        "content_hash": "sha256:c44a926f0b44942ab42c78378b5b8d03e57d3380e8247108599d37636d04a5af"
       },
       {
         "file": "layout/digital/reports/lvs.json",
-        "content_hash": "sha256:c2628ee974023309f1099737b3876d3f8b1633645c8bf056c5cc2e6896005548"
+        "content_hash": "sha256:ad17adb66f664377134abc33edf1c3c544c602849cef4d984653fcd79dd57312"
       },
       {
         "file": "layout/digital/reports/place_and_route.json"
@@ -67,7 +67,7 @@
     },
     "3.digital": {
       "file": "layout/digital/reports/drc.json",
-      "content_hash": "sha256:338a16684ecd4381bb9ea898c9b98e234c4f5c33700b6eac106d80f157b711a6"
+      "content_hash": "sha256:c44a926f0b44942ab42c78378b5b8d03e57d3380e8247108599d37636d04a5af"
     },
     "4.analog": {
       "file": "layout/reports/combiner_sampler.lvs.json",
@@ -75,7 +75,7 @@
     },
     "4.digital": {
       "file": "layout/digital/reports/lvs.json",
-      "content_hash": "sha256:c2628ee974023309f1099737b3876d3f8b1633645c8bf056c5cc2e6896005548"
+      "content_hash": "sha256:ad17adb66f664377134abc33edf1c3c544c602849cef4d984653fcd79dd57312"
     },
     "5.digital": [
       {

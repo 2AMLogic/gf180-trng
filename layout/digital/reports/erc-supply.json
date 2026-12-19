@@ -4,11 +4,12 @@
     "path": "layout/digital/trng_top.gds",
     "scope": "repo"
   },
+  "top": "trng_top",
   "spec": "layout/digital/erc-supply-spec.json",
   "pdk": null,
   "findings_only": true,
   "gate_role": "poly2",
-  "gate_count": 3969,
+  "gate_count": 3977,
   "antenna_tables_omitted": false,
   "nets": [
     {
@@ -50,7 +51,11 @@
     "inapplicable": [
       {
         "id": "erc.supply_short",
-        "reason": "substrate_continuity_not_modelled"
+        "missing": [
+          "--deck naming the PDK family, so the isolation layers can be measured",
+          "declare ties[].isolation_boxes for isolated regions, or common_native_substrate: true for a shared native substrate"
+        ],
+        "reason": "substrate_isolation_undecidable"
       }
     ],
     "unknown": [],
@@ -69,18 +74,18 @@
       "204/10"
     ],
     "well_assertion_coverage": [],
-    "floating_gate_checked_count": 3969
+    "floating_gate_checked_count": 3977
   },
   "ties_disclosure": null,
   "provenance": {
-    "klt_version": "0.9.1",
-    "klt_git_commit": "4d0d29be4fd991f499d59e783a908082d5e24c56",
-    "klt_reinstall_spec": "klayout-tools==0.9.1",
+    "klt_version": "0.10.0",
+    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
+    "klt_reinstall_spec": "klayout-tools==0.10.0",
     "klayout_version": "0.30.10",
     "pdk": null,
     "deck": null,
     "input": {
-      "content_hash": "sha256:338a16684ecd4381bb9ea898c9b98e234c4f5c33700b6eac106d80f157b711a6",
+      "content_hash": "sha256:c44a926f0b44942ab42c78378b5b8d03e57d3380e8247108599d37636d04a5af",
       "role": "layout"
     },
     "spec": {
@@ -92,7 +97,7 @@
       {
         "name": "Metal1",
         "label_layer": "34/10",
-        "label_text_count": 14668
+        "label_text_count": 16230
       },
       {
         "name": "Metal5",
