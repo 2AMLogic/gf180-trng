@@ -18,7 +18,7 @@
     "results_xml": {
       "path": null,
       "scope": "external",
-      "sha256": "sha256:9a156b514e32215475517c25a44e1a2713f1752fd1ccf452bd2b747c42fbff29"
+      "sha256": "sha256:a7d6177b52db0aa2749dc695d519ca5b203500e7154bcde49ea9cefce3c7aff2"
     },
     "sdf": null,
     "source_defines": [],
@@ -52,7 +52,7 @@
     "test_log": {
       "path": null,
       "scope": "external",
-      "sha256": "sha256:bcac238751ec5c52aaec24897abc61ee94381e6ab3a7144855e4ad8dd55eaed3"
+      "sha256": "sha256:65bc6576e2a60b015dc1fec6229d8bb4ed27058480780b6a4b7b4c01094b890b"
     },
     "tools": []
   },
@@ -70,7 +70,7 @@
     "klt_reinstall_spec": "klayout-tools==0.10.9",
     "klt_version": "0.10.9",
     "pdk": null,
-    "request_sha256": "53a5a488d43ba2cb0ecbe61d73116961f51ce14191229fad717df9107acb1ec9"
+    "request_sha256": "52978b1976fdc97b1526155eb77a5fc56b85c5f4b1ce81c00c988e967c3d1e72"
   },
   "schema_version": 4,
   "skipped_count": 0,
@@ -80,49 +80,49 @@
   "tests": [
     {
       "name": "smoke",
-      "real_time_s": 0.01104283332824707,
+      "real_time_s": 0.0065097808837890625,
       "sim_time_ns": 695.0,
       "status": "passed"
     },
     {
       "name": "startup_and_regfile",
-      "real_time_s": 0.17096757888793945,
+      "real_time_s": 0.1482536792755127,
       "sim_time_ns": 53645.0,
       "status": "passed"
     },
     {
       "name": "conditioner_blocks",
-      "real_time_s": 0.2402973175048828,
+      "real_time_s": 0.21483778953552246,
       "sim_time_ns": 77745.0,
       "status": "passed"
     },
     {
       "name": "rct_stuck_output",
-      "real_time_s": 0.05270266532897949,
+      "real_time_s": 0.04821038246154785,
       "sim_time_ns": 16245.0,
       "status": "passed"
     },
     {
       "name": "ring1_stuck",
-      "real_time_s": 0.04398989677429199,
+      "real_time_s": 0.03698873519897461,
       "sim_time_ns": 12245.0,
       "status": "passed"
     },
     {
       "name": "reg_read_walk",
-      "real_time_s": 0.01935553550720215,
+      "real_time_s": 0.017170190811157227,
       "sim_time_ns": 4945.0,
       "status": "passed"
     },
     {
       "name": "reg_read_walk_early_sample",
-      "real_time_s": 0.019396543502807617,
+      "real_time_s": 0.017333030700683594,
       "sim_time_ns": 4905.100000000006,
       "status": "passed"
     },
     {
       "name": "reg_read_walk_settle_sweep",
-      "real_time_s": 0.21922016143798828,
+      "real_time_s": 0.16768217086791992,
       "sim_time_ns": 49549.0,
       "status": "passed"
     }

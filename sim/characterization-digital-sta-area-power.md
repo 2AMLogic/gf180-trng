@@ -1524,10 +1524,11 @@ Two things the re-run contributes that this page cannot:
 `sim/records/2026-12-07-trng-top-post-route-01.md` — including the
 `2026-11-13-trng-top-post-route-01` re-run of §0e — every one of them
 simulated an SDF whose `gf180mcu_fd_sc_mcu9t5v0__xnor3_1` input arcs carried
-only `COND`-wrapped delay entries, and Icarus Verilog 13.0 applies none of
-them: those arcs ran without Liberty-derived annotation, at the library
-model's own 1 ns `specify` default rather than at the corner's 0.33–2.82 ns
-([#1236]). Their functional verdicts stand — the 2026-12-21 record reproduces
+only `COND`-wrapped delay entries, which Icarus Verilog 13.0 ignores.
+Those arcs ran without Liberty-derived annotation. A single-cell probe with
+the same SDF shape measured the library model's 1 ns `specify` default.
+The effective delays in the historical runs were never measured ([#1236]).
+Their functional verdicts stand — the 2026-12-21 record reproduces
 the 2026-12-07 run's output traces bit for bit — but none of them may be
 cited for the delay of those arcs, and `klt` 0.10.9 refuses to re-run any of
 them as annotated. The current record gives those arcs a state-independent

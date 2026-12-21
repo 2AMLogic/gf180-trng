@@ -377,6 +377,15 @@ class CondOnlyFallbackTests(unittest.TestCase):
                     )
                 )
 
+    def test_partial_triplet_cannot_be_discarded_from_a_cond_only_envelope(self):
+        cell = _cell(
+            XNOR3, "u1",
+            _cond("A2===1'b0", "A1", "ZN", "1:1:1", "1:1:1"),
+            "(CONDELSE (IOPATH A1 ZN (:9:10) (:9:10)))",
+        )
+        with self.assertRaisesRegex(gen_sdf.SdfError, "unsupported delay value"):
+            self._filter(cell)
+
     def test_filtering_an_already_filtered_file_changes_nothing(self):
         once, stats = self._filter(
             _cell(
@@ -400,9 +409,6 @@ class CondOnlyFallbackTests(unittest.TestCase):
         self.assertNotIn("{corner}", policy)
 
 
-_NUMBER = re.compile(r"^\d+(?:\.\d+)?(?::\d+(?:\.\d+)?){0,2}$")
-
-
 def _cond_only_pairs(text: str) -> dict[str, set[tuple[str, str]]]:
     """`{instance: {(from, to), ...}}` for every arc in `text` whose
     delay-bearing IOPATHs are all COND-wrapped -- written out here rather
@@ -410,12 +416,7 @@ def _cond_only_pairs(text: str) -> dict[str, set[tuple[str, str]]]:
     same rule `klt functional-verification` applies, not by the code that
     produced it."""
     def bears_delay(iopath: list) -> bool:
-        return any(
-            isinstance(value, list)
-            and bool(value)
-            and all(isinstance(token, str) and _NUMBER.match(token) for token in value)
-            for value in iopath[3:]
-        )
+        return any(isinstance(value, list) and value for value in iopath[3:])
 
     gaps: dict[str, set[tuple[str, str]]] = {}
     delayfile = gen_sdf._parse(gen_sdf._tokenize(text))[0]
@@ -459,6 +460,10 @@ class CommittedSdfTests(unittest.TestCase):
 
     def test_no_arc_is_left_cond_only(self):
         self.assertEqual(_cond_only_pairs(self.text), {})
+
+    def test_checker_reports_a_cond_only_partial_triplet(self):
+        cell = _cell(XNOR3, "u1", "(CONDELSE (IOPATH A1 ZN (:9:10) (:9:10)))")
+        self.assertEqual(_cond_only_pairs(f"(DELAYFILE {cell})"), {"u1": {("A1", "ZN")}})
 
     def test_both_recorded_hashes_describe_the_committed_file(self):
         self.assertEqual(

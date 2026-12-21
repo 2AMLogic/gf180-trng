@@ -487,8 +487,9 @@ def _is_delay_value(node: list) -> bool:
 
 
 def _carries_delay(iopath: list) -> bool:
-    """Whether an `IOPATH` has a delay operand; an empty `()` is not one."""
-    return any(_is_delay_value(node) for node in _delay_values(iopath))
+    """Include every nonempty operand. _envelope_value checks its shape
+    when a fallback is needed, including triplets with a missing component."""
+    return any(_delay_values(iopath))
 
 
 def _max_token(tokens: list[str]) -> str:

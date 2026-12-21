@@ -1,6 +1,6 @@
 ---
 record: 2026-12-21-trng-top-post-route-01
-date: 2026-12-21T05:08:55Z
+date: 2026-12-21T05:31:17Z
 status: valid
 supersedes: 2026-12-07-trng-top-post-route-01 -- the same netlist, stimulus and model re-run under a corrected `layout/digital/trng_top.sdf` (#1236). In the SDF that record simulated, the three input arcs of every `gf180mcu_fd_sc_mcu9t5v0__xnor3_1` instance (A1->ZN, A2->ZN, A3->ZN; four instances in `u_interface`, 12 arcs) carried only COND-wrapped delay entries; Icarus Verilog 13.0 applies none of them, so those arcs ran without Liberty-derived annotation -- at the library model's own 1 ns `specify` default in a single-cell probe of the same SDF shape, not at this corner's 0.33-2.82 ns. `gen_sdf.py` now writes each of them one unconditional IOPATH at the per-component maximum of its conditional entries. Every output trace below is bit-identical to that record's, so its functional verdict and its settle bound stand; what it over-claimed is annotation coverage, and neither it nor any earlier `*-trng-top-post-route` record may be cited for the delay of those arcs. The gap is in all nine of them, checked on each committed SDF -- `2026-08-17-trng-top-post-route-01` and `2026-08-18-trng-top-post-route-01` on seven `xnor3_1` instances (21 arcs each); `2026-10-08-trng-top-post-route-01`, `2026-10-08-trng-top-post-route-02`, `2026-10-29-trng-top-post-route-01`, `2026-11-13-trng-top-post-route-01`, `2026-11-16-trng-top-post-route-01` and `2026-11-17-trng-top-post-route-01` on four (12 arcs each). They stay append-only evidence about the netlist and SDF each names; the precise delay those arcs ran at in those runs was not measured.
 
@@ -8,7 +8,7 @@ level: gate-simulation (DR-0022, sibling of DR-0021's `level: gate`) -- a DYNAMI
 
 testbench:
   path: sim/tb/trng-top-post-route/run_demo.py
-  sha: bbdd91bfda80bbc65d20c3fa480c3e3bd5bee648
+  sha: 2d8049b1d5c691c5f23600b0e97f0053cf1baafb
   cocotb_module: sim/tb/trng-top-post-route/post_route_tb.py
   cocotb_module_sha: b7e7bb66f3bfc350b7c9d33deaf46e00e7d181e2
   stimulus: sim/tb/trng-top-post-route/scenarios.py
@@ -49,6 +49,7 @@ timing_annotation:
   sdf: layout/digital/trng_top.sdf
   sdf_sha: 673d970fa676a4bbab897170aaa17931af9c81a7
   sdf_sha256: 289c36e5fd55bf316bb206d343baf5b57c07ec9054fcf5b207ef7cfbad9b88d0
+  sdf_content_sha256: 4cb5ee19ce98da84a322ea84a791220451c6ffed65d70759b353e7e17509d9e8
   generated_by: layout/digital/gen_sdf.py (engine: opensta 26Q3-1510-g6cb3f2b704)
   applied_by: Icarus $sdf_annotate, via klt functional-verification's options.sdf (generated klt_sdf_annotate elaboration root, -gspecify -ginterconnect -T typ)
   corner_selected: typ
@@ -70,7 +71,7 @@ timing_annotation:
     no parasitic coupling, no IR drop, no on-chip variation, single
     corner. Enumerated in full under Caveats.
 
-repo_commit: ab2645b1e37f10186b0f2c4d61461bd052c9fcd4-dirty
+repo_commit: 5d1f4e3b51aa3877c4f476a96322df1d685d3660-dirty
 
 pdk: gf180mcuD @ open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7
 pdk.models:
@@ -83,8 +84,8 @@ tool:
   ngspice: "n/a (gate-level record -- ngspice is not invoked; the delays come from the standard-cell liberty deck named above)"
   iverilog: "Icarus Verilog version 13.0 (stable) (v13_0)"
   cocotb: "2.0.1"
-  klt: "0.10.9" (commit None, interpreter CPython 3.13.18)
-  klt_binary: "/tmp/klt-cocotb-0.10.9-issue1236/venv/bin/klt"
+  klt: "0.10.9" (commit None, interpreter CPython 3.13.17)
+  klt_binary: "/workspace/cache/doctor-1239.oxTGHdM5/producer/bin/klt"
   openroad: "26Q3-1510-g6cb3f2b704" (wrote the SDF, via layout/digital/gen_sdf.py)
   python: "3.12.3 (CPython)"
   platform: Linux-7.0.0-1018-aws-x86_64-with-glibc2.39
@@ -129,18 +130,18 @@ seeds:
 raw:
   path: sim/records/raw/2026-12-21-trng-top-post-route-01/
   files:
-    - environment.json  sha256:d7caae91f40d9b91e3b4ed59d4b4661495f3965906b407b6313893828d87254e
-    - gate_comparison.json  sha256:1b952a87b203a7e64d5547578c2ecbe563c07434d86bef3e17b66cda0100b3a5
-    - gate_klt_response.json  sha256:bf2220cc6b042f6720190c4e496588b179763b28f3ff74bb97e5ad0486bdf6b6
-    - gate_request.json  sha256:d68eb40ca9192b8acc429c997e83833af5f2ac759536b3ad1729a06569f32489
-    - gate_transcript_digest.json  sha256:4884c8a1fd5b0abc0549b300a7c221276779e595c4f07fb35f396429d1ffbcd7
-    - rtl_comparison.json  sha256:4348fea2a74aa0f7ab648faf865647bc2ce33ad4c74b39610a82bbdbebb54554
-    - rtl_klt_response.json  sha256:a4089b999614eaf553c3e6aeb1e2db82941cbf5ab09658ab8638e63b617310bb
-    - rtl_request.json  sha256:3ecfe0f0398ddf6bf559a05818df2b06213746f0ff17aad84ef9e84767540e16
-    - rtl_transcript_digest.json  sha256:cd818abb6d7cf37bc3defe36cb5a89581c2b93d7fc5482518e2a74a451db7971
-    - sources.json  sha256:fa2da2c037c324fb674761409a21f5d01fb6ab4a3e4638a624b2b398e7874222
+    - environment.json  sha256:d463c604a3daec451ef41f9dae97cc3a189f358101528fc11bd19e9a9a76cb20
+    - gate_comparison.json  sha256:37ba269bf92ef60820cf17dc73c9ef0104f4b5af8047146fbb5af74060e86f47
+    - gate_klt_response.json  sha256:d31af215f274a0d2157bdf5790e6c77020800d479fe1223b144ec65f9bd30b89
+    - gate_request.json  sha256:4cb9213477c53250e1c1e87c00cc087b63e891fde9f300750c8d3d845c87ad14
+    - gate_transcript_digest.json  sha256:aae0f51213ea2a00924c2fe94244e72d2b791f5c07b69600b6ffcd0a582f02e8
+    - rtl_comparison.json  sha256:bb12f975924dd6b1ee4e2e864fdea85886ac13a81f2a91abc638f52554864c11
+    - rtl_klt_response.json  sha256:6f4703e3cf3888a295dd25b0b9e028951c528615678c4733eb27796513dbb53f
+    - rtl_request.json  sha256:a19943e6062164924e6d370f043e540f1891eaf41d778f330c220d4763dcfccb
+    - rtl_transcript_digest.json  sha256:449ef3fe01d09db69ce24edbd2f83bbb035160a8eff4837908679217302573cd
+    - sources.json  sha256:02f54ad2548fa13724e9d5f45ceb65cf50fb85ac96a0919ddf73e7967c711dbe
     - verdict.json  sha256:c970eed5c5747006f439894bc22edc4738d347f5dc87c92d01d1fbeb48b5e1c9
-wall_time: 0.2m
+wall_time: 0.1m
 ---
 
 ## Result

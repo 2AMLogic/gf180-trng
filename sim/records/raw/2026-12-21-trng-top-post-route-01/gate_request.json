@@ -5,7 +5,7 @@
     "random_seed": 1,
     "sdf": {
       "corner": "typ",
-      "file": "/home/ubuntu/GitHub/gf180-trng/.loom/worktrees/issue-1236/layout/digital/trng_top.sdf"
+      "file": "/workspace/work/2amlogic-gf180-trng-13a850d5/.loom/worktrees/2amlogic-gf180-trng-13a850d5/issue-1236/layout/digital/trng_top.sdf"
     },
     "timescale": [
       "1ns",
@@ -13,13 +13,13 @@
     ]
   },
   "sources": [
-    "/home/ubuntu/GitHub/gf180-trng/.loom/worktrees/issue-1236/layout/digital/trng_top.pnr.v",
-    "/home/ubuntu/.ciel/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu9t5v0/verilog/gf180mcu_fd_sc_mcu9t5v0.v",
-    "/home/ubuntu/.ciel/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu9t5v0/verilog/primitives.v"
+    "/workspace/work/2amlogic-gf180-trng-13a850d5/.loom/worktrees/2amlogic-gf180-trng-13a850d5/issue-1236/layout/digital/trng_top.pnr.v",
+    "/home/loom/.ciel/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu9t5v0/verilog/gf180mcu_fd_sc_mcu9t5v0.v",
+    "/home/loom/.ciel/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu9t5v0/verilog/primitives.v"
   ],
   "testbench": {
     "module": "post_route_tb",
-    "search_path": "/home/ubuntu/GitHub/gf180-trng/.loom/worktrees/issue-1236/sim/tb/trng-top-post-route",
+    "search_path": "/workspace/work/2amlogic-gf180-trng-13a850d5/.loom/worktrees/2amlogic-gf180-trng-13a850d5/issue-1236/sim/tb/trng-top-post-route",
     "testcase": [
       "smoke",
       "startup_and_regfile",

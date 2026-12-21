@@ -547,7 +547,7 @@
       "sample_offset_ns": 40.0,
       "shortened_from": "131072 samples (that testbench's `h050` scenario)",
       "unresolved_cycles": 0,
-      "wall_time_s": 0.233
+      "wall_time_s": 0.208
     },
     "rct-stuck-output": {
       "bus_reads": [
@@ -578,7 +578,7 @@
       "sample_offset_ns": 40.0,
       "shortened_from": "2000-sample lead-in (that testbench's `stuck-output` scenario)",
       "unresolved_cycles": 0,
-      "wall_time_s": 0.047
+      "wall_time_s": 0.043
     },
     "reg-read-walk": {
       "bus_reads": [
@@ -794,7 +794,7 @@
       "registered_handoff_probe_mismatch_cycles": 0,
       "sample_offset_ns": 40.0,
       "unresolved_cycles": 0,
-      "wall_time_s": 0.014
+      "wall_time_s": 0.013
     },
     "reg-read-walk-early-sample": {
       "bus_reads": [
@@ -1010,7 +1010,7 @@
       "registered_handoff_probe_mismatch_cycles": 0,
       "sample_offset_ns": 0.1,
       "unresolved_cycles": 0,
-      "wall_time_s": 0.015
+      "wall_time_s": 0.013
     },
     "reg-read-walk-settle-sweep": {
       "counterpart": "n/a (post-route-level only)",
@@ -1122,7 +1122,7 @@
       "sample_offset_ns": 40.0,
       "shortened_from": "2000-sample lead-in (that testbench's `ring1-stuck` scenario)",
       "unresolved_cycles": 0,
-      "wall_time_s": 0.039
+      "wall_time_s": 0.032
     },
     "smoke": {
       "bus_reads": [
@@ -1152,7 +1152,7 @@
       "registered_handoff_probe_mismatch_cycles": 0,
       "sample_offset_ns": 40.0,
       "unresolved_cycles": 0,
-      "wall_time_s": 0.003
+      "wall_time_s": 0.002
     },
     "startup-and-regfile": {
       "bus_reads": [
@@ -1271,7 +1271,7 @@
       "sample_offset_ns": 40.0,
       "shortened_from": "4096 samples (that testbench's `startup` scenario)",
       "unresolved_cycles": 0,
-      "wall_time_s": 0.162
+      "wall_time_s": 0.142
     }
   },
   "schema_version": 2

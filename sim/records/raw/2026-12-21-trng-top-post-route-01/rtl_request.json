@@ -3,7 +3,7 @@
   "hdl_toplevel": "trng_top",
   "options": {
     "includes": [
-      "/home/ubuntu/GitHub/gf180-trng/.loom/worktrees/issue-1236/design/interface"
+      "/workspace/work/2amlogic-gf180-trng-13a850d5/.loom/worktrees/2amlogic-gf180-trng-13a850d5/issue-1236/design/interface"
     ],
     "random_seed": 1,
     "timescale": [
@@ -12,15 +12,15 @@
     ]
   },
   "sources": [
-    "/home/ubuntu/GitHub/gf180-trng/.loom/worktrees/issue-1236/design/trng_top/trng_top.v",
-    "/home/ubuntu/GitHub/gf180-trng/.loom/worktrees/issue-1236/design/conditioner/crc32_conditioner.v",
-    "/home/ubuntu/GitHub/gf180-trng/.loom/worktrees/issue-1236/design/health_test/rct_apt.v",
-    "/home/ubuntu/GitHub/gf180-trng/.loom/worktrees/issue-1236/design/health_test/ring_liveness.v",
-    "/home/ubuntu/GitHub/gf180-trng/.loom/worktrees/issue-1236/design/interface/trng_interface.v"
+    "/workspace/work/2amlogic-gf180-trng-13a850d5/.loom/worktrees/2amlogic-gf180-trng-13a850d5/issue-1236/design/trng_top/trng_top.v",
+    "/workspace/work/2amlogic-gf180-trng-13a850d5/.loom/worktrees/2amlogic-gf180-trng-13a850d5/issue-1236/design/conditioner/crc32_conditioner.v",
+    "/workspace/work/2amlogic-gf180-trng-13a850d5/.loom/worktrees/2amlogic-gf180-trng-13a850d5/issue-1236/design/health_test/rct_apt.v",
+    "/workspace/work/2amlogic-gf180-trng-13a850d5/.loom/worktrees/2amlogic-gf180-trng-13a850d5/issue-1236/design/health_test/ring_liveness.v",
+    "/workspace/work/2amlogic-gf180-trng-13a850d5/.loom/worktrees/2amlogic-gf180-trng-13a850d5/issue-1236/design/interface/trng_interface.v"
   ],
   "testbench": {
     "module": "post_route_tb",
-    "search_path": "/home/ubuntu/GitHub/gf180-trng/.loom/worktrees/issue-1236/sim/tb/trng-top-post-route",
+    "search_path": "/workspace/work/2amlogic-gf180-trng-13a850d5/.loom/worktrees/2amlogic-gf180-trng-13a850d5/issue-1236/sim/tb/trng-top-post-route",
     "testcase": [
       "smoke",
       "startup_and_regfile",

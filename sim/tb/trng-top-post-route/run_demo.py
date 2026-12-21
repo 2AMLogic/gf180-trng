@@ -753,6 +753,7 @@ def _frontmatter(stem: str, env: dict, legs: dict, git: dict, raw_files,
         f"  sdf: {SDF_PATH.relative_to(REPO_ROOT)}",
         f"  sdf_sha: {report.blob_sha(REPO_ROOT, SDF_PATH)}",
         f"  sdf_sha256: {sdf_report['sdf_sha256']}",
+        f"  sdf_content_sha256: {sdf_report['sdf_content_sha256']}",
         f"  generated_by: layout/digital/gen_sdf.py (engine: {sdf_report['engine']} "
         f"{sdf_report['engine_version']})",
         "  applied_by: Icarus $sdf_annotate, via klt functional-verification's "
