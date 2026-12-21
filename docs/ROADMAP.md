@@ -69,8 +69,11 @@ analog ERC supply specs declared `ties[]` (#701).
   branch first, then #1233 returns to review. PR #1239 (merged today) changed the SDF generator and
   re-minted the post-route record on `main`, so the stack takes `main` before minting evidence.
   Done when `tap-distance.json` no longer reads `fail`, `layout/digital/reports/drc.json` reports no
-  `comp.tap_distance.*` violation, each listed artifact is a new append-only record on the
-  re-placed geometry, and the tier report shows 3.digital `met`. This completes #717 and #718.
+  `comp.tap_distance.*` violation, the generated artifacts in DR-0029's inventory are refreshed
+  against the final geometry, each current simulation record whose inputs changed has a superseding
+  append-only record at the same PVT coverage, each retained record has its input identities
+  documented (#718 keeps the extracted/routed ring startup records if their inputs are identical),
+  and the tier report shows 3.digital `met`. This completes #717 and #718.
   Closing their parent #487 also requires #486 to confirm the applicable LU.3/LU.4 DRM column.
 
 ## Next
