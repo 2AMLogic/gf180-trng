@@ -35,7 +35,7 @@ is graded per partition). Tracker: #698. The three unmet rows:
 |---|---|---|
 | 3.digital DRC clean | `check_failed`: 2737 violations, all `comp.tap_distance.{nwell,psub}.mv.1` | #717 (PR #1233), then #718 (PR #1238) |
 | 5.analog corner verification | `no_evidence` | no ratified analog row has a measured quantity with a bound ([`signoff/README.md`](../signoff/README.md), "Item 5 analog") |
-| 6.digital Monte Carlo | `no_evidence` | #1026 (PR #1029); the pinned 0.8.0 grader refuses the statement, klayout-tools#6938 |
+| 6.digital Monte Carlo | `no_evidence` | #1026 needs a local grader decision. PR #1029 reproduces the 0.8.0 refusal. |
 
 Since the 2026-11-16 revision of this file, 6.analog became `met` on the sized mismatch campaign
 (#1025, 220 seeded draws per measurement, limits from DR-0033) and 11.analog became `met` once the
@@ -51,17 +51,16 @@ analog ERC supply specs declared `ties[]` (#701).
 2. *Two Power totals are in the tree.* README and `spec-row-status.md` quote 748.2 µW with the
    ring-liveness samplers excluded and still call their record a gap owed to #810.
    `sim/characterization-analog-summary.md` carries the measured sampler term (#810, closed) and
-   reads 809.8 µW at the 1 MHz digital clock, 479.8 µW at 2 kHz. The row is `missed` either way at
-   1 MHz. No issue tracks reconciling the two.
-3. *`signoff/README.md` says 6.digital waits on klayout-tools#2865 reaching a release.* #1026
-   records that it shipped in 0.8.0, this repository's grader pin, and that the pinned grader
-   returns `not_applicable_statistical_row` instead.
+   reads 809.8 µW active at the 1 MHz digital clock and 479.8 µW at 2 kHz. Idle exceeds its
+   limit at both rates. No issue tracks reconciling the two active totals.
+3. *`signoff/README.md` still points to a pending release for 6.digital.* The pinned 0.8.0
+   grader includes klayout-tools#2865. On PR #1029 it refuses the hash-bound statement with
+   `not_applicable_statistical_row` because it scans the whole mixed-signal spec. On `main`
+   the statement is absent and the report gives `unmet / no_evidence`.
 4. *The trackers trail the report.* #698's body reads 18 of 22; #700's title quotes 758 µW and
    0.176 mm², neither of which is the README's figure.
 
 ## Now
-
-In flight, not to be duplicated. Each is one stack or one pull request.
 
 - **Land the digital re-placement and its evidence (#717, #718).** PR #1233 places the block at a
   30 µm tapcell pitch (14.857 µm measured against the retained 15 µm MV limit, digital DRC clean on
@@ -71,12 +70,8 @@ In flight, not to be duplicated. Each is one stack or one pull request.
   re-minted the post-route record on `main`, so the stack takes `main` before minting evidence.
   Done when `tap-distance.json` no longer reads `fail`, `layout/digital/reports/drc.json` reports no
   `comp.tap_distance.*` violation, each listed artifact is a new append-only record on the
-  re-placed geometry, and the tier report shows 3.digital `met`. #487 closes with it.
-- **Record the 6.digital outcome (#1026, PR #1029).** The hash-bound "not applicable" statement, or
-  the pinned grader's refusal of it, committed as evidence. The row itself moves only upstream
-  (Blocked and waiting).
-- **Pin `run_demo.py`'s own imports in the item 7 source inventory (#942, PR #961).** In review
-  with changes requested.
+  re-placed geometry, and the tier report shows 3.digital `met`. This completes #717 and #718.
+  Closing their parent #487 also requires #486 to confirm the applicable LU.3/LU.4 DRM column.
 
 ## Next
 
@@ -88,9 +83,9 @@ In flight, not to be duplicated. Each is one stack or one pull request.
 - **Reconcile the Power totals** (item 2 above). Needs an issue. Done when README,
   `spec-row-status.md` and `sim/characterization-analog-summary.md` quote the same total and
   `power_rollup.py` reproduces it.
-- **Refresh `signoff/README.md`'s 6.digital paragraph and the bodies of trackers #698 and #700**
-  against the tier report (items 3 and 4 above).
-- **Consolidate the five file-SHA-256 helpers (#1065)**, once its hold is re-read.
+- **Refresh `signoff/README.md`'s 6.digital paragraph** to distinguish the report on `main`,
+  the refusal on #1029 and the released partition-scoping support. Update #698 against the
+  tier report and #700 against the README figures.
 
 ## Later
 
@@ -111,10 +106,24 @@ In flight, not to be duplicated. Each is one stack or one pull request.
 - **#486** needs a controlled GF180MCU DRM revision, or written confirmation of the device-class
   column, for LU.3/LU.4. It gates the final acceptance of #449 and #487 only (operator triage,
   2026-10-15).
-- **6.digital** waits on klayout-tools#6938 (mixed-signal item 6 scoping). DR-0036 keeps the grader
-  pin at 0.8.0 and leaves that issue out of scope.
-- **Power row.** Which digital clock rate the row is judged at is a ruling requested on #700
-  (`spec-row-status.md`, "Open spec question"); DR-0017's idle-current options are unchosen.
+- **6.digital (#1026, PR #1029).** klayout-tools closed #6938 on November 23 and shipped
+  partition scoping in v0.10.0. DR-0036 retains the local 0.8.0 pin. PR #1029 is held for a choice
+  between adopting a grader with partition scoping and re-grading, or keeping the pin and
+  recording its refusal with 6.digital still unmet.
+  [Upstream ruling](https://github.com/2AMLogic/klayout-tools/issues/6938) ·
+  [Local hold re-check](https://github.com/2AMLogic/gf180-trng/pull/1029#issuecomment-7466918296)
+- **Post-route re-run (#942, PR #961 and #1065).** PR #961 pins `run_demo.py`'s imports in the
+  item 7 source inventory. The operator parked it until a re-run under the pinned engine
+  can land with or immediately before #961.
+  Fold #1065's three remaining SHA-256 helper changes into that re-run and republish the evidence.
+  The pinned files are `design/synth.py` and the post-route bench's `input_inventory.py` and
+  `run_demo.py`. PR #1067 already converted `signoff/publish_item6.py`. The helper in
+  `signoff/inventories.py` stays independent because it audits the harness's own output.
+  [#961 hold](https://github.com/2AMLogic/gf180-trng/pull/961#issuecomment-7464535179) ·
+  [#1065 ruling](https://github.com/2AMLogic/gf180-trng/issues/1065#issuecomment-7109914982)
+- **Power row.** #700 asks which clock rate sets the active-power comparison. Idle current is
+  2.138 µA at either rate and must be below 1 µA, so the combined Power row remains `missed`.
+  DR-0017's idle-current options are still open.
 - **#325** (a Python 3 runtime for the Auditor's local validation) is a capability request.
 
 ## Not planned
@@ -126,12 +135,13 @@ In flight, not to be duplicated. Each is one stack or one pull request.
 
 ## Open direction questions
 
-1. Is the Power row judged at the 1 MHz digital clock or at the 2 kHz ratified raw rate? At 2 kHz
-   the committed model reads under the bound; at 1 MHz it is missed.
+1. Which rate governs the < 500 µW **active-power** limit, the 1 MHz digital clock (809.8 µW)
+   or the 2 kHz ratified raw rate (479.8 µW)? Idle current is 2.138 µA at both rates, above
+   the 1 µA limit, so the combined Power row misses either way.
 2. Which of DR-0017's idle-current options is chosen, so the record can leave `Proposed`?
-3. Will a controlled DRM revision or foundry confirmation be sought for #486, or does the MV-column
-   reading stand as the accepted basis for closing #449 and #487?
-4. Does 6.digital stay `unmet` until klayout-tools#6938 changes the grader, or is the recorded
-   refusal in PR #1029 the accepted end state for that row?
+3. For #486, will a controlled DRM revision or written foundry confirmation establish the
+   applicable column for final acceptance of #449 and #487?
+4. For 6.digital, should #1026 adopt a grader with partition scoping, re-render the statement
+   and re-grade, or keep 0.8.0 and record the refusal reproduced on PR #1029?
 5. After T1, which shuttle is the block aimed at, and is the Chipalooza proposal to be refreshed
    and sent?
