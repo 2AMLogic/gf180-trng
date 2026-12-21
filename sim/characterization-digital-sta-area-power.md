@@ -1496,11 +1496,11 @@ and liberty power over the same routed database. The **dynamic** half is
 `sim/tb/trng-top-post-route/`, recorded at
 [`level: gate-simulation`][DR-0022] (a sibling of this document's
 [`level: gate`][DR-0021], deliberately *not* the same value) — currently
-`sim/records/2026-08-18-trng-top-post-route-01.md`, re-run against the same
-powered `trng_top.pnr.v`/`trng_top.sdf` this document's own DEF pairs with
-([#171], [#183]); its pre-[#171] predecessor,
-`sim/records/2026-08-17-trng-top-post-route-01.md`, remains committed as
-append-only evidence about the netlist it names. Cite the current one for
+`sim/records/2026-12-21-trng-top-post-route-01.md`, run against the
+`trng_top.pnr.v`/`trng_top.sdf` that `layout/digital/` commits today, under
+the corrected SDF of [#1236]; its predecessors back to
+`sim/records/2026-08-17-trng-top-post-route-01.md` remain committed as
+append-only evidence about the netlist each names. Cite the current one for
 what it establishes and not for anything on this page:
 
 | | this document (`level: gate`) | the re-run (`level: gate-simulation`) |
@@ -1519,6 +1519,20 @@ Two things the re-run contributes that this page cannot:
 - **Zero `x` on a pin out of reset**, across those cycles, despite 512 of the
   708 flops having no reset port. That is a property of the netlist's own
   availability gating and is invisible to static analysis.
+
+**What no post-route record before 2026-12-21 annotated.** Through
+`sim/records/2026-12-07-trng-top-post-route-01.md` — including the
+`2026-11-13-trng-top-post-route-01` re-run of §0e — every one of them
+simulated an SDF whose `gf180mcu_fd_sc_mcu9t5v0__xnor3_1` input arcs carried
+only `COND`-wrapped delay entries, and Icarus Verilog 13.0 applies none of
+them: those arcs ran without Liberty-derived annotation, at the library
+model's own 1 ns `specify` default rather than at the corner's 0.33–2.82 ns
+([#1236]). Their functional verdicts stand — the 2026-12-21 record reproduces
+the 2026-12-07 run's output traces bit for bit — but none of them may be
+cited for the delay of those arcs, and `klt` 0.10.9 refuses to re-run any of
+them as annotated. The current record gives those arcs a state-independent
+envelope (the per-component maximum of their conditional entries), which is
+why its own caveat list calls them an approximation.
 
 And one thing it does **not** contribute, contrary to what §5's
 "Not a supply-current measurement" bullet anticipates: a switching-activity
@@ -1625,6 +1639,7 @@ but no longer describe `layout/digital/`'s current artefacts (§1, [#183]).
 [DR-0025]: ../spec/decision-records/DR-0025-full-chip-pex-scope.md
 [#315]: https://github.com/2AMLogic/gf180-trng/issues/315
 [#456]: https://github.com/2AMLogic/gf180-trng/issues/456
+[#1236]: https://github.com/2AMLogic/gf180-trng/issues/1236
 [DR-0027]: ../spec/decision-records/DR-0027-digital-facing-trunk-estimates-follow-the-regenerated-geometry.md
 [DR-0028]: ../spec/decision-records/DR-0028-top-edge-legs-are-priced-in-the-sta-interface-load.md
 [DR-0034]: ../spec/decision-records/DR-0034-digital-facing-trunk-estimates-follow-the-stacked-floorplan.md

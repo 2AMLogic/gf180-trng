@@ -134,7 +134,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:8c67f59dce951fb72aa96ff4f7721ac6b69ccee0360cfa07380996227584a293",
+        "content_hash": "sha256:18adeefe5ea831ccc11de61fa2068a44e934ebd1cb1ed922f1d852cff57631e1",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -143,7 +143,7 @@
             "path": "signoff/evidence/inventory-2-digital.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:8c67f59dce951fb72aa96ff4f7721ac6b69ccee0360cfa07380996227584a293",
+          "content_hash": "sha256:18adeefe5ea831ccc11de61fa2068a44e934ebd1cb1ed922f1d852cff57631e1",
           "input_verified": true,
           "summary": "Audited inventory for T1 item 2 (Layout), digital partition: 8 layout files (the placed-and-routed stream, DEF, as-built netlist, SDF and LVS reference); the stream the item 3/4 citations pin (layout/digital/trng_top.gds) is a member and its hash is held to those pins. Every member file is listed with its sha256, so the bound hash proves the inventory is current and the member hashes prove the files it describes are. signoff/check.py re-derives the inventory from the live tree and runs none of the gates it names; PDK-free gates run by the PR-blocking CI job: `python3 layout/digital/build.py --check-input`; gates that need the PDK or an external tool and so are NOT run by the PDK-free job: `python3 layout/digital/tap_distance.py --check --require-tools` (pdk-nightly.yml). It does not run a simulation, a regeneration gate or DRC/LVS, and it does not re-derive any measured value.",
           "source": "signoff/evidence/inventory-2-digital.json"
@@ -565,7 +565,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:6c27edb0460b0c3f06e1dbfda699a88822856b9aa2182ac0ab89cb6baf6093be",
+        "content_hash": "sha256:78aee098f4eabdebaa389eb210d52294d332b5c543f08a8d39e7d49e775de011",
         "input_verified": null,
         "exit_status": 0
       }
@@ -586,7 +586,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:0f763c232248025eba7508486ec6628e905d578e9b9fe8f6635cd12f5ff73231",
+        "content_hash": "sha256:bc0845eaa229ac6213185c694a8476238029c76e3d7fe72a2f7fda1848662a12",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -595,7 +595,7 @@
             "path": "signoff/evidence/inventory-9-analog.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:0f763c232248025eba7508486ec6628e905d578e9b9fe8f6635cd12f5ff73231",
+          "content_hash": "sha256:bc0845eaa229ac6213185c694a8476238029c76e3d7fe72a2f7fda1848662a12",
           "input_verified": true,
           "summary": "Audited inventory for T1 item 9 (Testbenches shipped), analog partition: 92 analog testbench directories under sim/tb/ (235 files), each with its documented invocation, and the pinned PDK revision (open_pdks f6eeac7dad08, variant gf180mcuD). Every member file is listed with its sha256, so the bound hash proves the inventory is current and the member hashes prove the files it describes are. signoff/check.py re-derives the inventory from the live tree and runs none of the gates it names; PDK-free gates run by the PR-blocking CI job: `npm run test`; gates that need the PDK or an external tool and so are NOT run by the PDK-free job: `python3 sim/run_corners.py --check-env` (pdk-nightly.yml), `sim/selftest.sh --require-pdk` (pdk-nightly.yml). It does not run a simulation, a regeneration gate or DRC/LVS, and it does not re-derive any measured value.",
           "source": "signoff/evidence/inventory-9-analog.json"
@@ -618,7 +618,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:d4cedff74e7d40430414d4e0e6ca8d2b6e40f75f89b83212e837b4d95dfb7cd3",
+        "content_hash": "sha256:9ee2e028480c0d3bb5c1d2ae9c4a2a18647a960c2cc2342459eb6f327f12520e",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -627,7 +627,7 @@
             "path": "signoff/evidence/inventory-9-digital.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:d4cedff74e7d40430414d4e0e6ca8d2b6e40f75f89b83212e837b4d95dfb7cd3",
+          "content_hash": "sha256:9ee2e028480c0d3bb5c1d2ae9c4a2a18647a960c2cc2342459eb6f327f12520e",
           "input_verified": true,
           "summary": "Audited inventory for T1 item 9 (Testbenches shipped), digital partition: 11 digital testbench directories under sim/tb/ (45 files), each with its documented invocation, and the pinned PDK revision (open_pdks f6eeac7dad08, variant gf180mcuD). Every member file is listed with its sha256, so the bound hash proves the inventory is current and the member hashes prove the files it describes are. signoff/check.py re-derives the inventory from the live tree and runs none of the gates it names; PDK-free gates run by the PR-blocking CI job: `npm run test`; gates that need the PDK or an external tool and so are NOT run by the PDK-free job: `sim/selftest.sh --require-pdk` (pdk-nightly.yml). It does not run a simulation, a regeneration gate or DRC/LVS, and it does not re-derive any measured value.",
           "source": "signoff/evidence/inventory-9-digital.json"
@@ -650,7 +650,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:a0b791c5373b1c05948f939ead107c24a1129813947132a0976dedae6916e9c6",
+        "content_hash": "sha256:7deb1a57c837d5e3fe3a24a76ca2cf2585ceccef7abd9737b77fac171f8144be",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -659,7 +659,7 @@
             "path": "signoff/evidence/inventory-10-analog.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:a0b791c5373b1c05948f939ead107c24a1129813947132a0976dedae6916e9c6",
+          "content_hash": "sha256:7deb1a57c837d5e3fe3a24a76ca2cf2585ceccef7abd9737b77fac171f8144be",
           "input_verified": true,
           "summary": "Audited inventory for T1 item 10 (Repo hygiene), analog partition: 6 repo-hygiene files (README, LICENSE, the ratified spec table, sim/README.md, the check list sim/check.sh, the CI workflow) with the stated assertions. Every member file is listed with its sha256, so the bound hash proves the inventory is current and the member hashes prove the files it describes are. signoff/check.py re-derives the inventory from the live tree and runs none of the gates it names; PDK-free gates run by the PR-blocking CI job: `python3 signoff/check.py --require-tools`. It does not run a simulation, a regeneration gate or DRC/LVS, and it does not re-derive any measured value. CI status is not captured: the workflow file is hashed, whether its last run was green is not.",
           "source": "signoff/evidence/inventory-10-analog.json"
@@ -682,7 +682,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:155875e5c23d0ff77345a85a3f8759ae96b5677908ab6024c3fa2121e58fcba0",
+        "content_hash": "sha256:b97030c60980ff47e888f3bc5648524fa9311354a59ed428fc905c126b3a5ae2",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -691,7 +691,7 @@
             "path": "signoff/evidence/inventory-10-digital.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:155875e5c23d0ff77345a85a3f8759ae96b5677908ab6024c3fa2121e58fcba0",
+          "content_hash": "sha256:b97030c60980ff47e888f3bc5648524fa9311354a59ed428fc905c126b3a5ae2",
           "input_verified": true,
           "summary": "Audited inventory for T1 item 10 (Repo hygiene), digital partition: 6 repo-hygiene files (README, LICENSE, the ratified spec table, sim/README.md, the check list sim/check.sh, the CI workflow) with the stated assertions. Every member file is listed with its sha256, so the bound hash proves the inventory is current and the member hashes prove the files it describes are. signoff/check.py re-derives the inventory from the live tree and runs none of the gates it names; PDK-free gates run by the PR-blocking CI job: `python3 signoff/check.py --require-tools`. It does not run a simulation, a regeneration gate or DRC/LVS, and it does not re-derive any measured value. CI status is not captured: the workflow file is hashed, whether its last run was green is not.",
           "source": "signoff/evidence/inventory-10-digital.json"

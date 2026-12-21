@@ -3,8 +3,8 @@
   "engine": "icarus",
   "environment": {
     "build_log": {
-      "path": "sim/.work/trng-top-post-route/gate/.klt/functional-verification/build_icarus.log",
-      "scope": "repo",
+      "path": null,
+      "scope": "external",
       "sha256": "sha256:5d245f2acb33676ee5541ef22d37ea07425e9d30ffa1c65844d0f0dc446f0df8"
     },
     "cocotb_version": "2.0.1",
@@ -16,9 +16,9 @@
     "plusargs": [],
     "random_seed": 1,
     "results_xml": {
-      "path": "sim/.work/trng-top-post-route/gate/.klt/functional-verification/results_icarus.xml",
-      "scope": "repo",
-      "sha256": "sha256:47f0a8a9de717f59fa202ec555d5123ec0d799d093b5e5aee103b2ed01deb142"
+      "path": null,
+      "scope": "external",
+      "sha256": "sha256:60d8afe021eb25e7224b1428effba9a5cdd3ef8b0cadc65ae05017cf6894586b"
     },
     "sdf": {
       "annotated": true,
@@ -378,7 +378,33 @@
             }
           ],
           "count": 2677,
-          "reason": "Icarus Verilog's SDF parser accepts only a bare signal or a simple equality as a conditional-path condition; an operator expression (e.g. '(COND ~CLK&~D&SETN (IOPATH ...))', OpenSTA's write_sdf shape for state-dependent arcs) is 'Invalid/malformed COND' and aborts the whole annotation. Those COND-wrapped IOPATH entries were removed before annotation and counted here, and 'arcs' names every affected cell arc. The cell's unconditional arcs are kept, but the state-dependent delay detail of the dropped arcs is NOT represented in this run. Simple 'COND D' / 'COND D==1'b1' entries are left in place"
+          "reason": "Icarus Verilog's SDF parser accepts only a bare signal or a simple equality as a conditional-path condition; an operator expression (e.g. '(COND ~CLK&~D&SETN (IOPATH ...))', OpenSTA's write_sdf shape for state-dependent arcs) is 'Invalid/malformed COND' and aborts the whole annotation. Those COND-wrapped IOPATH entries were removed before annotation and counted here, and 'arcs' names every affected cell arc. The cell's unconditional arcs are kept, but the state-dependent delay detail of the dropped arcs is NOT represented in this run. A dropped arc with no unconditional IOPATH on the same from/to in the same cell would run with no delay, so the run is refused before the build (issue #9513) and a refusal's 'count' and 'arcs' cover only those arcs. Simple 'COND D' / 'COND D==1'b1' and CONDELSE entries stay in the SDF, counted as 'iopath_cond_unsupported'"
+        },
+        "iopath_cond_unsupported": {
+          "arcs": [
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__mux2_1",
+              "from": "I0",
+              "to": "Z"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__mux2_1",
+              "from": "I1",
+              "to": "Z"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__mux2_2",
+              "from": "I0",
+              "to": "Z"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__mux2_2",
+              "from": "I1",
+              "to": "Z"
+            }
+          ],
+          "count": 976,
+          "reason": "Icarus Verilog applies no COND-wrapped IOPATH entry. A simple condition (e.g. '(COND D (IOPATH ...))' or '(COND D==1'b1 ...)') and CONDELSE parse, but the simulator discards the entry unannotated ('COND not supported.' / 'CONDELSE not supported.', printed only under 'vvp -sdf-warn', which this run passes). Those entries were left in the SDF and counted here, and 'arcs' names every affected cell arc. Each listed arc still carries the delay of the unconditional IOPATH on the same from/to in the same cell, because an arc with none is refused before the build (issue #9513); only the state-dependent delay detail of the conditional entries is not represented in this run"
         },
         "timingcheck": {
           "count": 318,
@@ -389,7 +415,7 @@
       "file": {
         "path": "layout/digital/trng_top.sdf",
         "scope": "repo",
-        "sha256": "sha256:9c86bfde5f02b96638b91b6afa887c5af8d2a1152ac90e3f93c1d31ac9d5c209"
+        "sha256": "sha256:289c36e5fd55bf316bb206d343baf5b57c07ec9054fcf5b207ef7cfbad9b88d0"
       },
       "partial": true,
       "time_unit": "1ns",
@@ -414,9 +440,9 @@
       }
     ],
     "test_log": {
-      "path": "sim/.work/trng-top-post-route/gate/.klt/functional-verification/test_icarus.log",
-      "scope": "repo",
-      "sha256": "sha256:59e12a3b8cfbb8accc627e7f68dc8e1c8f74522964908b42b28ed36d49a115ca"
+      "path": null,
+      "scope": "external",
+      "sha256": "sha256:17cd325d066bf79aeb8233392b3365ad033eaba77a3ab1b53c5d6e64b6e89f41"
     },
     "tools": []
   },
@@ -429,13 +455,13 @@
       "content_hash": "sha256:d26bcfccad9ad7ec2a04345ef0207ff656396bc5cb68ed029b8499ba34c97a81",
       "role": "source"
     },
-    "klayout_version": "0.30.14",
-    "klt_git_commit": "8b46e544107e5b8ea0c71545e7c6c7d7adf3776c",
-    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@8b46e544107e5b8ea0c71545e7c6c7d7adf3776c",
-    "klt_version": "0.10.1.dev1007+g8b46e544107e",
+    "klayout_version": "0.30.10",
+    "klt_git_commit": "af4268097dde4c1abbd3bc862dd3fa95b6c5e952",
+    "klt_reinstall_spec": "klayout-tools==0.10.9",
+    "klt_version": "0.10.9",
     "pdk": null,
-    "request_sha256": "9128ab0ba350f27e9f77bbeb2be35a3745c6fe76d634787ea4a58ac6eb3b241d",
-    "sdf_sha256": "9c86bfde5f02b96638b91b6afa887c5af8d2a1152ac90e3f93c1d31ac9d5c209"
+    "request_sha256": "6fc4d1ef67bc81cf1e1e096f811e2a79c7b0c463ea723a8e780400f0ffeffa31",
+    "sdf_sha256": "289c36e5fd55bf316bb206d343baf5b57c07ec9054fcf5b207ef7cfbad9b88d0"
   },
   "schema_version": 4,
   "skipped_count": 0,
@@ -445,49 +471,49 @@
   "tests": [
     {
       "name": "smoke",
-      "real_time_s": 0.0826730728149414,
+      "real_time_s": 0.09582328796386719,
       "sim_time_ns": 695.0,
       "status": "passed"
     },
     {
       "name": "startup_and_regfile",
-      "real_time_s": 0.7949330806732178,
+      "real_time_s": 0.9712684154510498,
       "sim_time_ns": 53645.0,
       "status": "passed"
     },
     {
       "name": "conditioner_blocks",
-      "real_time_s": 1.3309872150421143,
+      "real_time_s": 1.5423331260681152,
       "sim_time_ns": 77745.0,
       "status": "passed"
     },
     {
       "name": "rct_stuck_output",
-      "real_time_s": 0.24892020225524902,
+      "real_time_s": 0.25551700592041016,
       "sim_time_ns": 16245.0,
       "status": "passed"
     },
     {
       "name": "ring1_stuck",
-      "real_time_s": 0.23106789588928223,
+      "real_time_s": 0.18629765510559082,
       "sim_time_ns": 12245.0,
       "status": "passed"
     },
     {
       "name": "reg_read_walk",
-      "real_time_s": 0.08597970008850098,
+      "real_time_s": 0.07613801956176758,
       "sim_time_ns": 4945.0,
       "status": "passed"
     },
     {
       "name": "reg_read_walk_early_sample",
-      "real_time_s": 0.08142995834350586,
+      "real_time_s": 0.07614016532897949,
       "sim_time_ns": 4905.100000000006,
       "status": "passed"
     },
     {
       "name": "reg_read_walk_settle_sweep",
-      "real_time_s": 0.8220160007476807,
+      "real_time_s": 0.8238656520843506,
       "sim_time_ns": 49549.0,
       "status": "passed"
     }

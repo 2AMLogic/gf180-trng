@@ -254,7 +254,7 @@
       "files": [
         {
           "path": "sim/tb/trng-top-post-route/README.md",
-          "sha256": "sha256:695e4db7d006ed9d388c30292291d9463c6cef0a4caa18511f6e1133a95a59cd"
+          "sha256": "sha256:c7d736ae6505a77364ee3e085aa9185e81bbb37d6ae6f380fd3bbb9e89f6a942"
         },
         {
           "path": "sim/tb/trng-top-post-route/activity_workloads.py",
@@ -274,7 +274,7 @@
         },
         {
           "path": "sim/tb/trng-top-post-route/run_demo.py",
-          "sha256": "sha256:9e6958dcb5f76f65d5226c478b5376358a6fd2063a7ecb9405860046a86e315b"
+          "sha256": "sha256:c5939c9a84deae00af7b4092096380b8c89b3dc03bc8d6ba33ae1a34df8bb54a"
         },
         {
           "path": "sim/tb/trng-top-post-route/scenarios.py",
@@ -286,7 +286,7 @@
   "cold_start_docs": [
     {
       "path": "README.md",
-      "sha256": "sha256:7bd03e2f38fcf081ae2a5b9489d950a43da48e8c8086f1dfa624988a114ed14b"
+      "sha256": "sha256:8c3b1f84b8316295bff253df221fab502e70e1339c508f02e50f22b80d1d3274"
     },
     {
       "path": "sim/README.md",

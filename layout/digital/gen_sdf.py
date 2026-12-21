@@ -37,12 +37,13 @@ states this in the same "coverage honesty" style as
 `layout/digital/README.md`'s DRC-deck gaps; this module's own docstring is
 the authority on what the artefact contains.
 
-Two more filters this script applies before committing the SDF, both
-mechanical, both because Icarus Verilog 13.0 -- the simulator
-`klt functional-verification`'s `engine: "icarus"` drives -- cannot consume
-OpenSTA's raw `write_sdf` output against this design unedited. Neither
+Three filters this script applies before committing the SDF, all because
+Icarus Verilog 13.0 -- the simulator `klt functional-verification`'s
+`engine: "icarus"` drives -- cannot consume OpenSTA's raw `write_sdf` output
+against this design unedited. The first two are mechanical and neither
 changes what is modeled (both only touch **already-zero** delay data or an
-arc Icarus never created in the first place):
+arc Icarus never created in the first place). The third does change what a
+run models, deliberately and on a recorded policy:
 
 1. **The top-level, empty-`(INSTANCE)` `CELL` block.** `write_sdf` puts every
    net-level `INTERCONNECT` entry (net -> pin wiring, all zero here, per the
@@ -76,10 +77,33 @@ arc Icarus never created in the first place):
    arc was never applied on this exact simulator" statement `klt`'s own SDF
    diagnostic scan makes for `TIMINGCHECK` sections, at one level of
    granularity finer.
+3. **Arcs whose delay-bearing entries are all `COND`-wrapped.** `write_sdf`
+   emits a state-dependent liberty arc as `(COND <expr> (IOPATH <from> <to>
+   ...))`, and where every arc of one from/to pair is state-dependent --
+   `xnor3_1`'s three inputs, in this library -- the pair has no
+   unconditional entry at all. Icarus 13.0 applies no `COND`-wrapped entry
+   (an operator-expression condition is malformed to its SDF parser, and
+   `klt` removes those entries before annotation), so such an arc would
+   simulate with no Liberty-derived delay inside a run reported as
+   annotated; `klt` 0.10.9 refuses the run for exactly that reason
+   (klayout-tools#9513). For each such pair this script emits one
+   unconditional `IOPATH` whose every rise/fall and min/typ/max component
+   is the numeric maximum over the pair's `COND` entries
+   (`_make_cond_only_arcs_unconditional`): a state-independent envelope of
+   the cell's own delays at the corner, never faster than its slowest state
+   but not a state-accurate arc. The count, the arcs and the policy are
+   recorded in `reports/sdf_export.json`'s `coverage` block, and the
+   evidence record states the approximation. Item 2 runs first and still
+   stands on its own terms: a pair with no `COND` entry (a `xnor2`/`xor2`
+   input, a `mux` select) stays unannotated, while a pair that has them
+   receives the envelope even when its key is in `_ICARUS_UNSUPPORTED_ARCS`
+   -- `xnor3_1`'s from/to carries both the `ifnone` edge-sensitive paths
+   Icarus rejects and the state-dependent paths it elaborates, and an
+   unconditional `IOPATH` annotates the latter.
 
-Both gaps are generic to Icarus + `write_sdf` + this cell library, not
+All three gaps are generic to Icarus + `write_sdf` + this cell library, not
 specific to this design's netlist; see `layout/digital/README.md`'s "SDF
-export" section for the friction-protocol issue this filed upstream (the
+export" section for the friction-protocol issues this filed upstream (the
 gf180-trng-specific write-up lives there, not in this docstring).
 
 OpenROAD provisioning is shared with `build.py` rather than duplicated:
@@ -179,8 +203,11 @@ EXIT_STALE = 5
 #: collapse to the same unqualified `(IOPATH <pin> <out> ...)` text in
 #: OpenSTA's `write_sdf` output (no edge qualifier survives), so the edge is
 #: dropped from this key. Every cell in this set keeps its *other* arcs
-#: (e.g. `mux2`'s `I0`/`I1` data paths); only the listed select/toggle arc is
-#: unmodeled. See the module docstring's numbered filter list, item 2.
+#: (e.g. `mux2`'s `I0`/`I1` data paths); the listed select/toggle arc loses
+#: its unconditional entry -- unmodeled where the cell has nothing else for
+#: that from/to (`xnor2`/`xor2`, `mux` selects), and replaced by filter
+#: item 3's envelope where it also has state-dependent entries (`xnor3_1`).
+#: See the module docstring's numbered filter list, items 2 and 3.
 _ICARUS_UNSUPPORTED_ARCS: frozenset[tuple[str, str, str]] = frozenset(
     {
         (f"{CELL_LIBRARY}__{cell}", frm, to)
@@ -209,6 +236,26 @@ _ICARUS_UNSUPPORTED_ARCS: frozenset[tuple[str, str, str]] = frozenset(
             ("xor3_4", "A1", "Z"), ("xor3_4", "A2", "Z"), ("xor3_4", "A3", "Z"),
         )
     }
+)
+
+#: The SDF wrappers around an `IOPATH` whose delay holds only in the state
+#: its condition names. Icarus Verilog 13.0 applies neither (module
+#: docstring, filter item 3).
+_COND_WRAPPERS = ("COND", "CONDELSE")
+_DELAY_SCALAR_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
+_DELAY_TRIPLET_RE = re.compile(r"^(-?\d+(?:\.\d+)?):(-?\d+(?:\.\d+)?):(-?\d+(?:\.\d+)?)$")
+
+#: The recorded policy behind filter item 3, written verbatim into
+#: `reports/sdf_export.json`'s `coverage` block (with `{corner}` filled from
+#: `CORNER`) so a reader of the SDF learns what its synthesized entries are
+#: without opening this file. A policy change is this string's change.
+_COND_ONLY_FALLBACK_POLICY = (
+    "an arc whose delay-bearing entries are all COND/CONDELSE-wrapped (Icarus "
+    "applies none) carries one unconditional IOPATH whose every rise/fall and "
+    "min/typ/max component is the numeric maximum over those conditional "
+    "entries at the {corner} liberty corner: a state-independent envelope of "
+    "the cell's own delays, never faster than its slowest state but not a "
+    "state-accurate arc"
 )
 
 
@@ -406,8 +453,162 @@ def _celltype_of(cell_node: list) -> str | None:
     return None
 
 
+def _plain_iopath(entry: list) -> list | None:
+    """`entry` itself when it is an `IOPATH` entry, else `None`."""
+    if isinstance(entry, list) and len(entry) >= 3 and entry[0] == "IOPATH":
+        return entry
+    return None
+
+
+def _cond_iopath(entry: list) -> list | None:
+    """The `IOPATH` a `COND`/`CONDELSE` entry wraps, else `None`."""
+    if (
+        isinstance(entry, list)
+        and len(entry) >= 2
+        and entry[0] in _COND_WRAPPERS
+        and _plain_iopath(entry[-1]) is not None
+    ):
+        return entry[-1]
+    return None
+
+
+def _delay_values(iopath: list) -> list[list]:
+    """An `IOPATH`'s value nodes: one `(...)` group per transition."""
+    return [node for node in iopath[3:] if isinstance(node, list)]
+
+
+def _is_delay_value(node: list) -> bool:
+    """A non-empty value node whose every token is a number or a triplet."""
+    return bool(node) and all(
+        isinstance(token, str)
+        and (_DELAY_SCALAR_RE.match(token) or _DELAY_TRIPLET_RE.match(token))
+        for token in node
+    )
+
+
+def _carries_delay(iopath: list) -> bool:
+    """Whether an `IOPATH` has a delay operand; an empty `()` is not one."""
+    return any(_is_delay_value(node) for node in _delay_values(iopath))
+
+
+def _max_token(tokens: list[str]) -> str:
+    """The numerically greatest token, as written (the first of equals) --
+    the envelope reuses `write_sdf`'s own text rather than re-formatting a
+    float, so a maximum that equals one of its inputs is byte-identical to
+    it."""
+    return max(tokens, key=float)
+
+
+def _envelope_value(nodes: list[list]) -> list[str]:
+    """Component-wise maximum of the non-empty delay values in `nodes`.
+
+    An empty `()` is a state with no arc on that transition and contributes
+    nothing; when every state is empty the envelope is `()` too. Shapes that
+    cannot be put in correspondence -- different widths within one value, or
+    a `min:typ:max` triplet beside a single number -- are refused rather
+    than guessed at.
+    """
+    values = [node for node in nodes if node]
+    if not values:
+        return []
+    for node in values:
+        if not _is_delay_value(node):
+            raise SdfError(
+                "cannot envelope a COND-only IOPATH: unsupported delay value "
+                f"{_serialize(node)}"
+            )
+    if len({len(node) for node in values}) != 1:
+        raise SdfError(
+            "cannot envelope a COND-only IOPATH: its COND entries carry "
+            f"different delay shapes ({[len(node) for node in values]})"
+        )
+    envelope: list[str] = []
+    for index in range(len(values[0])):
+        tokens = [node[index] for node in values]
+        triplets = [t for t in tokens if _DELAY_TRIPLET_RE.match(t)]
+        if triplets and len(triplets) != len(tokens):
+            raise SdfError(
+                "cannot envelope a COND-only IOPATH: one delay component mixes "
+                "'min:typ:max' triplets with single values"
+            )
+        if triplets:
+            components = [t.split(":") for t in triplets]
+            envelope.append(
+                ":".join(_max_token([c[k] for c in components]) for k in range(3))
+            )
+        else:
+            envelope.append(_max_token(tokens))
+    return envelope
+
+
+def _cond_only_envelope(iopaths: list[list]) -> list:
+    """One unconditional `IOPATH` for a from/to pair whose delay-bearing
+    entries are all `COND`-wrapped: the per-component maximum of them all."""
+    shapes = sorted({len(_delay_values(p)) for p in iopaths})
+    if len(shapes) != 1:
+        raise SdfError(
+            "cannot envelope a COND-only IOPATH: its COND entries carry "
+            f"{shapes[0]} and {shapes[1]} delay values"
+        )
+    return [
+        "IOPATH",
+        iopaths[0][1],
+        iopaths[0][2],
+        *(
+            _envelope_value([_delay_values(p)[k] for p in iopaths])
+            for k in range(shapes[0])
+        ),
+    ]
+
+
+def _make_cond_only_arcs_unconditional(abs_nodes: list[list]) -> dict[str, int]:
+    """Filter item 3 on one CELL block, editing its `ABSOLUTE` nodes in place.
+
+    A from/to pair that has at least one delay-bearing unconditional `IOPATH`
+    anywhere in the CELL is left exactly as it is (Icarus applies that one,
+    and the `COND` entries beside it are dropped whatever this script does).
+    A pair whose delay-bearing entries are all `COND`/`CONDELSE`-wrapped gets
+    one unconditional `IOPATH` inserted ahead of its first such entry, where
+    `write_sdf` puts a pair's unconditional entry. Everything is per
+    instance: only this CELL's own entries feed its envelope, so two
+    instances of one celltype at different fan-outs keep different delays.
+    Returns `{"<from>-><to>": count}` for the entries synthesized here.
+    """
+    unconditional: set[tuple[str, str]] = set()
+    conditional: dict[tuple[str, str], list[list]] = {}
+    first_seen: dict[tuple[str, str], tuple[int, int]] = {}
+    for a, abs_node in enumerate(abs_nodes):
+        for i, entry in enumerate(abs_node[1:], start=1):
+            iopath = _cond_iopath(entry)
+            if iopath is not None:
+                if _carries_delay(iopath):
+                    pair = (iopath[1], iopath[2])
+                    conditional.setdefault(pair, []).append(iopath)
+                    first_seen.setdefault(pair, (a, i))
+            elif _plain_iopath(entry) is not None and _carries_delay(entry):
+                unconditional.add((entry[1], entry[2]))
+
+    inserts: dict[int, dict[int, list]] = {}
+    made: dict[str, int] = {}
+    for pair, iopaths in conditional.items():
+        if pair in unconditional:
+            continue
+        a, i = first_seen[pair]
+        inserts.setdefault(a, {}).setdefault(i, []).append(_cond_only_envelope(iopaths))
+        key = f"{pair[0]}->{pair[1]}"
+        made[key] = made.get(key, 0) + 1
+    for a, before in inserts.items():
+        abs_node = abs_nodes[a]
+        rebuilt = [abs_node[0]]
+        for i, entry in enumerate(abs_node[1:], start=1):
+            rebuilt.extend(before.get(i, ()))
+            rebuilt.append(entry)
+        abs_node[:] = rebuilt
+    return made
+
+
 def filter_sdf(raw_text: str) -> tuple[str, dict]:
-    """Apply both filters the module docstring describes and return
+    """Apply the three filters the module docstring describes and return
     `(filtered_text, stats)`.
 
     `stats` records `dropped_interconnect_block` (bool),
@@ -415,7 +616,13 @@ def filter_sdf(raw_text: str) -> tuple[str, dict]:
     whose *every* arc was in `_ICARUS_UNSUPPORTED_ARCS`, e.g. a 2-input
     `xnor2` whose only two arcs are both the select-adjacent one) so the
     committed report can state exactly how much was removed, not just that
-    something was.
+    something was. `dropped_iopath_arcs_replaced_by_fallback` counts the
+    dropped entries whose arc item 3 then rebuilt, so a reader can tell the
+    arcs left without Liberty delay (`dropped_iopath_arcs` minus that) from
+    the entries merely dropped. Two more say what was *added*:
+    `cond_only_iopaths_made_unconditional` (count, one per instance and
+    from/to pair) and `cond_only_iopath_arcs`
+    (`{celltype: {"<from>-><to>": count}}`).
     """
     top = _parse(_tokenize(raw_text))
     if len(top) != 1 or not top[0] or top[0][0] != "DELAYFILE":
@@ -426,6 +633,8 @@ def filter_sdf(raw_text: str) -> tuple[str, dict]:
     dropped_interconnect_block = False
     dropped_iopath_arcs = 0
     dropped_empty_cells = 0
+    replaced_by_fallback = 0
+    cond_only_arcs: dict[str, dict[str, int]] = {}
 
     for child in delayfile[1:]:
         is_cell = isinstance(child, list) and child and child[0] == "CELL"
@@ -448,6 +657,8 @@ def filter_sdf(raw_text: str) -> tuple[str, dict]:
 
         ctype = _celltype_of(child)
         new_cell = []
+        abs_nodes: list[list] = []
+        dropped_pairs: dict[tuple[str, str], int] = {}
         for c in child:
             if isinstance(c, list) and c and c[0] == "DELAY":
                 new_delay = ["DELAY"]
@@ -462,23 +673,33 @@ def filter_sdf(raw_text: str) -> tuple[str, dict]:
                                 and (ctype, entry[1], entry[2]) in _ICARUS_UNSUPPORTED_ARCS
                             ):
                                 dropped_iopath_arcs += 1
+                                pair = (entry[1], entry[2])
+                                dropped_pairs[pair] = dropped_pairs.get(pair, 0) + 1
                                 continue
                             new_abs.append(entry)
                         new_delay.append(new_abs)
+                        abs_nodes.append(new_abs)
                     else:
                         new_delay.append(d)
                 new_cell.append(new_delay)
             else:
                 new_cell.append(c)
 
-        delay_node = next(c for c in new_cell if isinstance(c, list) and c[0] == "DELAY")
-        abs_node = next(
-            (c for c in delay_node if isinstance(c, list) and c and c[0] == "ABSOLUTE"),
-            None,
-        )
-        if abs_node is not None and len(abs_node) == 1:
-            dropped_empty_cells += 1
-            continue
+        if abs_nodes:
+            made = _make_cond_only_arcs_unconditional(abs_nodes)
+            if made:
+                cell_arcs = cond_only_arcs.setdefault(str(ctype), {})
+                for arc, count in made.items():
+                    cell_arcs[arc] = cell_arcs.get(arc, 0) + count
+                # Item 2 dropped this CELL's unconditional entries for the
+                # same arcs item 3 then rebuilt: they are not "unannotated".
+                replaced_by_fallback += sum(
+                    n for pair, n in dropped_pairs.items()
+                    if f"{pair[0]}->{pair[1]}" in made
+                )
+            if all(len(node) == 1 for node in abs_nodes):
+                dropped_empty_cells += 1
+                continue
 
         new_children.append(new_cell)
 
@@ -487,6 +708,14 @@ def filter_sdf(raw_text: str) -> tuple[str, dict]:
         "dropped_interconnect_block": dropped_interconnect_block,
         "dropped_iopath_arcs": dropped_iopath_arcs,
         "dropped_empty_cells": dropped_empty_cells,
+        "dropped_iopath_arcs_replaced_by_fallback": replaced_by_fallback,
+        "cond_only_iopaths_made_unconditional": sum(
+            n for arcs in cond_only_arcs.values() for n in arcs.values()
+        ),
+        "cond_only_iopath_arcs": {
+            ctype: dict(sorted(arcs.items()))
+            for ctype, arcs in sorted(cond_only_arcs.items())
+        },
     }
     return filtered, stats
 
@@ -535,7 +764,18 @@ def _report(stats: dict, sdf_text: str) -> dict:
             "min/max variation written",
             "icarus_unsupported_arcs_excluded": stats["dropped_iopath_arcs"],
             "icarus_unsupported_cells_dropped_entirely": stats["dropped_empty_cells"],
+            "icarus_unsupported_arcs_replaced_by_cond_only_fallback": stats[
+                "dropped_iopath_arcs_replaced_by_fallback"
+            ],
             "top_level_interconnect_block_dropped": stats["dropped_interconnect_block"],
+            #: Filter item 3 (module docstring): what was *added*, where, and
+            #: under which recorded policy -- the one part of this SDF that is
+            #: not `write_sdf`'s own number, so it is never left implicit.
+            "cond_only_iopaths_made_unconditional": stats["cond_only_iopaths_made_unconditional"],
+            "cond_only_iopath_fallback_policy": _COND_ONLY_FALLBACK_POLICY.format(
+                corner=CORNER
+            ),
+            "cond_only_iopath_fallback_arcs": stats["cond_only_iopath_arcs"],
         },
         #: The committed file, byte for byte -- what an evidence record cites to
         #: pin down exactly which artefact it simulated.
@@ -588,6 +828,13 @@ def build() -> int:
         f"arcs, {stats['dropped_empty_cells']} now-empty CELL blocks, "
         f"top-level INTERCONNECT block: {stats['dropped_interconnect_block']}"
     )
+    made = stats["cond_only_iopaths_made_unconditional"]
+    print(
+        f"made {made} COND-only IOPATH arc(s) unconditional (per-component "
+        f"maximum of their COND entries at {CORNER})"
+    )
+    left = stats["dropped_iopath_arcs"] - stats["dropped_iopath_arcs_replaced_by_fallback"]
+    print(f"{left} excluded IOPATH entries remain without Liberty-derived delay")
     return EXIT_OK
 
 

@@ -1,0 +1,522 @@
+{
+  "coverage": null,
+  "engine": "icarus",
+  "environment": {
+    "build_log": {
+      "path": null,
+      "scope": "external",
+      "sha256": "sha256:5d245f2acb33676ee5541ef22d37ea07425e9d30ffa1c65844d0f0dc446f0df8"
+    },
+    "cocotb_version": "2.0.1",
+    "engine": "icarus",
+    "engine_version": "13.0",
+    "env": {},
+    "initial_state": null,
+    "parameters": {},
+    "plusargs": [],
+    "random_seed": 1,
+    "results_xml": {
+      "path": null,
+      "scope": "external",
+      "sha256": "sha256:60d8afe021eb25e7224b1428effba9a5cdd3ef8b0cadc65ae05017cf6894586b"
+    },
+    "sdf": {
+      "annotated": true,
+      "corner": "typ",
+      "dropped": {
+        "iopath_cond_expression": {
+          "arcs": [
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi211_1",
+              "from": "B",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi211_1",
+              "from": "C",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi211_4",
+              "from": "B",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi211_4",
+              "from": "C",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi21_1",
+              "from": "B",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi21_2",
+              "from": "B",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi21_4",
+              "from": "B",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi221_2",
+              "from": "A1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi221_2",
+              "from": "A2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi221_2",
+              "from": "B1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi221_2",
+              "from": "B2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi221_2",
+              "from": "C",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi222_1",
+              "from": "A1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi222_1",
+              "from": "A2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi222_1",
+              "from": "B1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi222_1",
+              "from": "B2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi222_1",
+              "from": "C1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi222_1",
+              "from": "C2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi222_2",
+              "from": "A1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi222_2",
+              "from": "A2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi222_2",
+              "from": "B1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi222_2",
+              "from": "B2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi222_2",
+              "from": "C1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi222_2",
+              "from": "C2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi22_1",
+              "from": "A1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi22_1",
+              "from": "A2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi22_1",
+              "from": "B1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi22_1",
+              "from": "B2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi22_2",
+              "from": "A1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi22_2",
+              "from": "A2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi22_2",
+              "from": "B1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__aoi22_2",
+              "from": "B2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__dffrnq_1",
+              "from": "RN",
+              "to": "Q"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__dffsnq_1",
+              "from": "SETN",
+              "to": "Q"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai211_1",
+              "from": "B",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai211_1",
+              "from": "C",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai21_1",
+              "from": "B",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai21_2",
+              "from": "B",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai21_4",
+              "from": "B",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai221_1",
+              "from": "A1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai221_1",
+              "from": "A2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai221_1",
+              "from": "B1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai221_1",
+              "from": "B2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai221_1",
+              "from": "C",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai22_1",
+              "from": "A1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai22_1",
+              "from": "A2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai22_1",
+              "from": "B1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai22_1",
+              "from": "B2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai31_1",
+              "from": "B",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai31_2",
+              "from": "B",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai31_4",
+              "from": "B",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai32_1",
+              "from": "A1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai32_1",
+              "from": "A2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai32_1",
+              "from": "A3",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai32_1",
+              "from": "B1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai32_1",
+              "from": "B2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai32_4",
+              "from": "A1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai32_4",
+              "from": "A2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai32_4",
+              "from": "A3",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai32_4",
+              "from": "B1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai32_4",
+              "from": "B2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai33_4",
+              "from": "A1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai33_4",
+              "from": "A2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai33_4",
+              "from": "A3",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai33_4",
+              "from": "B1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai33_4",
+              "from": "B2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__oai33_4",
+              "from": "B3",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__xnor3_1",
+              "from": "A1",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__xnor3_1",
+              "from": "A2",
+              "to": "ZN"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__xnor3_1",
+              "from": "A3",
+              "to": "ZN"
+            }
+          ],
+          "count": 2677,
+          "reason": "Icarus Verilog's SDF parser accepts only a bare signal or a simple equality as a conditional-path condition; an operator expression (e.g. '(COND ~CLK&~D&SETN (IOPATH ...))', OpenSTA's write_sdf shape for state-dependent arcs) is 'Invalid/malformed COND' and aborts the whole annotation. Those COND-wrapped IOPATH entries were removed before annotation and counted here, and 'arcs' names every affected cell arc. The cell's unconditional arcs are kept, but the state-dependent delay detail of the dropped arcs is NOT represented in this run. A dropped arc with no unconditional IOPATH on the same from/to in the same cell would run with no delay, so the run is refused before the build (issue #9513) and a refusal's 'count' and 'arcs' cover only those arcs. Simple 'COND D' / 'COND D==1'b1' and CONDELSE entries stay in the SDF, counted as 'iopath_cond_unsupported'"
+        },
+        "iopath_cond_unsupported": {
+          "arcs": [
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__mux2_1",
+              "from": "I0",
+              "to": "Z"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__mux2_1",
+              "from": "I1",
+              "to": "Z"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__mux2_2",
+              "from": "I0",
+              "to": "Z"
+            },
+            {
+              "celltype": "gf180mcu_fd_sc_mcu9t5v0__mux2_2",
+              "from": "I1",
+              "to": "Z"
+            }
+          ],
+          "count": 976,
+          "reason": "Icarus Verilog applies no COND-wrapped IOPATH entry. A simple condition (e.g. '(COND D (IOPATH ...))' or '(COND D==1'b1 ...)') and CONDELSE parse, but the simulator discards the entry unannotated ('COND not supported.' / 'CONDELSE not supported.', printed only under 'vvp -sdf-warn', which this run passes). Those entries were left in the SDF and counted here, and 'arcs' names every affected cell arc. Each listed arc still carries the delay of the unconditional IOPATH on the same from/to in the same cell, because an arc with none is refused before the build (issue #9513); only the state-dependent delay detail of the conditional entries is not represented in this run"
+        },
+        "timingcheck": {
+          "count": 318,
+          "reason": "Icarus Verilog implements SDF delay annotation (IOPATH/INTERCONNECT) but not SDF TIMINGCHECK -- every TIMINGCHECK section in the SDF is dropped, so $setup/$hold/$width checks run against the cell library's own placeholder timing, not the characterised limits in the SDF"
+        }
+      },
+      "entries": "all",
+      "file": {
+        "path": "layout/digital/trng_top.sdf",
+        "scope": "repo",
+        "sha256": "sha256:289c36e5fd55bf316bb206d343baf5b57c07ec9054fcf5b207ef7cfbad9b88d0"
+      },
+      "partial": true,
+      "time_unit": "1ns",
+      "timescale": "1ns"
+    },
+    "source_defines": [],
+    "sources": [
+      {
+        "path": "layout/digital/trng_top.pnr.v",
+        "scope": "repo",
+        "sha256": "b14039c4100a1db5e85b1f9f98c255c2dd44febf0298512944d4d8cd49219ed4"
+      },
+      {
+        "path": null,
+        "scope": "external",
+        "sha256": "7dc2d6578c3580b0716c6a883a1b33c6cc7172f29c74ac1b148b0b20f981fe16"
+      },
+      {
+        "path": null,
+        "scope": "external",
+        "sha256": "fc47cb4d4e50feb06847eba4bb1d67bec09a648fe2ab7aeab30248cb75d3609c"
+      }
+    ],
+    "test_log": {
+      "path": null,
+      "scope": "external",
+      "sha256": "sha256:17cd325d066bf79aeb8233392b3365ad033eaba77a3ab1b53c5d6e64b6e89f41"
+    },
+    "tools": []
+  },
+  "failed_count": 0,
+  "hdl_toplevel": "trng_top",
+  "passed_count": 8,
+  "provenance": {
+    "deck": null,
+    "input": {
+      "content_hash": "sha256:d26bcfccad9ad7ec2a04345ef0207ff656396bc5cb68ed029b8499ba34c97a81",
+      "role": "source"
+    },
+    "klayout_version": "0.30.10",
+    "klt_git_commit": "af4268097dde4c1abbd3bc862dd3fa95b6c5e952",
+    "klt_reinstall_spec": "klayout-tools==0.10.9",
+    "klt_version": "0.10.9",
+    "pdk": null,
+    "request_sha256": "6fc4d1ef67bc81cf1e1e096f811e2a79c7b0c463ea723a8e780400f0ffeffa31",
+    "sdf_sha256": "289c36e5fd55bf316bb206d343baf5b57c07ec9054fcf5b207ef7cfbad9b88d0"
+  },
+  "schema_version": 4,
+  "skipped_count": 0,
+  "status": "pass",
+  "test_count": 8,
+  "testbench": "post_route_tb",
+  "tests": [
+    {
+      "name": "smoke",
+      "real_time_s": 0.09582328796386719,
+      "sim_time_ns": 695.0,
+      "status": "passed"
+    },
+    {
+      "name": "startup_and_regfile",
+      "real_time_s": 0.9712684154510498,
+      "sim_time_ns": 53645.0,
+      "status": "passed"
+    },
+    {
+      "name": "conditioner_blocks",
+      "real_time_s": 1.5423331260681152,
+      "sim_time_ns": 77745.0,
+      "status": "passed"
+    },
+    {
+      "name": "rct_stuck_output",
+      "real_time_s": 0.25551700592041016,
+      "sim_time_ns": 16245.0,
+      "status": "passed"
+    },
+    {
+      "name": "ring1_stuck",
+      "real_time_s": 0.18629765510559082,
+      "sim_time_ns": 12245.0,
+      "status": "passed"
+    },
+    {
+      "name": "reg_read_walk",
+      "real_time_s": 0.07613801956176758,
+      "sim_time_ns": 4945.0,
+      "status": "passed"
+    },
+    {
+      "name": "reg_read_walk_early_sample",
+      "real_time_s": 0.07614016532897949,
+      "sim_time_ns": 4905.100000000006,
+      "status": "passed"
+    },
+    {
+      "name": "reg_read_walk_settle_sweep",
+      "real_time_s": 0.8238656520843506,
+      "sim_time_ns": 49549.0,
+      "status": "passed"
+    }
+  ],
+  "trace": null
+}
