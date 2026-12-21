@@ -19,7 +19,7 @@
   "stream": [
     {
       "path": "layout/digital/trng_top.gds",
-      "sha256": "sha256:338a16684ecd4381bb9ea898c9b98e234c4f5c33700b6eac106d80f157b711a6"
+      "sha256": "sha256:99e019fda818a0ae365e7ddb4ade3c234a0519a09eced1d79135de967127798f"
     }
   ],
   "implementation": [
@@ -29,29 +29,29 @@
     },
     {
       "path": "layout/digital/build.py",
-      "sha256": "sha256:1bd44ef2096cab9d2f4164aa83bfd6e7f1ca1949ece5b2a64cc2c300e477fbdd"
+      "sha256": "sha256:2f949de5875f0e1a44353e5df84bd154339f1ac077edaee03188734494378d32"
     },
     {
       "path": "layout/digital/trng_top.def",
-      "sha256": "sha256:1fcdf262ae772a6d36b615eafd970dd07e77277123ec68659b9aa9c15af3e208"
+      "sha256": "sha256:36761871644dde6b9ce306b4ba877505144a2f4965291baa5f96cc2645ec6603"
     },
     {
       "path": "layout/digital/trng_top.lvs_reference.spice",
-      "sha256": "sha256:557a95c0275d58b1fbc97ba118981593c55b9303b2eb7b53a0291889f7ab00d1"
+      "sha256": "sha256:ee1221b491fe84248176fc97b3ed0d4339240c3272579f3c3e14d35b846fd312"
     },
     {
       "path": "layout/digital/trng_top.pnr.v",
-      "sha256": "sha256:b14039c4100a1db5e85b1f9f98c255c2dd44febf0298512944d4d8cd49219ed4"
+      "sha256": "sha256:c8f48cbc1c7dcdf728e4811825bb878be9f625be09ad6cd985c2d60b5face05b"
     },
     {
       "path": "layout/digital/trng_top.sdf",
-      "sha256": "sha256:9c86bfde5f02b96638b91b6afa887c5af8d2a1152ac90e3f93c1d31ac9d5c209"
+      "sha256": "sha256:deacc4d230827f5b28b6bf2edf58f951a7ea45ef17ff7da648ceee8efb99f725"
     }
   ],
   "pinned_by_citations": {
     "stream": {
       "path": "layout/digital/trng_top.gds",
-      "sha256": "sha256:338a16684ecd4381bb9ea898c9b98e234c4f5c33700b6eac106d80f157b711a6"
+      "sha256": "sha256:99e019fda818a0ae365e7ddb4ade3c234a0519a09eced1d79135de967127798f"
     },
     "manifest_keys": [
       "3.digital"

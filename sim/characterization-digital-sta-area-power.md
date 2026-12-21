@@ -547,6 +547,70 @@ inactive for this DEF.
 
 ---
 
+## 0f. Re-timed on the 30 µm tapcell-pitch placement ([#717], [#718])
+
+[#717] re-placed the block at a 30 µm tapcell pitch because the 100 µm default
+measured 49.7 µm from diffusion boundary to tap against the retained 15 µm
+limit ([DR-0029]); [DR-0029] requires every artifact derived from the routed
+geometry to be regenerated after a re-placement. Same netlist, same OpenROAD
+build (26Q3-1510) as §0e; the pitch inserts 456 well ties and 3567 fillers
+against 114 and 3130, so the DEF carries 5596 components against 4816 in the
+same die. The as-built netlist, the DEF and the SDF's timing content are the
+placement's own; the GDS was re-merged from that DEF under klt 0.10.9 so its
+single-pin name markers sit on the 0.001 µm stream grid, which moved no wire.
+
+| | #866 DEF, 100 µm pitch | **#717 DEF, 30 µm pitch** |
+|---|---:|---:|
+| Well/substrate ties (`filltie`) | 114 | **456** |
+| Endcaps / fillers | 148 / 3130 | **148 / 3567** |
+| Placed logical instances | 1424 | **1425** |
+| DEF `COMPONENTS` | 4816 | **5596** |
+| Die | 394.24 µm square, 155 425 µm² | **unchanged** |
+| Achieved utilization | 43.24 % | **44.83 %** |
+| Routed wirelength | 73 059 µm | **74 790 µm** |
+| Placed cell area | 60 323.2 µm² | **62 547.2 µm²** |
+| vs the pre-synthesis inventory | ×1.815 | **×1.882** |
+| Setup binding slack (`ss_125C_3v00`/`max`) | +31.907 ns | **+31.585 ns** |
+| Hold binding slack (`ff_n40C_3v60`/`min`) | +0.6953 ns | **+0.6955 ns** |
+| Fmax floor (`ss_125C_3v00`/`max`) | 55.270 MHz | **54.303 MHz** |
+| Active power @ 1 MHz, max (`ff_125C_3v60`/`max`) | 338.1 µW | **343.6 µW** |
+| Leakage, max (`ff_125C_3v60`) | 7.579 µW / 2.105 µA | **8.060 µW / 2.239 µA** |
+| Library `max_transition` violations | 0 of 15 corners | **0 of 15 corners** |
+
+Every binding corner is unchanged and every verdict: timing closes at all
+fifteen corners with positive setup *and* hold slack, `max_transition` is
+clean at every corner (worst slack +3.146 ns at `ff_n40C_3v60`/`max`), and
+the Area and idle rows are still missed -- placed cell area is now 125.1 %
+of the Area row's 50 000 µm² budget against 120.6 %. The moves are small and
+in the direction the added physical-only cells predict: the placed area and
+its ratio to the inventory estimate +3.7 %, from the 342 extra ties and 437
+extra fillers; Fmax floor −1.7 % and setup slack −1.0 % on a routing 2.4 %
+longer; 1 MHz power +1.6 %. The one move larger than the area's is the
+leakage pair, +6.3 %. Place-and-route is one stochastic sample, as §0e
+notes, so none of these is evidence about the pitch beyond the tap distance
+it was chosen for.
+
+New record families `sim/records/2026-12-21-digital-sta-power-01..15` and
+`2026-12-21-digital-sta-activity-01..15` (traces re-captured with
+`activity.py capture` on the as-built netlist). The `2026-11-09-*`,
+`2026-11-13-*` and earlier families are untouched append-only history.
+`sim/tools/digital_corner_characterization.py`'s `RECORDED` table describes
+this DEF (`e09f4ec0fe0a`). `run_sta.py --klt-sta` agrees with the fifteen
+records to 0.00005 ns against the 0.001 ns tolerance.
+
+**The post-route functional record is not re-minted on this placement.**
+`run_demo.py` runs the as-built netlist under `klt functional-verification`
+with the SDF back-annotated, and the tagged klt 0.10.9 refuses that run
+before the build: the SDF gives `xnor3_1`'s three input-to-output arcs only
+as COND entries Icarus discards, so they would simulate at zero delay in a
+run reported as annotated. The build that minted `2026-12-07-trng-top-post-route-01`
+had no such check, so the earlier records carried that gap unstated. [#1236]
+tracks the SDF generator fix and the re-mint; until it lands the item 7
+functional evidence is the 2026-12-07 record and describes the #866
+placement.
+
+---
+
 ## 1. What ran
 
 | | |
@@ -1628,3 +1692,7 @@ but no longer describe `layout/digital/`'s current artefacts (§1, [#183]).
 [DR-0027]: ../spec/decision-records/DR-0027-digital-facing-trunk-estimates-follow-the-regenerated-geometry.md
 [DR-0028]: ../spec/decision-records/DR-0028-top-edge-legs-are-priced-in-the-sta-interface-load.md
 [DR-0034]: ../spec/decision-records/DR-0034-digital-facing-trunk-estimates-follow-the-stacked-floorplan.md
+[DR-0029]: ../spec/decision-records/DR-0029-digital-latch-up-tie-distance-column-disposition.md
+[#717]: https://github.com/2AMLogic/gf180-trng/issues/717
+[#718]: https://github.com/2AMLogic/gf180-trng/issues/718
+[#1236]: https://github.com/2AMLogic/gf180-trng/issues/1236
