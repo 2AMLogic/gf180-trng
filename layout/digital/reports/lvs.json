@@ -200,7 +200,7 @@
   "device_classes": null,
   "environment": {
     "engine": "klayout",
-    "engine_version": "0.30.14",
+    "engine_version": "0.30.10",
     "netgen_binary": null,
     "layout_sha256": "ad17adb66f664377134abc33edf1c3c544c602849cef4d984653fcd79dd57312",
     "layout_netlist_closure": [
@@ -217,7 +217,7 @@
     "klt_version": "0.10.9",
     "klt_git_commit": "af4268097dde4c1abbd3bc862dd3fa95b6c5e952",
     "klt_reinstall_spec": "klayout-tools==0.10.9",
-    "klayout_version": "0.30.14",
+    "klayout_version": "0.30.10",
     "pdk": {
       "name": "gf180mcuA",
       "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
@@ -227,7 +227,7 @@
       "content_hash": "sha256:ad17adb66f664377134abc33edf1c3c544c602849cef4d984653fcd79dd57312",
       "role": "netlist"
     },
-    "klayout_version_mismatch": false,
+    "klayout_version_mismatch": true,
     "pin_order_sources": [
       {
         "library": "gf180mcu_fd_sc_mcu9t5v0",

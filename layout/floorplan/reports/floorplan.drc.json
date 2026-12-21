@@ -803,7 +803,7 @@
       "klt_version": "0.10.9",
       "klt_git_commit": "af4268097dde4c1abbd3bc862dd3fa95b6c5e952",
       "klt_reinstall_spec": "klayout-tools==0.10.9",
-      "klayout_version": "0.30.14",
+      "klayout_version": "0.30.10",
       "pdk": null,
       "deck": {
         "name": "gf180mcu",
@@ -814,7 +814,7 @@
         "content_hash": "sha256:0eeae574b103963f3712762c4a17fb2680c0205b7707dfd4777751e75dd0972e",
         "role": "layout"
       },
-      "klayout_version_mismatch": false
+      "klayout_version_mismatch": true
     }
   },
   "new_violations_from_composition": {

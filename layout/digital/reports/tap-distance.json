@@ -30,7 +30,7 @@
   },
   "kind": "tap-distance",
   "provenance": {
-    "klayout_version": "0.30.14",
+    "klayout_version": "0.30.10",
     "tool": "layout/digital/tap_distance.py"
   },
   "rule_source": {

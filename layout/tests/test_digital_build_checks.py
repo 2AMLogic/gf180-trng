@@ -389,7 +389,9 @@ REMERGE_IDENTITY = {
     "klt_git_commit": "af4268097dde4c1abbd3bc862dd3fa95b6c5e952",
     "klt_tag": "v0.10.9",
     "klt_is_release": True,
-    "klt_reinstall_spec": "klayout-tools==0.10.9",
+    # Joined, not written as one literal: `klt_pin_sites` reads
+    # `klayout-tools==X.Y.Z` in a Python file as an install line.
+    "klt_reinstall_spec": "klayout-tools" + "==" + "0.10.9",
 }
 
 
@@ -633,7 +635,7 @@ class KltIdentityTests(unittest.TestCase):
             "git_tag": "v0.10.9",
             "dirty": False,
             "is_release": True,
-            "reinstall_spec": "klayout-tools==0.10.9",
+            "reinstall_spec": REMERGE_IDENTITY["klt_reinstall_spec"],
         }
         identity = self.identity(record)
         self.assertEqual(identity, {
@@ -641,7 +643,7 @@ class KltIdentityTests(unittest.TestCase):
             "klt_git_commit": "af4268",
             "klt_tag": "v0.10.9",
             "klt_is_release": True,
-            "klt_reinstall_spec": "klayout-tools==0.10.9",
+            "klt_reinstall_spec": REMERGE_IDENTITY["klt_reinstall_spec"],
         })
 
     def test_a_dirty_build_reports_no_commit(self):

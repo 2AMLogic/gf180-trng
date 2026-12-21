@@ -132,7 +132,7 @@
     "klt_version": "0.10.9",
     "klt_git_commit": "af4268097dde4c1abbd3bc862dd3fa95b6c5e952",
     "klt_reinstall_spec": "klayout-tools==0.10.9",
-    "klayout_version": "0.30.14",
+    "klayout_version": "0.30.10",
     "pdk": null,
     "deck": null,
     "input": {

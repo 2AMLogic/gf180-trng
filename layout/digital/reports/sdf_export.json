@@ -24,6 +24,6 @@
     "icarus_unsupported_cells_dropped_entirely": 41,
     "top_level_interconnect_block_dropped": true
   },
-  "sdf_sha256": "deacc4d230827f5b28b6bf2edf58f951a7ea45ef17ff7da648ceee8efb99f725",
+  "sdf_sha256": "15566db66bc6fadaecfde8e84655cc76c8fb5141fabef5024ea111c5890acb0a",
   "sdf_content_sha256": "562f9cd5ba284481f51582838b1139d36a8ba1096d183faeac718b3b6268ecbb"
 }
