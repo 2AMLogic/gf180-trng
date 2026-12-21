@@ -2,6 +2,17 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-21
+
+- **PR #679**: chore(digital): trim per-gate antenna tables from the committed ERC report
+- **Issue #677** (closed): Trim 10 MB of per-gate tables from the committed digital ERC report
+- **PR #675**: Bump Repo Skills 0.24.3 -> 0.24.7
+
+### 2026-10-20
+
+- **Issue #663** (closed): Remove run_array_liveness_tap_phase.py: finished one-experiment launcher (~600 LOC)
+- **PR #672**: docs(sim): assess retiring the array tap-phase launcher; keep it pending replacement
+
 ### 2026-10-17
 
 - **PR #667**: refactor(signoff): share the klt pex publish pipeline across publishers
