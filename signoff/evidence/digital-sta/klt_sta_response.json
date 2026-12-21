@@ -13,6 +13,7 @@
   "wire_load_model": null,
   "wire_load_mode": null,
   "macros": [],
+  "blackboxed_cells": [],
   "clock_mode": "propagated",
   "clock_targets": {
     "clocks": [
@@ -26,23 +27,33 @@
   "clock_uncertainty": {
     "applied": false
   },
+  "clock_transition": {
+    "applied": false
+  },
+  "timing_derate": {
+    "applied": false
+  },
   "spef_path": null,
   "provenance": {
-    "klt_version": "0.9.1",
-    "klt_git_commit": "4d0d29be4fd991f499d59e783a908082d5e24c56",
-    "klt_reinstall_spec": "klayout-tools==0.9.1",
-    "klayout_version": "0.30.10",
+    "klt_version": "0.10.9",
+    "klt_git_commit": "af4268097dde4c1abbd3bc862dd3fa95b6c5e952",
+    "klt_reinstall_spec": "klayout-tools==0.10.9",
+    "klayout_version": "0.30.14",
     "pdk": {
       "name": "gf180mcuD",
       "source": "search root: ~/.ciel",
       "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
-      "ambiguous_sources": [
-        "search root: ~/.volare"
-      ]
+      "install": {
+        "sha256": "307fa030469edc6d1f7b3b8fa42d10dc41d19525bad49cb26a8572bf45fa4918",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-11-23T06:51:12Z"
+      },
+      "store_layout": "manager_family"
     },
     "deck": null,
     "input": {
-      "content_hash": "sha256:1fcdf262ae772a6d36b615eafd970dd07e77277123ec68659b9aa9c15af3e208",
+      "content_hash": "sha256:36761871644dde6b9ce306b4ba877505144a2f4965291baa5f96cc2645ec6603",
       "role": "layout"
     }
   },
@@ -51,46 +62,59 @@
       "corner": "ss_125C_3v00",
       "interconnect_corner": "min",
       "spef_path": {
-        "path": "layout/.work/digital-sta/klt-sta/trng_top.min.spef",
-        "scope": "repo"
+        "path": null,
+        "scope": "external"
       },
       "engine_log": {
-        "invocation_id": "95d65b83c712444c84c542bd0310b28b",
+        "invocation_id": "abeaadc1b5a34ce6ad8ab2f0e0068ba1",
         "script_name": "sta_trng_top__ss_125C_3v00__min.tcl",
         "script_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/sta_trng_top__ss_125C_3v00__min.tcl",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
-        "script_sha256": "a089341f84ec9668cbc35e340622e10251b6291ebb5ba7210c2af3842ba82eb6",
+        "script_sha256": "a98fa1750843a123696b9e928726cc3c56d779cf8a17e895e68a84b529266749",
         "metrics_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/trng_top__ss_125C_3v00__min_metrics.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
+        },
+        "argv": [
+          "openroad",
+          "-no_init",
+          "-exit",
+          "-metrics",
+          "<external>",
+          "<external>"
+        ],
+        "env_overrides": {
+          "KLT_OPENROAD_INVOCATION_ID": "abeaadc1b5a34ce6ad8ab2f0e0068ba1",
+          "KLT_OPENROAD_CIDFILE": "<external>"
         },
         "outcome": "exited",
         "returncode": 0,
+        "container_id": null,
         "directory": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/95d65b83c712444c84c542bd0310b28b",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stdout_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/95d65b83c712444c84c542bd0310b28b/stdout.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stderr_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/95d65b83c712444c84c542bd0310b28b/stderr.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "metadata_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/95d65b83c712444c84c542bd0310b28b/invocation.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "retention_errors": []
       },
-      "worst_slack_ns": 32.3095,
+      "worst_slack_ns": 32.0725,
       "total_negative_slack_ns": 0,
-      "worst_hold_slack_ns": 2.3707,
+      "worst_hold_slack_ns": 2.36886,
       "total_negative_hold_slack_ns": 0,
-      "fmax_mhz": 56.5275,
+      "fmax_mhz": 55.7801,
       "timing_status": "constrained",
       "constraint_completeness": {
         "status": "incomplete",
@@ -131,15 +155,25 @@
         },
         "sample_limit": 20
       },
+      "liberty_warnings": {
+        "count": 0,
+        "by_code": {
+          "STA-1253": 0,
+          "STA-1311": 0
+        },
+        "sample": [],
+        "sample_limit": 5,
+        "truncated": false
+      },
       "setup_violation_count": 0,
       "hold_violation_count": 0,
       "worst_setup_path": {
         "status": "ok",
         "check_type": "setup",
         "engine_check_role": "setup",
-        "startpoint": "u_interface/_1316_/Q",
-        "endpoint": "u_health_test/_435_/D",
-        "slack_ns": 32.3095,
+        "startpoint": "u_interface/_1319_/Q",
+        "endpoint": "u_conditioner/_398_/D",
+        "slack_ns": 32.07245,
         "consistent_with_aggregate": true,
         "reason": null
       },
@@ -147,14 +181,36 @@
         "status": "ok",
         "check_type": "hold",
         "engine_check_role": "hold",
-        "startpoint": "u_interface/_1210_/Q",
-        "endpoint": "u_interface/_1210_/D",
-        "slack_ns": 2.3707,
+        "startpoint": "u_interface/_1215_/Q",
+        "endpoint": "u_interface/_1215_/D",
+        "slack_ns": 2.36886,
         "consistent_with_aggregate": true,
         "reason": null
       },
-      "clock_skew_ns": 0.08035,
-      "estimated_power_mw": 3.3904,
+      "worst_paths_by_group": {
+        "status": "ok",
+        "reason": null,
+        "setup": [
+          {
+            "check_type": "setup",
+            "engine_check_role": "setup",
+            "startpoint": "u_interface/_1319_/Q",
+            "endpoint": "u_conditioner/_398_/D",
+            "slack_ns": 32.07245
+          }
+        ],
+        "hold": [
+          {
+            "check_type": "hold",
+            "engine_check_role": "hold",
+            "startpoint": "u_interface/_1215_/Q",
+            "endpoint": "u_interface/_1215_/D",
+            "slack_ns": 2.36886
+          }
+        ]
+      },
+      "clock_skew_ns": 0.13102,
+      "estimated_power_mw": 3.4412,
       "power_basis": {
         "activity_source": "engine_default",
         "activity": null,
@@ -162,10 +218,10 @@
         "parasitics": "spef_annotated"
       },
       "spef_annotation": {
-        "nets_annotated": 1413,
-        "nets_total": 1413,
-        "design_nets_annotated": 1413,
-        "design_nets_total": 1447,
+        "nets_annotated": 1414,
+        "nets_total": 1414,
+        "design_nets_annotated": 1414,
+        "design_nets_total": 1442,
         "design_nets_missing_sample": [
           "reg_wdata[10]",
           "reg_wdata[11]",
@@ -194,23 +250,23 @@
         "partially_unannotated_driver_count": 0,
         "floating_driver_count": 28,
         "floating_driver_sample": [
-          "clkload0/ZN",
+          "clkload0/Z",
           "clkload1/ZN",
           "clkload10/ZN",
           "clkload11/ZN",
           "clkload12/ZN",
           "clkload13/ZN",
           "clkload14/ZN",
-          "clkload15/ZN",
+          "clkload15/Z",
           "clkload16/ZN",
           "clkload17/ZN",
           "clkload18/ZN",
-          "clkload19/ZN",
-          "clkload2/ZN",
+          "clkload19/Z",
+          "clkload2/Z",
           "clkload20/ZN",
           "clkload21/ZN",
-          "clkload3/ZN",
-          "clkload4/ZN",
+          "clkload3/Z",
+          "clkload4/Z",
           "clkload5/ZN",
           "clkload6/ZN",
           "clkload7/ZN"
@@ -342,7 +398,7 @@
         "partially_unannotated_driver_sample": [],
         "delay_changed": true,
         "annotation_complete": false,
-        "annotation_warning": "only 1413 of 1447 nets in the linked design are named by this SPEF; report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
+        "annotation_warning": "only 1414 of 1442 nets in the linked design are named by this SPEF (if this SPEF came from `klt extract`, re-run it with `--def-net-names`, `--def-net-connections <routed.def>` and the declared pins (`--def-pins <routed.def>` on a planar deck, or on a FinFET deck such as asap7, where `--def-pins` is refused, `--pins <A,B,...>` listing the routed DEF `PINS` section's names) so net names match the linked design and parasitics attach to pins); report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
       },
       "electrical_checks": {
         "parasitics_source": "spef",
@@ -363,14 +419,30 @@
           "net_count": 0,
           "worst_excess": null,
           "worst_pin": null
+        },
+        "min_pulse_width": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
+        },
+        "min_period": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
         }
       },
       "clock_propagation": {
-        "clock_sinks": 2,
-        "max_network_latency_ns": 2.962981,
+        "clock_sinks": 319,
+        "max_network_latency_ns": 2.973185,
         "clock_sinks_sample": [
-          "u_interface/_1166_/CLK",
-          "u_interface/_1321_/CLK"
+          "u_interface/_1216_/CLK",
+          "u_interface/_1249_/CLK"
         ]
       },
       "sdf": null,
@@ -382,52 +454,66 @@
           "path": null,
           "scope": "external"
         }
-      }
+      },
+      "spef_content_hash": "sha256:b4b76812ec7453fa96abda43d0f177b844f3f73f8084c93bc13c1b8db33175ee"
     },
     {
       "corner": "ss_125C_3v00",
       "interconnect_corner": "nom",
       "spef_path": {
-        "path": "layout/.work/digital-sta/klt-sta/trng_top.nom.spef",
-        "scope": "repo"
+        "path": null,
+        "scope": "external"
       },
       "engine_log": {
-        "invocation_id": "f2aaea8b2d914c2fa064592144107a3d",
+        "invocation_id": "d1a1786c5287457b87471d9fbc628e31",
         "script_name": "sta_trng_top__ss_125C_3v00__nom.tcl",
         "script_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/sta_trng_top__ss_125C_3v00__nom.tcl",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
-        "script_sha256": "e4b7702963047799b0cc3e76fc2bdb83c1e73c9ebb39613beb64c9733ca503c8",
+        "script_sha256": "26e3de05d652a4c9a9b851b9709fdec123df1763170271f4905a231c2f09ab78",
         "metrics_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/trng_top__ss_125C_3v00__nom_metrics.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
+        },
+        "argv": [
+          "openroad",
+          "-no_init",
+          "-exit",
+          "-metrics",
+          "<external>",
+          "<external>"
+        ],
+        "env_overrides": {
+          "KLT_OPENROAD_INVOCATION_ID": "d1a1786c5287457b87471d9fbc628e31",
+          "KLT_OPENROAD_CIDFILE": "<external>"
         },
         "outcome": "exited",
         "returncode": 0,
+        "container_id": null,
         "directory": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/f2aaea8b2d914c2fa064592144107a3d",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stdout_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/f2aaea8b2d914c2fa064592144107a3d/stdout.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stderr_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/f2aaea8b2d914c2fa064592144107a3d/stderr.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "metadata_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/f2aaea8b2d914c2fa064592144107a3d/invocation.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "retention_errors": []
       },
-      "worst_slack_ns": 32.1332,
+      "worst_slack_ns": 31.8495,
       "total_negative_slack_ns": 0,
-      "worst_hold_slack_ns": 2.37855,
+      "worst_hold_slack_ns": 2.37658,
       "total_negative_hold_slack_ns": 0,
-      "fmax_mhz": 55.9699,
+      "fmax_mhz": 55.0948,
       "timing_status": "constrained",
       "constraint_completeness": {
         "status": "incomplete",
@@ -468,15 +554,25 @@
         },
         "sample_limit": 20
       },
+      "liberty_warnings": {
+        "count": 0,
+        "by_code": {
+          "STA-1253": 0,
+          "STA-1311": 0
+        },
+        "sample": [],
+        "sample_limit": 5,
+        "truncated": false
+      },
       "setup_violation_count": 0,
       "hold_violation_count": 0,
       "worst_setup_path": {
         "status": "ok",
         "check_type": "setup",
         "engine_check_role": "setup",
-        "startpoint": "u_interface/_1316_/Q",
-        "endpoint": "u_health_test/_435_/D",
-        "slack_ns": 32.13324,
+        "startpoint": "u_interface/_1319_/Q",
+        "endpoint": "u_conditioner/_398_/D",
+        "slack_ns": 31.84946,
         "consistent_with_aggregate": true,
         "reason": null
       },
@@ -484,14 +580,36 @@
         "status": "ok",
         "check_type": "hold",
         "engine_check_role": "hold",
-        "startpoint": "u_interface/_1210_/Q",
-        "endpoint": "u_interface/_1210_/D",
-        "slack_ns": 2.37855,
+        "startpoint": "u_interface/_1215_/Q",
+        "endpoint": "u_interface/_1215_/D",
+        "slack_ns": 2.37658,
         "consistent_with_aggregate": true,
         "reason": null
       },
-      "clock_skew_ns": 0.09657,
-      "estimated_power_mw": 3.4267,
+      "worst_paths_by_group": {
+        "status": "ok",
+        "reason": null,
+        "setup": [
+          {
+            "check_type": "setup",
+            "engine_check_role": "setup",
+            "startpoint": "u_interface/_1319_/Q",
+            "endpoint": "u_conditioner/_398_/D",
+            "slack_ns": 31.84946
+          }
+        ],
+        "hold": [
+          {
+            "check_type": "hold",
+            "engine_check_role": "hold",
+            "startpoint": "u_interface/_1215_/Q",
+            "endpoint": "u_interface/_1215_/D",
+            "slack_ns": 2.37658
+          }
+        ]
+      },
+      "clock_skew_ns": 0.1458,
+      "estimated_power_mw": 3.4784,
       "power_basis": {
         "activity_source": "engine_default",
         "activity": null,
@@ -499,10 +617,10 @@
         "parasitics": "spef_annotated"
       },
       "spef_annotation": {
-        "nets_annotated": 1413,
-        "nets_total": 1413,
-        "design_nets_annotated": 1413,
-        "design_nets_total": 1447,
+        "nets_annotated": 1414,
+        "nets_total": 1414,
+        "design_nets_annotated": 1414,
+        "design_nets_total": 1442,
         "design_nets_missing_sample": [
           "reg_wdata[10]",
           "reg_wdata[11]",
@@ -531,23 +649,23 @@
         "partially_unannotated_driver_count": 0,
         "floating_driver_count": 28,
         "floating_driver_sample": [
-          "clkload0/ZN",
+          "clkload0/Z",
           "clkload1/ZN",
           "clkload10/ZN",
           "clkload11/ZN",
           "clkload12/ZN",
           "clkload13/ZN",
           "clkload14/ZN",
-          "clkload15/ZN",
+          "clkload15/Z",
           "clkload16/ZN",
           "clkload17/ZN",
           "clkload18/ZN",
-          "clkload19/ZN",
-          "clkload2/ZN",
+          "clkload19/Z",
+          "clkload2/Z",
           "clkload20/ZN",
           "clkload21/ZN",
-          "clkload3/ZN",
-          "clkload4/ZN",
+          "clkload3/Z",
+          "clkload4/Z",
           "clkload5/ZN",
           "clkload6/ZN",
           "clkload7/ZN"
@@ -679,7 +797,7 @@
         "partially_unannotated_driver_sample": [],
         "delay_changed": true,
         "annotation_complete": false,
-        "annotation_warning": "only 1413 of 1447 nets in the linked design are named by this SPEF; report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
+        "annotation_warning": "only 1414 of 1442 nets in the linked design are named by this SPEF (if this SPEF came from `klt extract`, re-run it with `--def-net-names`, `--def-net-connections <routed.def>` and the declared pins (`--def-pins <routed.def>` on a planar deck, or on a FinFET deck such as asap7, where `--def-pins` is refused, `--pins <A,B,...>` listing the routed DEF `PINS` section's names) so net names match the linked design and parasitics attach to pins); report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
       },
       "electrical_checks": {
         "parasitics_source": "spef",
@@ -700,14 +818,30 @@
           "net_count": 0,
           "worst_excess": null,
           "worst_pin": null
+        },
+        "min_pulse_width": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
+        },
+        "min_period": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
         }
       },
       "clock_propagation": {
-        "clock_sinks": 2,
-        "max_network_latency_ns": 3.052159,
+        "clock_sinks": 319,
+        "max_network_latency_ns": 3.058533,
         "clock_sinks_sample": [
-          "u_interface/_1170_/CLK",
-          "u_interface/_1321_/CLK"
+          "u_interface/_1216_/CLK",
+          "u_interface/_1318_/CLK"
         ]
       },
       "sdf": null,
@@ -719,52 +853,66 @@
           "path": null,
           "scope": "external"
         }
-      }
+      },
+      "spef_content_hash": "sha256:a70c7c4da15a8a68dfaae6c7279e2553a5737e8f4dd2bbb356480d5b4f1b1f93"
     },
     {
       "corner": "ss_125C_3v00",
       "interconnect_corner": "max",
       "spef_path": {
-        "path": "layout/.work/digital-sta/klt-sta/trng_top.max.spef",
-        "scope": "repo"
+        "path": null,
+        "scope": "external"
       },
       "engine_log": {
-        "invocation_id": "8071159ae2c8492d96b9563c5e589a22",
+        "invocation_id": "065775aee84d4df9827bb02195539c6a",
         "script_name": "sta_trng_top__ss_125C_3v00__max.tcl",
         "script_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/sta_trng_top__ss_125C_3v00__max.tcl",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
-        "script_sha256": "2170a11e2014a6cfb508288d4229969057b946727bd15303431bd6c89cf326ca",
+        "script_sha256": "c40e921f9d6680aea7341ecfed94d0e3b7fa032ddb02c6325c3edb352cb19dd7",
         "metrics_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/trng_top__ss_125C_3v00__max_metrics.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
+        },
+        "argv": [
+          "openroad",
+          "-no_init",
+          "-exit",
+          "-metrics",
+          "<external>",
+          "<external>"
+        ],
+        "env_overrides": {
+          "KLT_OPENROAD_INVOCATION_ID": "065775aee84d4df9827bb02195539c6a",
+          "KLT_OPENROAD_CIDFILE": "<external>"
         },
         "outcome": "exited",
         "returncode": 0,
+        "container_id": null,
         "directory": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/8071159ae2c8492d96b9563c5e589a22",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stdout_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/8071159ae2c8492d96b9563c5e589a22/stdout.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stderr_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/8071159ae2c8492d96b9563c5e589a22/stderr.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "metadata_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/8071159ae2c8492d96b9563c5e589a22/invocation.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "retention_errors": []
       },
-      "worst_slack_ns": 31.9072,
+      "worst_slack_ns": 31.5853,
       "total_negative_slack_ns": 0,
-      "worst_hold_slack_ns": 2.38681,
+      "worst_hold_slack_ns": 2.386,
       "total_negative_hold_slack_ns": 0,
-      "fmax_mhz": 55.2707,
+      "fmax_mhz": 54.3045,
       "timing_status": "constrained",
       "constraint_completeness": {
         "status": "incomplete",
@@ -805,15 +953,25 @@
         },
         "sample_limit": 20
       },
+      "liberty_warnings": {
+        "count": 0,
+        "by_code": {
+          "STA-1253": 0,
+          "STA-1311": 0
+        },
+        "sample": [],
+        "sample_limit": 5,
+        "truncated": false
+      },
       "setup_violation_count": 0,
       "hold_violation_count": 0,
       "worst_setup_path": {
         "status": "ok",
         "check_type": "setup",
         "engine_check_role": "setup",
-        "startpoint": "u_interface/_1316_/Q",
-        "endpoint": "u_health_test/_435_/D",
-        "slack_ns": 31.90721,
+        "startpoint": "u_interface/_1319_/Q",
+        "endpoint": "u_conditioner/_398_/D",
+        "slack_ns": 31.58532,
         "consistent_with_aggregate": true,
         "reason": null
       },
@@ -821,14 +979,36 @@
         "status": "ok",
         "check_type": "hold",
         "engine_check_role": "hold",
-        "startpoint": "u_interface/_1214_/Q",
-        "endpoint": "u_interface/_1214_/D",
-        "slack_ns": 2.38681,
+        "startpoint": "u_interface/_1215_/Q",
+        "endpoint": "u_interface/_1215_/D",
+        "slack_ns": 2.386,
         "consistent_with_aggregate": true,
         "reason": null
       },
-      "clock_skew_ns": 0.1131,
-      "estimated_power_mw": 3.4713,
+      "worst_paths_by_group": {
+        "status": "ok",
+        "reason": null,
+        "setup": [
+          {
+            "check_type": "setup",
+            "engine_check_role": "setup",
+            "startpoint": "u_interface/_1319_/Q",
+            "endpoint": "u_conditioner/_398_/D",
+            "slack_ns": 31.58532
+          }
+        ],
+        "hold": [
+          {
+            "check_type": "hold",
+            "engine_check_role": "hold",
+            "startpoint": "u_interface/_1215_/Q",
+            "endpoint": "u_interface/_1215_/D",
+            "slack_ns": 2.386
+          }
+        ]
+      },
+      "clock_skew_ns": 0.16137,
+      "estimated_power_mw": 3.5245,
       "power_basis": {
         "activity_source": "engine_default",
         "activity": null,
@@ -836,10 +1016,10 @@
         "parasitics": "spef_annotated"
       },
       "spef_annotation": {
-        "nets_annotated": 1413,
-        "nets_total": 1413,
-        "design_nets_annotated": 1413,
-        "design_nets_total": 1447,
+        "nets_annotated": 1414,
+        "nets_total": 1414,
+        "design_nets_annotated": 1414,
+        "design_nets_total": 1442,
         "design_nets_missing_sample": [
           "reg_wdata[10]",
           "reg_wdata[11]",
@@ -868,23 +1048,23 @@
         "partially_unannotated_driver_count": 0,
         "floating_driver_count": 28,
         "floating_driver_sample": [
-          "clkload0/ZN",
+          "clkload0/Z",
           "clkload1/ZN",
           "clkload10/ZN",
           "clkload11/ZN",
           "clkload12/ZN",
           "clkload13/ZN",
           "clkload14/ZN",
-          "clkload15/ZN",
+          "clkload15/Z",
           "clkload16/ZN",
           "clkload17/ZN",
           "clkload18/ZN",
-          "clkload19/ZN",
-          "clkload2/ZN",
+          "clkload19/Z",
+          "clkload2/Z",
           "clkload20/ZN",
           "clkload21/ZN",
-          "clkload3/ZN",
-          "clkload4/ZN",
+          "clkload3/Z",
+          "clkload4/Z",
           "clkload5/ZN",
           "clkload6/ZN",
           "clkload7/ZN"
@@ -1016,7 +1196,7 @@
         "partially_unannotated_driver_sample": [],
         "delay_changed": true,
         "annotation_complete": false,
-        "annotation_warning": "only 1413 of 1447 nets in the linked design are named by this SPEF; report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
+        "annotation_warning": "only 1414 of 1442 nets in the linked design are named by this SPEF (if this SPEF came from `klt extract`, re-run it with `--def-net-names`, `--def-net-connections <routed.def>` and the declared pins (`--def-pins <routed.def>` on a planar deck, or on a FinFET deck such as asap7, where `--def-pins` is refused, `--pins <A,B,...>` listing the routed DEF `PINS` section's names) so net names match the linked design and parasitics attach to pins); report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
       },
       "electrical_checks": {
         "parasitics_source": "spef",
@@ -1037,14 +1217,30 @@
           "net_count": 0,
           "worst_excess": null,
           "worst_pin": null
+        },
+        "min_pulse_width": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
+        },
+        "min_period": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
         }
       },
       "clock_propagation": {
-        "clock_sinks": 2,
-        "max_network_latency_ns": 3.159536,
+        "clock_sinks": 319,
+        "max_network_latency_ns": 3.16324,
         "clock_sinks_sample": [
-          "u_interface/_1170_/CLK",
-          "u_interface/_1321_/CLK"
+          "u_interface/_1216_/CLK",
+          "u_interface/_1318_/CLK"
         ]
       },
       "sdf": null,
@@ -1056,52 +1252,66 @@
           "path": null,
           "scope": "external"
         }
-      }
+      },
+      "spef_content_hash": "sha256:961ec1eb88085ce3c9433bf209f96971499da6cb86a0f06fcaa7c0bbd5e4f92f"
     },
     {
       "corner": "ss_n40C_3v00",
       "interconnect_corner": "min",
       "spef_path": {
-        "path": "layout/.work/digital-sta/klt-sta/trng_top.min.spef",
-        "scope": "repo"
+        "path": null,
+        "scope": "external"
       },
       "engine_log": {
-        "invocation_id": "6275e8ba28fa4c458d940d35c11e9487",
+        "invocation_id": "0af368f767b94bebbc271e019c8b64f8",
         "script_name": "sta_trng_top__ss_n40C_3v00__min.tcl",
         "script_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/sta_trng_top__ss_n40C_3v00__min.tcl",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
-        "script_sha256": "66a9a2ed29d91b328ecbe8321e6018430bd26b1a84d7d5276d6d07b5a40d35d5",
+        "script_sha256": "8dd7874d203f3d0fad1e5819aff17ada6bea9c4a21c1282bfabefda77b9c5bea",
         "metrics_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/trng_top__ss_n40C_3v00__min_metrics.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
+        },
+        "argv": [
+          "openroad",
+          "-no_init",
+          "-exit",
+          "-metrics",
+          "<external>",
+          "<external>"
+        ],
+        "env_overrides": {
+          "KLT_OPENROAD_INVOCATION_ID": "0af368f767b94bebbc271e019c8b64f8",
+          "KLT_OPENROAD_CIDFILE": "<external>"
         },
         "outcome": "exited",
         "returncode": 0,
+        "container_id": null,
         "directory": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/6275e8ba28fa4c458d940d35c11e9487",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stdout_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/6275e8ba28fa4c458d940d35c11e9487/stdout.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stderr_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/6275e8ba28fa4c458d940d35c11e9487/stderr.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "metadata_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/6275e8ba28fa4c458d940d35c11e9487/invocation.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "retention_errors": []
       },
-      "worst_slack_ns": 38.0225,
+      "worst_slack_ns": 37.6611,
       "total_negative_slack_ns": 0,
-      "worst_hold_slack_ns": 1.64925,
+      "worst_hold_slack_ns": 1.64779,
       "total_negative_hold_slack_ns": 0,
-      "fmax_mhz": 83.49,
+      "fmax_mhz": 81.0446,
       "timing_status": "constrained",
       "constraint_completeness": {
         "status": "incomplete",
@@ -1142,15 +1352,25 @@
         },
         "sample_limit": 20
       },
+      "liberty_warnings": {
+        "count": 0,
+        "by_code": {
+          "STA-1253": 0,
+          "STA-1311": 0
+        },
+        "sample": [],
+        "sample_limit": 5,
+        "truncated": false
+      },
       "setup_violation_count": 0,
       "hold_violation_count": 0,
       "worst_setup_path": {
         "status": "ok",
         "check_type": "setup",
         "engine_check_role": "setup",
-        "startpoint": "u_interface/_1316_/Q",
-        "endpoint": "u_health_test/_435_/D",
-        "slack_ns": 38.02252,
+        "startpoint": "u_interface/_1320_/Q",
+        "endpoint": "u_conditioner/_398_/D",
+        "slack_ns": 37.66111,
         "consistent_with_aggregate": true,
         "reason": null
       },
@@ -1158,14 +1378,36 @@
         "status": "ok",
         "check_type": "hold",
         "engine_check_role": "hold",
-        "startpoint": "u_interface/_1214_/Q",
-        "endpoint": "u_interface/_1214_/D",
-        "slack_ns": 1.64925,
+        "startpoint": "u_interface/_1215_/Q",
+        "endpoint": "u_interface/_1215_/D",
+        "slack_ns": 1.64779,
         "consistent_with_aggregate": true,
         "reason": null
       },
-      "clock_skew_ns": 0.05816,
-      "estimated_power_mw": 3.2051,
+      "worst_paths_by_group": {
+        "status": "ok",
+        "reason": null,
+        "setup": [
+          {
+            "check_type": "setup",
+            "engine_check_role": "setup",
+            "startpoint": "u_interface/_1320_/Q",
+            "endpoint": "u_conditioner/_398_/D",
+            "slack_ns": 37.66111
+          }
+        ],
+        "hold": [
+          {
+            "check_type": "hold",
+            "engine_check_role": "hold",
+            "startpoint": "u_interface/_1215_/Q",
+            "endpoint": "u_interface/_1215_/D",
+            "slack_ns": 1.64779
+          }
+        ]
+      },
+      "clock_skew_ns": 0.09472,
+      "estimated_power_mw": 3.2502,
       "power_basis": {
         "activity_source": "engine_default",
         "activity": null,
@@ -1173,10 +1415,10 @@
         "parasitics": "spef_annotated"
       },
       "spef_annotation": {
-        "nets_annotated": 1413,
-        "nets_total": 1413,
-        "design_nets_annotated": 1413,
-        "design_nets_total": 1447,
+        "nets_annotated": 1414,
+        "nets_total": 1414,
+        "design_nets_annotated": 1414,
+        "design_nets_total": 1442,
         "design_nets_missing_sample": [
           "reg_wdata[10]",
           "reg_wdata[11]",
@@ -1205,23 +1447,23 @@
         "partially_unannotated_driver_count": 0,
         "floating_driver_count": 28,
         "floating_driver_sample": [
-          "clkload0/ZN",
+          "clkload0/Z",
           "clkload1/ZN",
           "clkload10/ZN",
           "clkload11/ZN",
           "clkload12/ZN",
           "clkload13/ZN",
           "clkload14/ZN",
-          "clkload15/ZN",
+          "clkload15/Z",
           "clkload16/ZN",
           "clkload17/ZN",
           "clkload18/ZN",
-          "clkload19/ZN",
-          "clkload2/ZN",
+          "clkload19/Z",
+          "clkload2/Z",
           "clkload20/ZN",
           "clkload21/ZN",
-          "clkload3/ZN",
-          "clkload4/ZN",
+          "clkload3/Z",
+          "clkload4/Z",
           "clkload5/ZN",
           "clkload6/ZN",
           "clkload7/ZN"
@@ -1353,7 +1595,7 @@
         "partially_unannotated_driver_sample": [],
         "delay_changed": true,
         "annotation_complete": false,
-        "annotation_warning": "only 1413 of 1447 nets in the linked design are named by this SPEF; report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
+        "annotation_warning": "only 1414 of 1442 nets in the linked design are named by this SPEF (if this SPEF came from `klt extract`, re-run it with `--def-net-names`, `--def-net-connections <routed.def>` and the declared pins (`--def-pins <routed.def>` on a planar deck, or on a FinFET deck such as asap7, where `--def-pins` is refused, `--pins <A,B,...>` listing the routed DEF `PINS` section's names) so net names match the linked design and parasitics attach to pins); report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
       },
       "electrical_checks": {
         "parasitics_source": "spef",
@@ -1374,14 +1616,31 @@
           "net_count": 0,
           "worst_excess": null,
           "worst_pin": null
+        },
+        "min_pulse_width": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
+        },
+        "min_period": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
         }
       },
       "clock_propagation": {
-        "clock_sinks": 2,
-        "max_network_latency_ns": 2.123222,
+        "clock_sinks": 319,
+        "max_network_latency_ns": 2.129944,
         "clock_sinks_sample": [
-          "u_interface/_1166_/CLK",
-          "u_interface/_1321_/CLK"
+          "u_interface/_1216_/CLK",
+          "u_interface/_1318_/CLK",
+          "u_interface/_1249_/CLK"
         ]
       },
       "sdf": null,
@@ -1393,52 +1652,66 @@
           "path": null,
           "scope": "external"
         }
-      }
+      },
+      "spef_content_hash": "sha256:b4b76812ec7453fa96abda43d0f177b844f3f73f8084c93bc13c1b8db33175ee"
     },
     {
       "corner": "ss_n40C_3v00",
       "interconnect_corner": "nom",
       "spef_path": {
-        "path": "layout/.work/digital-sta/klt-sta/trng_top.nom.spef",
-        "scope": "repo"
+        "path": null,
+        "scope": "external"
       },
       "engine_log": {
-        "invocation_id": "a1e7526e54794f029ee9bb8e8ed1442f",
+        "invocation_id": "ae39fa78259e4cdcb650bd22f1a39361",
         "script_name": "sta_trng_top__ss_n40C_3v00__nom.tcl",
         "script_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/sta_trng_top__ss_n40C_3v00__nom.tcl",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
-        "script_sha256": "62d6c4d948e15788988e02bec99ba8dfbce6daa18a7620e2a44dc57a2667c802",
+        "script_sha256": "369ba3e845d2edd874a66399db6be85c93b39089b55bedcb89bc11db7e175818",
         "metrics_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/trng_top__ss_n40C_3v00__nom_metrics.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
+        },
+        "argv": [
+          "openroad",
+          "-no_init",
+          "-exit",
+          "-metrics",
+          "<external>",
+          "<external>"
+        ],
+        "env_overrides": {
+          "KLT_OPENROAD_INVOCATION_ID": "ae39fa78259e4cdcb650bd22f1a39361",
+          "KLT_OPENROAD_CIDFILE": "<external>"
         },
         "outcome": "exited",
         "returncode": 0,
+        "container_id": null,
         "directory": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/a1e7526e54794f029ee9bb8e8ed1442f",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stdout_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/a1e7526e54794f029ee9bb8e8ed1442f/stdout.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stderr_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/a1e7526e54794f029ee9bb8e8ed1442f/stderr.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "metadata_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/a1e7526e54794f029ee9bb8e8ed1442f/invocation.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "retention_errors": []
       },
-      "worst_slack_ns": 37.8891,
+      "worst_slack_ns": 37.5075,
       "total_negative_slack_ns": 0,
-      "worst_hold_slack_ns": 1.65465,
+      "worst_hold_slack_ns": 1.65355,
       "total_negative_hold_slack_ns": 0,
-      "fmax_mhz": 82.5701,
+      "fmax_mhz": 80.0482,
       "timing_status": "constrained",
       "constraint_completeness": {
         "status": "incomplete",
@@ -1479,15 +1752,25 @@
         },
         "sample_limit": 20
       },
+      "liberty_warnings": {
+        "count": 0,
+        "by_code": {
+          "STA-1253": 0,
+          "STA-1311": 0
+        },
+        "sample": [],
+        "sample_limit": 5,
+        "truncated": false
+      },
       "setup_violation_count": 0,
       "hold_violation_count": 0,
       "worst_setup_path": {
         "status": "ok",
         "check_type": "setup",
         "engine_check_role": "setup",
-        "startpoint": "u_interface/_1316_/Q",
-        "endpoint": "u_health_test/_435_/D",
-        "slack_ns": 37.88908,
+        "startpoint": "u_interface/_1320_/Q",
+        "endpoint": "u_conditioner/_398_/D",
+        "slack_ns": 37.50753,
         "consistent_with_aggregate": true,
         "reason": null
       },
@@ -1495,14 +1778,36 @@
         "status": "ok",
         "check_type": "hold",
         "engine_check_role": "hold",
-        "startpoint": "u_interface/_1214_/Q",
-        "endpoint": "u_interface/_1214_/D",
-        "slack_ns": 1.65465,
+        "startpoint": "u_interface/_1215_/Q",
+        "endpoint": "u_interface/_1215_/D",
+        "slack_ns": 1.65355,
         "consistent_with_aggregate": true,
         "reason": null
       },
-      "clock_skew_ns": 0.06991,
-      "estimated_power_mw": 3.2394,
+      "worst_paths_by_group": {
+        "status": "ok",
+        "reason": null,
+        "setup": [
+          {
+            "check_type": "setup",
+            "engine_check_role": "setup",
+            "startpoint": "u_interface/_1320_/Q",
+            "endpoint": "u_conditioner/_398_/D",
+            "slack_ns": 37.50753
+          }
+        ],
+        "hold": [
+          {
+            "check_type": "hold",
+            "engine_check_role": "hold",
+            "startpoint": "u_interface/_1215_/Q",
+            "endpoint": "u_interface/_1215_/D",
+            "slack_ns": 1.65355
+          }
+        ]
+      },
+      "clock_skew_ns": 0.10539,
+      "estimated_power_mw": 3.2854,
       "power_basis": {
         "activity_source": "engine_default",
         "activity": null,
@@ -1510,10 +1815,10 @@
         "parasitics": "spef_annotated"
       },
       "spef_annotation": {
-        "nets_annotated": 1413,
-        "nets_total": 1413,
-        "design_nets_annotated": 1413,
-        "design_nets_total": 1447,
+        "nets_annotated": 1414,
+        "nets_total": 1414,
+        "design_nets_annotated": 1414,
+        "design_nets_total": 1442,
         "design_nets_missing_sample": [
           "reg_wdata[10]",
           "reg_wdata[11]",
@@ -1542,23 +1847,23 @@
         "partially_unannotated_driver_count": 0,
         "floating_driver_count": 28,
         "floating_driver_sample": [
-          "clkload0/ZN",
+          "clkload0/Z",
           "clkload1/ZN",
           "clkload10/ZN",
           "clkload11/ZN",
           "clkload12/ZN",
           "clkload13/ZN",
           "clkload14/ZN",
-          "clkload15/ZN",
+          "clkload15/Z",
           "clkload16/ZN",
           "clkload17/ZN",
           "clkload18/ZN",
-          "clkload19/ZN",
-          "clkload2/ZN",
+          "clkload19/Z",
+          "clkload2/Z",
           "clkload20/ZN",
           "clkload21/ZN",
-          "clkload3/ZN",
-          "clkload4/ZN",
+          "clkload3/Z",
+          "clkload4/Z",
           "clkload5/ZN",
           "clkload6/ZN",
           "clkload7/ZN"
@@ -1690,7 +1995,7 @@
         "partially_unannotated_driver_sample": [],
         "delay_changed": true,
         "annotation_complete": false,
-        "annotation_warning": "only 1413 of 1447 nets in the linked design are named by this SPEF; report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
+        "annotation_warning": "only 1414 of 1442 nets in the linked design are named by this SPEF (if this SPEF came from `klt extract`, re-run it with `--def-net-names`, `--def-net-connections <routed.def>` and the declared pins (`--def-pins <routed.def>` on a planar deck, or on a FinFET deck such as asap7, where `--def-pins` is refused, `--pins <A,B,...>` listing the routed DEF `PINS` section's names) so net names match the linked design and parasitics attach to pins); report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
       },
       "electrical_checks": {
         "parasitics_source": "spef",
@@ -1711,14 +2016,30 @@
           "net_count": 0,
           "worst_excess": null,
           "worst_pin": null
+        },
+        "min_pulse_width": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
+        },
+        "min_period": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
         }
       },
       "clock_propagation": {
-        "clock_sinks": 2,
-        "max_network_latency_ns": 2.189394,
+        "clock_sinks": 319,
+        "max_network_latency_ns": 2.193302,
         "clock_sinks_sample": [
-          "u_interface/_1170_/CLK",
-          "u_interface/_1321_/CLK"
+          "u_interface/_1216_/CLK",
+          "u_interface/_1318_/CLK"
         ]
       },
       "sdf": null,
@@ -1730,52 +2051,66 @@
           "path": null,
           "scope": "external"
         }
-      }
+      },
+      "spef_content_hash": "sha256:a70c7c4da15a8a68dfaae6c7279e2553a5737e8f4dd2bbb356480d5b4f1b1f93"
     },
     {
       "corner": "ss_n40C_3v00",
       "interconnect_corner": "max",
       "spef_path": {
-        "path": "layout/.work/digital-sta/klt-sta/trng_top.max.spef",
-        "scope": "repo"
+        "path": null,
+        "scope": "external"
       },
       "engine_log": {
-        "invocation_id": "1099c61dee88461eabab9f8b1083da44",
+        "invocation_id": "0e2548f719c24f5998b7cc8673122e7c",
         "script_name": "sta_trng_top__ss_n40C_3v00__max.tcl",
         "script_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/sta_trng_top__ss_n40C_3v00__max.tcl",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
-        "script_sha256": "aea794f165280224c9e6af759b2041216eaee9ae32f7f63e82f0fde8ffd1ce28",
+        "script_sha256": "7ac6e7233e320bff8352cea5a9a8b397e922d6a7976637b13f448f6c3982a07a",
         "metrics_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/trng_top__ss_n40C_3v00__max_metrics.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
+        },
+        "argv": [
+          "openroad",
+          "-no_init",
+          "-exit",
+          "-metrics",
+          "<external>",
+          "<external>"
+        ],
+        "env_overrides": {
+          "KLT_OPENROAD_INVOCATION_ID": "0e2548f719c24f5998b7cc8673122e7c",
+          "KLT_OPENROAD_CIDFILE": "<external>"
         },
         "outcome": "exited",
         "returncode": 0,
+        "container_id": null,
         "directory": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/1099c61dee88461eabab9f8b1083da44",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stdout_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/1099c61dee88461eabab9f8b1083da44/stdout.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stderr_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/1099c61dee88461eabab9f8b1083da44/stderr.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "metadata_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/1099c61dee88461eabab9f8b1083da44/invocation.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "retention_errors": []
       },
-      "worst_slack_ns": 37.7238,
+      "worst_slack_ns": 37.3252,
       "total_negative_slack_ns": 0,
-      "worst_hold_slack_ns": 1.66106,
+      "worst_hold_slack_ns": 1.66058,
       "total_negative_hold_slack_ns": 0,
-      "fmax_mhz": 81.4585,
+      "fmax_mhz": 78.897,
       "timing_status": "constrained",
       "constraint_completeness": {
         "status": "incomplete",
@@ -1816,15 +2151,25 @@
         },
         "sample_limit": 20
       },
+      "liberty_warnings": {
+        "count": 0,
+        "by_code": {
+          "STA-1253": 0,
+          "STA-1311": 0
+        },
+        "sample": [],
+        "sample_limit": 5,
+        "truncated": false
+      },
       "setup_violation_count": 0,
       "hold_violation_count": 0,
       "worst_setup_path": {
         "status": "ok",
         "check_type": "setup",
         "engine_check_role": "setup",
-        "startpoint": "u_interface/_1316_/Q",
-        "endpoint": "u_health_test/_435_/D",
-        "slack_ns": 37.7238,
+        "startpoint": "u_interface/_1320_/Q",
+        "endpoint": "u_conditioner/_398_/D",
+        "slack_ns": 37.32524,
         "consistent_with_aggregate": true,
         "reason": null
       },
@@ -1832,14 +2177,36 @@
         "status": "ok",
         "check_type": "hold",
         "engine_check_role": "hold",
-        "startpoint": "u_interface/_1210_/Q",
-        "endpoint": "u_interface/_1210_/D",
-        "slack_ns": 1.66106,
+        "startpoint": "u_interface/_1215_/Q",
+        "endpoint": "u_interface/_1215_/D",
+        "slack_ns": 1.66058,
         "consistent_with_aggregate": true,
         "reason": null
       },
-      "clock_skew_ns": 0.08393,
-      "estimated_power_mw": 3.2816,
+      "worst_paths_by_group": {
+        "status": "ok",
+        "reason": null,
+        "setup": [
+          {
+            "check_type": "setup",
+            "engine_check_role": "setup",
+            "startpoint": "u_interface/_1320_/Q",
+            "endpoint": "u_conditioner/_398_/D",
+            "slack_ns": 37.32524
+          }
+        ],
+        "hold": [
+          {
+            "check_type": "hold",
+            "engine_check_role": "hold",
+            "startpoint": "u_interface/_1215_/Q",
+            "endpoint": "u_interface/_1215_/D",
+            "slack_ns": 1.66058
+          }
+        ]
+      },
+      "clock_skew_ns": 0.11844,
+      "estimated_power_mw": 3.329,
       "power_basis": {
         "activity_source": "engine_default",
         "activity": null,
@@ -1847,10 +2214,10 @@
         "parasitics": "spef_annotated"
       },
       "spef_annotation": {
-        "nets_annotated": 1413,
-        "nets_total": 1413,
-        "design_nets_annotated": 1413,
-        "design_nets_total": 1447,
+        "nets_annotated": 1414,
+        "nets_total": 1414,
+        "design_nets_annotated": 1414,
+        "design_nets_total": 1442,
         "design_nets_missing_sample": [
           "reg_wdata[10]",
           "reg_wdata[11]",
@@ -1879,23 +2246,23 @@
         "partially_unannotated_driver_count": 0,
         "floating_driver_count": 28,
         "floating_driver_sample": [
-          "clkload0/ZN",
+          "clkload0/Z",
           "clkload1/ZN",
           "clkload10/ZN",
           "clkload11/ZN",
           "clkload12/ZN",
           "clkload13/ZN",
           "clkload14/ZN",
-          "clkload15/ZN",
+          "clkload15/Z",
           "clkload16/ZN",
           "clkload17/ZN",
           "clkload18/ZN",
-          "clkload19/ZN",
-          "clkload2/ZN",
+          "clkload19/Z",
+          "clkload2/Z",
           "clkload20/ZN",
           "clkload21/ZN",
-          "clkload3/ZN",
-          "clkload4/ZN",
+          "clkload3/Z",
+          "clkload4/Z",
           "clkload5/ZN",
           "clkload6/ZN",
           "clkload7/ZN"
@@ -2027,7 +2394,7 @@
         "partially_unannotated_driver_sample": [],
         "delay_changed": true,
         "annotation_complete": false,
-        "annotation_warning": "only 1413 of 1447 nets in the linked design are named by this SPEF; report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
+        "annotation_warning": "only 1414 of 1442 nets in the linked design are named by this SPEF (if this SPEF came from `klt extract`, re-run it with `--def-net-names`, `--def-net-connections <routed.def>` and the declared pins (`--def-pins <routed.def>` on a planar deck, or on a FinFET deck such as asap7, where `--def-pins` is refused, `--pins <A,B,...>` listing the routed DEF `PINS` section's names) so net names match the linked design and parasitics attach to pins); report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
       },
       "electrical_checks": {
         "parasitics_source": "spef",
@@ -2048,14 +2415,30 @@
           "net_count": 0,
           "worst_excess": null,
           "worst_pin": null
+        },
+        "min_pulse_width": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
+        },
+        "min_period": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
         }
       },
       "clock_propagation": {
-        "clock_sinks": 2,
-        "max_network_latency_ns": 2.271764,
+        "clock_sinks": 319,
+        "max_network_latency_ns": 2.272986,
         "clock_sinks_sample": [
-          "u_interface/_1170_/CLK",
-          "u_interface/_1321_/CLK"
+          "u_interface/_1216_/CLK",
+          "u_interface/_1318_/CLK"
         ]
       },
       "sdf": null,
@@ -2067,52 +2450,66 @@
           "path": null,
           "scope": "external"
         }
-      }
+      },
+      "spef_content_hash": "sha256:961ec1eb88085ce3c9433bf209f96971499da6cb86a0f06fcaa7c0bbd5e4f92f"
     },
     {
       "corner": "tt_025C_3v30",
       "interconnect_corner": "min",
       "spef_path": {
-        "path": "layout/.work/digital-sta/klt-sta/trng_top.min.spef",
-        "scope": "repo"
+        "path": null,
+        "scope": "external"
       },
       "engine_log": {
-        "invocation_id": "3067c05203b34c878588a35d36949c33",
+        "invocation_id": "8753cfa46d0944b2966c23067da31ad3",
         "script_name": "sta_trng_top__tt_025C_3v30__min.tcl",
         "script_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/sta_trng_top__tt_025C_3v30__min.tcl",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
-        "script_sha256": "194dd819221deb4bef449e0f9c2070b481b89ddf814f44e5fbba5309ba21b3ab",
+        "script_sha256": "f597f9566009e06d0461dbfb0c8a9e7f88d908c8d2585c7addcdc9ec23aba87a",
         "metrics_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/trng_top__tt_025C_3v30__min_metrics.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
+        },
+        "argv": [
+          "openroad",
+          "-no_init",
+          "-exit",
+          "-metrics",
+          "<external>",
+          "<external>"
+        ],
+        "env_overrides": {
+          "KLT_OPENROAD_INVOCATION_ID": "8753cfa46d0944b2966c23067da31ad3",
+          "KLT_OPENROAD_CIDFILE": "<external>"
         },
         "outcome": "exited",
         "returncode": 0,
+        "container_id": null,
         "directory": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/3067c05203b34c878588a35d36949c33",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stdout_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/3067c05203b34c878588a35d36949c33/stdout.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stderr_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/3067c05203b34c878588a35d36949c33/stderr.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "metadata_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/3067c05203b34c878588a35d36949c33/invocation.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "retention_errors": []
       },
-      "worst_slack_ns": 41.173,
+      "worst_slack_ns": 40.9395,
       "total_negative_slack_ns": 0,
-      "worst_hold_slack_ns": 1.19791,
+      "worst_hold_slack_ns": 1.19827,
       "total_negative_hold_slack_ns": 0,
-      "fmax_mhz": 113.289,
+      "fmax_mhz": 110.369,
       "timing_status": "constrained",
       "constraint_completeness": {
         "status": "incomplete",
@@ -2153,15 +2550,25 @@
         },
         "sample_limit": 20
       },
+      "liberty_warnings": {
+        "count": 0,
+        "by_code": {
+          "STA-1253": 0,
+          "STA-1311": 0
+        },
+        "sample": [],
+        "sample_limit": 5,
+        "truncated": false
+      },
       "setup_violation_count": 0,
       "hold_violation_count": 0,
       "worst_setup_path": {
         "status": "ok",
         "check_type": "setup",
         "engine_check_role": "setup",
-        "startpoint": "u_interface/_1316_/Q",
-        "endpoint": "u_health_test/_435_/D",
-        "slack_ns": 41.17302,
+        "startpoint": "u_interface/_1320_/Q",
+        "endpoint": "u_conditioner/_398_/D",
+        "slack_ns": 40.93951,
         "consistent_with_aggregate": true,
         "reason": null
       },
@@ -2169,14 +2576,36 @@
         "status": "ok",
         "check_type": "hold",
         "engine_check_role": "hold",
-        "startpoint": "u_interface/_1210_/Q",
-        "endpoint": "u_interface/_1210_/D",
-        "slack_ns": 1.19791,
+        "startpoint": "u_interface/_1215_/Q",
+        "endpoint": "u_interface/_1215_/D",
+        "slack_ns": 1.19827,
         "consistent_with_aggregate": true,
         "reason": null
       },
-      "clock_skew_ns": 0.04348,
-      "estimated_power_mw": 4.0625,
+      "worst_paths_by_group": {
+        "status": "ok",
+        "reason": null,
+        "setup": [
+          {
+            "check_type": "setup",
+            "engine_check_role": "setup",
+            "startpoint": "u_interface/_1320_/Q",
+            "endpoint": "u_conditioner/_398_/D",
+            "slack_ns": 40.93951
+          }
+        ],
+        "hold": [
+          {
+            "check_type": "hold",
+            "engine_check_role": "hold",
+            "startpoint": "u_interface/_1215_/Q",
+            "endpoint": "u_interface/_1215_/D",
+            "slack_ns": 1.19827
+          }
+        ]
+      },
+      "clock_skew_ns": 0.07,
+      "estimated_power_mw": 4.1259,
       "power_basis": {
         "activity_source": "engine_default",
         "activity": null,
@@ -2184,10 +2613,10 @@
         "parasitics": "spef_annotated"
       },
       "spef_annotation": {
-        "nets_annotated": 1413,
-        "nets_total": 1413,
-        "design_nets_annotated": 1413,
-        "design_nets_total": 1447,
+        "nets_annotated": 1414,
+        "nets_total": 1414,
+        "design_nets_annotated": 1414,
+        "design_nets_total": 1442,
         "design_nets_missing_sample": [
           "reg_wdata[10]",
           "reg_wdata[11]",
@@ -2216,23 +2645,23 @@
         "partially_unannotated_driver_count": 0,
         "floating_driver_count": 28,
         "floating_driver_sample": [
-          "clkload0/ZN",
+          "clkload0/Z",
           "clkload1/ZN",
           "clkload10/ZN",
           "clkload11/ZN",
           "clkload12/ZN",
           "clkload13/ZN",
           "clkload14/ZN",
-          "clkload15/ZN",
+          "clkload15/Z",
           "clkload16/ZN",
           "clkload17/ZN",
           "clkload18/ZN",
-          "clkload19/ZN",
-          "clkload2/ZN",
+          "clkload19/Z",
+          "clkload2/Z",
           "clkload20/ZN",
           "clkload21/ZN",
-          "clkload3/ZN",
-          "clkload4/ZN",
+          "clkload3/Z",
+          "clkload4/Z",
           "clkload5/ZN",
           "clkload6/ZN",
           "clkload7/ZN"
@@ -2364,7 +2793,7 @@
         "partially_unannotated_driver_sample": [],
         "delay_changed": true,
         "annotation_complete": false,
-        "annotation_warning": "only 1413 of 1447 nets in the linked design are named by this SPEF; report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
+        "annotation_warning": "only 1414 of 1442 nets in the linked design are named by this SPEF (if this SPEF came from `klt extract`, re-run it with `--def-net-names`, `--def-net-connections <routed.def>` and the declared pins (`--def-pins <routed.def>` on a planar deck, or on a FinFET deck such as asap7, where `--def-pins` is refused, `--pins <A,B,...>` listing the routed DEF `PINS` section's names) so net names match the linked design and parasitics attach to pins); report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
       },
       "electrical_checks": {
         "parasitics_source": "spef",
@@ -2385,14 +2814,30 @@
           "net_count": 0,
           "worst_excess": null,
           "worst_pin": null
+        },
+        "min_pulse_width": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
+        },
+        "min_period": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
         }
       },
       "clock_propagation": {
-        "clock_sinks": 2,
-        "max_network_latency_ns": 1.568621,
+        "clock_sinks": 319,
+        "max_network_latency_ns": 1.57467,
         "clock_sinks_sample": [
-          "u_interface/_1166_/CLK",
-          "u_interface/_1321_/CLK"
+          "u_interface/_1216_/CLK",
+          "u_interface/_1249_/CLK"
         ]
       },
       "sdf": null,
@@ -2404,52 +2849,66 @@
           "path": null,
           "scope": "external"
         }
-      }
+      },
+      "spef_content_hash": "sha256:b4b76812ec7453fa96abda43d0f177b844f3f73f8084c93bc13c1b8db33175ee"
     },
     {
       "corner": "tt_025C_3v30",
       "interconnect_corner": "nom",
       "spef_path": {
-        "path": "layout/.work/digital-sta/klt-sta/trng_top.nom.spef",
-        "scope": "repo"
+        "path": null,
+        "scope": "external"
       },
       "engine_log": {
-        "invocation_id": "4e4c412abd59465796628adbeb03072c",
+        "invocation_id": "f5549dc4ab4d42ae82500d056d3c954e",
         "script_name": "sta_trng_top__tt_025C_3v30__nom.tcl",
         "script_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/sta_trng_top__tt_025C_3v30__nom.tcl",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
-        "script_sha256": "ff45deedbb1226048bf43a6a02b47db6e32b68b062e94e2f9c5e71e55f0cef09",
+        "script_sha256": "a2dcdc2032a53e37e4b77efd04c7d198a01143e32b24cbe72ee031bcbcc1ce12",
         "metrics_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/trng_top__tt_025C_3v30__nom_metrics.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
+        },
+        "argv": [
+          "openroad",
+          "-no_init",
+          "-exit",
+          "-metrics",
+          "<external>",
+          "<external>"
+        ],
+        "env_overrides": {
+          "KLT_OPENROAD_INVOCATION_ID": "f5549dc4ab4d42ae82500d056d3c954e",
+          "KLT_OPENROAD_CIDFILE": "<external>"
         },
         "outcome": "exited",
         "returncode": 0,
+        "container_id": null,
         "directory": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/4e4c412abd59465796628adbeb03072c",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stdout_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/4e4c412abd59465796628adbeb03072c/stdout.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stderr_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/4e4c412abd59465796628adbeb03072c/stderr.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "metadata_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/4e4c412abd59465796628adbeb03072c/invocation.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "retention_errors": []
       },
-      "worst_slack_ns": 41.0762,
+      "worst_slack_ns": 40.8252,
       "total_negative_slack_ns": 0,
-      "worst_hold_slack_ns": 1.20152,
+      "worst_hold_slack_ns": 1.20241,
       "total_negative_hold_slack_ns": 0,
-      "fmax_mhz": 112.06,
+      "fmax_mhz": 108.995,
       "timing_status": "constrained",
       "constraint_completeness": {
         "status": "incomplete",
@@ -2490,15 +2949,25 @@
         },
         "sample_limit": 20
       },
+      "liberty_warnings": {
+        "count": 0,
+        "by_code": {
+          "STA-1253": 0,
+          "STA-1311": 0
+        },
+        "sample": [],
+        "sample_limit": 5,
+        "truncated": false
+      },
       "setup_violation_count": 0,
       "hold_violation_count": 0,
       "worst_setup_path": {
         "status": "ok",
         "check_type": "setup",
         "engine_check_role": "setup",
-        "startpoint": "u_interface/_1316_/Q",
-        "endpoint": "u_health_test/_435_/D",
-        "slack_ns": 41.07618,
+        "startpoint": "u_interface/_1320_/Q",
+        "endpoint": "u_conditioner/_398_/D",
+        "slack_ns": 40.82522,
         "consistent_with_aggregate": true,
         "reason": null
       },
@@ -2506,14 +2975,36 @@
         "status": "ok",
         "check_type": "hold",
         "engine_check_role": "hold",
-        "startpoint": "u_interface/_1210_/Q",
-        "endpoint": "u_interface/_1210_/D",
-        "slack_ns": 1.20152,
+        "startpoint": "u_interface/_1215_/Q",
+        "endpoint": "u_interface/_1215_/D",
+        "slack_ns": 1.20241,
         "consistent_with_aggregate": true,
         "reason": null
       },
-      "clock_skew_ns": 0.05214,
-      "estimated_power_mw": 4.1088,
+      "worst_paths_by_group": {
+        "status": "ok",
+        "reason": null,
+        "setup": [
+          {
+            "check_type": "setup",
+            "engine_check_role": "setup",
+            "startpoint": "u_interface/_1320_/Q",
+            "endpoint": "u_conditioner/_398_/D",
+            "slack_ns": 40.82522
+          }
+        ],
+        "hold": [
+          {
+            "check_type": "hold",
+            "engine_check_role": "hold",
+            "startpoint": "u_interface/_1215_/Q",
+            "endpoint": "u_interface/_1215_/D",
+            "slack_ns": 1.20241
+          }
+        ]
+      },
+      "clock_skew_ns": 0.07759,
+      "estimated_power_mw": 4.1739,
       "power_basis": {
         "activity_source": "engine_default",
         "activity": null,
@@ -2521,10 +3012,10 @@
         "parasitics": "spef_annotated"
       },
       "spef_annotation": {
-        "nets_annotated": 1413,
-        "nets_total": 1413,
-        "design_nets_annotated": 1413,
-        "design_nets_total": 1447,
+        "nets_annotated": 1414,
+        "nets_total": 1414,
+        "design_nets_annotated": 1414,
+        "design_nets_total": 1442,
         "design_nets_missing_sample": [
           "reg_wdata[10]",
           "reg_wdata[11]",
@@ -2553,23 +3044,23 @@
         "partially_unannotated_driver_count": 0,
         "floating_driver_count": 28,
         "floating_driver_sample": [
-          "clkload0/ZN",
+          "clkload0/Z",
           "clkload1/ZN",
           "clkload10/ZN",
           "clkload11/ZN",
           "clkload12/ZN",
           "clkload13/ZN",
           "clkload14/ZN",
-          "clkload15/ZN",
+          "clkload15/Z",
           "clkload16/ZN",
           "clkload17/ZN",
           "clkload18/ZN",
-          "clkload19/ZN",
-          "clkload2/ZN",
+          "clkload19/Z",
+          "clkload2/Z",
           "clkload20/ZN",
           "clkload21/ZN",
-          "clkload3/ZN",
-          "clkload4/ZN",
+          "clkload3/Z",
+          "clkload4/Z",
           "clkload5/ZN",
           "clkload6/ZN",
           "clkload7/ZN"
@@ -2701,7 +3192,7 @@
         "partially_unannotated_driver_sample": [],
         "delay_changed": true,
         "annotation_complete": false,
-        "annotation_warning": "only 1413 of 1447 nets in the linked design are named by this SPEF; report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
+        "annotation_warning": "only 1414 of 1442 nets in the linked design are named by this SPEF (if this SPEF came from `klt extract`, re-run it with `--def-net-names`, `--def-net-connections <routed.def>` and the declared pins (`--def-pins <routed.def>` on a planar deck, or on a FinFET deck such as asap7, where `--def-pins` is refused, `--pins <A,B,...>` listing the routed DEF `PINS` section's names) so net names match the linked design and parasitics attach to pins); report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
       },
       "electrical_checks": {
         "parasitics_source": "spef",
@@ -2722,14 +3213,30 @@
           "net_count": 0,
           "worst_excess": null,
           "worst_pin": null
+        },
+        "min_pulse_width": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
+        },
+        "min_period": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
         }
       },
       "clock_propagation": {
-        "clock_sinks": 2,
-        "max_network_latency_ns": 1.615971,
+        "clock_sinks": 319,
+        "max_network_latency_ns": 1.618992,
         "clock_sinks_sample": [
-          "u_interface/_1170_/CLK",
-          "u_interface/_1321_/CLK"
+          "u_interface/_1216_/CLK",
+          "u_interface/_1318_/CLK"
         ]
       },
       "sdf": null,
@@ -2741,52 +3248,66 @@
           "path": null,
           "scope": "external"
         }
-      }
+      },
+      "spef_content_hash": "sha256:a70c7c4da15a8a68dfaae6c7279e2553a5737e8f4dd2bbb356480d5b4f1b1f93"
     },
     {
       "corner": "tt_025C_3v30",
       "interconnect_corner": "max",
       "spef_path": {
-        "path": "layout/.work/digital-sta/klt-sta/trng_top.max.spef",
-        "scope": "repo"
+        "path": null,
+        "scope": "external"
       },
       "engine_log": {
-        "invocation_id": "8eaf81c9fb61495f9420ae030040172b",
+        "invocation_id": "69b3e40046c045e8a7ff0a916a3253ed",
         "script_name": "sta_trng_top__tt_025C_3v30__max.tcl",
         "script_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/sta_trng_top__tt_025C_3v30__max.tcl",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
-        "script_sha256": "e34ef564470de243c5bee968bafee6251e9f1aaedd45420cee73f1491ded8eab",
+        "script_sha256": "6d0caa27a8c502d6119aa93a5d67e53a17b62324c0c820382ef604901b22f6af",
         "metrics_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/trng_top__tt_025C_3v30__max_metrics.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
+        },
+        "argv": [
+          "openroad",
+          "-no_init",
+          "-exit",
+          "-metrics",
+          "<external>",
+          "<external>"
+        ],
+        "env_overrides": {
+          "KLT_OPENROAD_INVOCATION_ID": "69b3e40046c045e8a7ff0a916a3253ed",
+          "KLT_OPENROAD_CIDFILE": "<external>"
         },
         "outcome": "exited",
         "returncode": 0,
+        "container_id": null,
         "directory": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/8eaf81c9fb61495f9420ae030040172b",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stdout_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/8eaf81c9fb61495f9420ae030040172b/stdout.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stderr_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/8eaf81c9fb61495f9420ae030040172b/stderr.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "metadata_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/8eaf81c9fb61495f9420ae030040172b/invocation.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "retention_errors": []
       },
-      "worst_slack_ns": 40.9572,
+      "worst_slack_ns": 40.6831,
       "total_negative_slack_ns": 0,
-      "worst_hold_slack_ns": 1.20597,
+      "worst_hold_slack_ns": 1.20741,
       "total_negative_hold_slack_ns": 0,
-      "fmax_mhz": 110.585,
+      "fmax_mhz": 107.332,
       "timing_status": "constrained",
       "constraint_completeness": {
         "status": "incomplete",
@@ -2827,15 +3348,25 @@
         },
         "sample_limit": 20
       },
+      "liberty_warnings": {
+        "count": 0,
+        "by_code": {
+          "STA-1253": 0,
+          "STA-1311": 0
+        },
+        "sample": [],
+        "sample_limit": 5,
+        "truncated": false
+      },
       "setup_violation_count": 0,
       "hold_violation_count": 0,
       "worst_setup_path": {
         "status": "ok",
         "check_type": "setup",
         "engine_check_role": "setup",
-        "startpoint": "u_interface/_1316_/Q",
-        "endpoint": "u_health_test/_435_/D",
-        "slack_ns": 40.95718,
+        "startpoint": "u_interface/_1320_/Q",
+        "endpoint": "u_conditioner/_398_/D",
+        "slack_ns": 40.68308,
         "consistent_with_aggregate": true,
         "reason": null
       },
@@ -2843,14 +3374,36 @@
         "status": "ok",
         "check_type": "hold",
         "engine_check_role": "hold",
-        "startpoint": "u_interface/_1210_/Q",
-        "endpoint": "u_interface/_1210_/D",
-        "slack_ns": 1.20597,
+        "startpoint": "u_interface/_1215_/Q",
+        "endpoint": "u_interface/_1215_/D",
+        "slack_ns": 1.20741,
         "consistent_with_aggregate": true,
         "reason": null
       },
-      "clock_skew_ns": 0.06231,
-      "estimated_power_mw": 4.1658,
+      "worst_paths_by_group": {
+        "status": "ok",
+        "reason": null,
+        "setup": [
+          {
+            "check_type": "setup",
+            "engine_check_role": "setup",
+            "startpoint": "u_interface/_1320_/Q",
+            "endpoint": "u_conditioner/_398_/D",
+            "slack_ns": 40.68308
+          }
+        ],
+        "hold": [
+          {
+            "check_type": "hold",
+            "engine_check_role": "hold",
+            "startpoint": "u_interface/_1215_/Q",
+            "endpoint": "u_interface/_1215_/D",
+            "slack_ns": 1.20741
+          }
+        ]
+      },
+      "clock_skew_ns": 0.08775,
+      "estimated_power_mw": 4.2331,
       "power_basis": {
         "activity_source": "engine_default",
         "activity": null,
@@ -2858,10 +3411,10 @@
         "parasitics": "spef_annotated"
       },
       "spef_annotation": {
-        "nets_annotated": 1413,
-        "nets_total": 1413,
-        "design_nets_annotated": 1413,
-        "design_nets_total": 1447,
+        "nets_annotated": 1414,
+        "nets_total": 1414,
+        "design_nets_annotated": 1414,
+        "design_nets_total": 1442,
         "design_nets_missing_sample": [
           "reg_wdata[10]",
           "reg_wdata[11]",
@@ -2890,23 +3443,23 @@
         "partially_unannotated_driver_count": 0,
         "floating_driver_count": 28,
         "floating_driver_sample": [
-          "clkload0/ZN",
+          "clkload0/Z",
           "clkload1/ZN",
           "clkload10/ZN",
           "clkload11/ZN",
           "clkload12/ZN",
           "clkload13/ZN",
           "clkload14/ZN",
-          "clkload15/ZN",
+          "clkload15/Z",
           "clkload16/ZN",
           "clkload17/ZN",
           "clkload18/ZN",
-          "clkload19/ZN",
-          "clkload2/ZN",
+          "clkload19/Z",
+          "clkload2/Z",
           "clkload20/ZN",
           "clkload21/ZN",
-          "clkload3/ZN",
-          "clkload4/ZN",
+          "clkload3/Z",
+          "clkload4/Z",
           "clkload5/ZN",
           "clkload6/ZN",
           "clkload7/ZN"
@@ -3038,7 +3591,7 @@
         "partially_unannotated_driver_sample": [],
         "delay_changed": true,
         "annotation_complete": false,
-        "annotation_warning": "only 1413 of 1447 nets in the linked design are named by this SPEF; report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
+        "annotation_warning": "only 1414 of 1442 nets in the linked design are named by this SPEF (if this SPEF came from `klt extract`, re-run it with `--def-net-names`, `--def-net-connections <routed.def>` and the declared pins (`--def-pins <routed.def>` on a planar deck, or on a FinFET deck such as asap7, where `--def-pins` is refused, `--pins <A,B,...>` listing the routed DEF `PINS` section's names) so net names match the linked design and parasitics attach to pins); report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
       },
       "electrical_checks": {
         "parasitics_source": "spef",
@@ -3059,14 +3612,30 @@
           "net_count": 0,
           "worst_excess": null,
           "worst_pin": null
+        },
+        "min_pulse_width": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
+        },
+        "min_period": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
         }
       },
       "clock_propagation": {
-        "clock_sinks": 2,
-        "max_network_latency_ns": 1.675321,
+        "clock_sinks": 319,
+        "max_network_latency_ns": 1.676551,
         "clock_sinks_sample": [
-          "u_interface/_1170_/CLK",
-          "u_interface/_1321_/CLK"
+          "u_interface/_1216_/CLK",
+          "u_interface/_1318_/CLK"
         ]
       },
       "sdf": null,
@@ -3078,52 +3647,66 @@
           "path": null,
           "scope": "external"
         }
-      }
+      },
+      "spef_content_hash": "sha256:961ec1eb88085ce3c9433bf209f96971499da6cb86a0f06fcaa7c0bbd5e4f92f"
     },
     {
       "corner": "ff_125C_3v60",
       "interconnect_corner": "min",
       "spef_path": {
-        "path": "layout/.work/digital-sta/klt-sta/trng_top.min.spef",
-        "scope": "repo"
+        "path": null,
+        "scope": "external"
       },
       "engine_log": {
-        "invocation_id": "ba05402d449b43ba942c544f88b136ac",
+        "invocation_id": "e84731fa39384e1c913df37e75c85543",
         "script_name": "sta_trng_top__ff_125C_3v60__min.tcl",
         "script_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/sta_trng_top__ff_125C_3v60__min.tcl",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
-        "script_sha256": "55f3dca787a1984748342e3efc8cbd902ffc4809c9dab676e4fd2ec635c189a5",
+        "script_sha256": "0fbc235ca3e4777c701d6477eb5d121da845f613ab720c14815321ce09290157",
         "metrics_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/trng_top__ff_125C_3v60__min_metrics.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
+        },
+        "argv": [
+          "openroad",
+          "-no_init",
+          "-exit",
+          "-metrics",
+          "<external>",
+          "<external>"
+        ],
+        "env_overrides": {
+          "KLT_OPENROAD_INVOCATION_ID": "e84731fa39384e1c913df37e75c85543",
+          "KLT_OPENROAD_CIDFILE": "<external>"
         },
         "outcome": "exited",
         "returncode": 0,
+        "container_id": null,
         "directory": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/ba05402d449b43ba942c544f88b136ac",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stdout_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/ba05402d449b43ba942c544f88b136ac/stdout.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stderr_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/ba05402d449b43ba942c544f88b136ac/stderr.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "metadata_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/ba05402d449b43ba942c544f88b136ac/invocation.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "retention_errors": []
       },
-      "worst_slack_ns": 42.4937,
+      "worst_slack_ns": 42.3131,
       "total_negative_slack_ns": 0,
-      "worst_hold_slack_ns": 1.00058,
+      "worst_hold_slack_ns": 1.00068,
       "total_negative_hold_slack_ns": 0,
-      "fmax_mhz": 133.222,
+      "fmax_mhz": 130.091,
       "timing_status": "constrained",
       "constraint_completeness": {
         "status": "incomplete",
@@ -3164,15 +3747,25 @@
         },
         "sample_limit": 20
       },
+      "liberty_warnings": {
+        "count": 0,
+        "by_code": {
+          "STA-1253": 0,
+          "STA-1311": 0
+        },
+        "sample": [],
+        "sample_limit": 5,
+        "truncated": false
+      },
       "setup_violation_count": 0,
       "hold_violation_count": 0,
       "worst_setup_path": {
         "status": "ok",
         "check_type": "setup",
         "engine_check_role": "setup",
-        "startpoint": "u_interface/_1316_/Q",
-        "endpoint": "u_health_test/_435_/D",
-        "slack_ns": 42.49371,
+        "startpoint": "u_interface/_1320_/Q",
+        "endpoint": "u_conditioner/_398_/D",
+        "slack_ns": 42.31308,
         "consistent_with_aggregate": true,
         "reason": null
       },
@@ -3180,14 +3773,36 @@
         "status": "ok",
         "check_type": "hold",
         "engine_check_role": "hold",
-        "startpoint": "u_interface/_1210_/Q",
-        "endpoint": "u_interface/_1210_/D",
-        "slack_ns": 1.00058,
+        "startpoint": "u_interface/_1215_/Q",
+        "endpoint": "u_interface/_1215_/D",
+        "slack_ns": 1.00068,
         "consistent_with_aggregate": true,
         "reason": null
       },
-      "clock_skew_ns": 0.03556,
-      "estimated_power_mw": 5.2679,
+      "worst_paths_by_group": {
+        "status": "ok",
+        "reason": null,
+        "setup": [
+          {
+            "check_type": "setup",
+            "engine_check_role": "setup",
+            "startpoint": "u_interface/_1320_/Q",
+            "endpoint": "u_conditioner/_398_/D",
+            "slack_ns": 42.31308
+          }
+        ],
+        "hold": [
+          {
+            "check_type": "hold",
+            "engine_check_role": "hold",
+            "startpoint": "u_interface/_1215_/Q",
+            "endpoint": "u_interface/_1215_/D",
+            "slack_ns": 1.00068
+          }
+        ]
+      },
+      "clock_skew_ns": 0.0582,
+      "estimated_power_mw": 5.3619,
       "power_basis": {
         "activity_source": "engine_default",
         "activity": null,
@@ -3195,10 +3810,10 @@
         "parasitics": "spef_annotated"
       },
       "spef_annotation": {
-        "nets_annotated": 1413,
-        "nets_total": 1413,
-        "design_nets_annotated": 1413,
-        "design_nets_total": 1447,
+        "nets_annotated": 1414,
+        "nets_total": 1414,
+        "design_nets_annotated": 1414,
+        "design_nets_total": 1442,
         "design_nets_missing_sample": [
           "reg_wdata[10]",
           "reg_wdata[11]",
@@ -3227,23 +3842,23 @@
         "partially_unannotated_driver_count": 0,
         "floating_driver_count": 28,
         "floating_driver_sample": [
-          "clkload0/ZN",
+          "clkload0/Z",
           "clkload1/ZN",
           "clkload10/ZN",
           "clkload11/ZN",
           "clkload12/ZN",
           "clkload13/ZN",
           "clkload14/ZN",
-          "clkload15/ZN",
+          "clkload15/Z",
           "clkload16/ZN",
           "clkload17/ZN",
           "clkload18/ZN",
-          "clkload19/ZN",
-          "clkload2/ZN",
+          "clkload19/Z",
+          "clkload2/Z",
           "clkload20/ZN",
           "clkload21/ZN",
-          "clkload3/ZN",
-          "clkload4/ZN",
+          "clkload3/Z",
+          "clkload4/Z",
           "clkload5/ZN",
           "clkload6/ZN",
           "clkload7/ZN"
@@ -3375,7 +3990,7 @@
         "partially_unannotated_driver_sample": [],
         "delay_changed": true,
         "annotation_complete": false,
-        "annotation_warning": "only 1413 of 1447 nets in the linked design are named by this SPEF; report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
+        "annotation_warning": "only 1414 of 1442 nets in the linked design are named by this SPEF (if this SPEF came from `klt extract`, re-run it with `--def-net-names`, `--def-net-connections <routed.def>` and the declared pins (`--def-pins <routed.def>` on a planar deck, or on a FinFET deck such as asap7, where `--def-pins` is refused, `--pins <A,B,...>` listing the routed DEF `PINS` section's names) so net names match the linked design and parasitics attach to pins); report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
       },
       "electrical_checks": {
         "parasitics_source": "spef",
@@ -3396,14 +4011,30 @@
           "net_count": 0,
           "worst_excess": null,
           "worst_pin": null
+        },
+        "min_pulse_width": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
+        },
+        "min_period": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
         }
       },
       "clock_propagation": {
-        "clock_sinks": 2,
-        "max_network_latency_ns": 1.307261,
+        "clock_sinks": 319,
+        "max_network_latency_ns": 1.312881,
         "clock_sinks_sample": [
-          "u_interface/_1166_/CLK",
-          "u_interface/_1321_/CLK"
+          "u_interface/_1216_/CLK",
+          "u_interface/_1249_/CLK"
         ]
       },
       "sdf": null,
@@ -3415,52 +4046,66 @@
           "path": null,
           "scope": "external"
         }
-      }
+      },
+      "spef_content_hash": "sha256:b4b76812ec7453fa96abda43d0f177b844f3f73f8084c93bc13c1b8db33175ee"
     },
     {
       "corner": "ff_125C_3v60",
       "interconnect_corner": "nom",
       "spef_path": {
-        "path": "layout/.work/digital-sta/klt-sta/trng_top.nom.spef",
-        "scope": "repo"
+        "path": null,
+        "scope": "external"
       },
       "engine_log": {
-        "invocation_id": "29f8b9a37c874e4e893f8b9f508de80a",
+        "invocation_id": "3dccb1fbd7074b3384b7d71df9e62496",
         "script_name": "sta_trng_top__ff_125C_3v60__nom.tcl",
         "script_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/sta_trng_top__ff_125C_3v60__nom.tcl",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
-        "script_sha256": "58918ced20c064eb60e865c5c92bc11e2aac6965ade6a4fae9ff1ab0f6dcbff7",
+        "script_sha256": "4e9d9d7f58fb08a6cfd69c0ed9fc7e6b899fd83cace5f9581d0e26a8b1a7a8d5",
         "metrics_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/trng_top__ff_125C_3v60__nom_metrics.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
+        },
+        "argv": [
+          "openroad",
+          "-no_init",
+          "-exit",
+          "-metrics",
+          "<external>",
+          "<external>"
+        ],
+        "env_overrides": {
+          "KLT_OPENROAD_INVOCATION_ID": "3dccb1fbd7074b3384b7d71df9e62496",
+          "KLT_OPENROAD_CIDFILE": "<external>"
         },
         "outcome": "exited",
         "returncode": 0,
+        "container_id": null,
         "directory": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/29f8b9a37c874e4e893f8b9f508de80a",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stdout_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/29f8b9a37c874e4e893f8b9f508de80a/stdout.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stderr_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/29f8b9a37c874e4e893f8b9f508de80a/stderr.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "metadata_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/29f8b9a37c874e4e893f8b9f508de80a/invocation.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "retention_errors": []
       },
-      "worst_slack_ns": 42.4137,
+      "worst_slack_ns": 42.2137,
       "total_negative_slack_ns": 0,
-      "worst_hold_slack_ns": 1.00356,
+      "worst_hold_slack_ns": 1.00405,
       "total_negative_hold_slack_ns": 0,
-      "fmax_mhz": 131.816,
+      "fmax_mhz": 128.431,
       "timing_status": "constrained",
       "constraint_completeness": {
         "status": "incomplete",
@@ -3501,15 +4146,25 @@
         },
         "sample_limit": 20
       },
+      "liberty_warnings": {
+        "count": 0,
+        "by_code": {
+          "STA-1253": 0,
+          "STA-1311": 0
+        },
+        "sample": [],
+        "sample_limit": 5,
+        "truncated": false
+      },
       "setup_violation_count": 0,
       "hold_violation_count": 0,
       "worst_setup_path": {
         "status": "ok",
         "check_type": "setup",
         "engine_check_role": "setup",
-        "startpoint": "u_interface/_1316_/Q",
-        "endpoint": "u_health_test/_435_/D",
-        "slack_ns": 42.41369,
+        "startpoint": "u_interface/_1320_/Q",
+        "endpoint": "u_conditioner/_398_/D",
+        "slack_ns": 42.2137,
         "consistent_with_aggregate": true,
         "reason": null
       },
@@ -3517,14 +4172,36 @@
         "status": "ok",
         "check_type": "hold",
         "engine_check_role": "hold",
-        "startpoint": "u_interface/_1210_/Q",
-        "endpoint": "u_interface/_1210_/D",
-        "slack_ns": 1.00356,
+        "startpoint": "u_interface/_1215_/Q",
+        "endpoint": "u_interface/_1215_/D",
+        "slack_ns": 1.00405,
         "consistent_with_aggregate": true,
         "reason": null
       },
-      "clock_skew_ns": 0.04304,
-      "estimated_power_mw": 5.3328,
+      "worst_paths_by_group": {
+        "status": "ok",
+        "reason": null,
+        "setup": [
+          {
+            "check_type": "setup",
+            "engine_check_role": "setup",
+            "startpoint": "u_interface/_1320_/Q",
+            "endpoint": "u_conditioner/_398_/D",
+            "slack_ns": 42.2137
+          }
+        ],
+        "hold": [
+          {
+            "check_type": "hold",
+            "engine_check_role": "hold",
+            "startpoint": "u_interface/_1215_/Q",
+            "endpoint": "u_interface/_1215_/D",
+            "slack_ns": 1.00405
+          }
+        ]
+      },
+      "clock_skew_ns": 0.06394,
+      "estimated_power_mw": 5.4291,
       "power_basis": {
         "activity_source": "engine_default",
         "activity": null,
@@ -3532,10 +4209,10 @@
         "parasitics": "spef_annotated"
       },
       "spef_annotation": {
-        "nets_annotated": 1413,
-        "nets_total": 1413,
-        "design_nets_annotated": 1413,
-        "design_nets_total": 1447,
+        "nets_annotated": 1414,
+        "nets_total": 1414,
+        "design_nets_annotated": 1414,
+        "design_nets_total": 1442,
         "design_nets_missing_sample": [
           "reg_wdata[10]",
           "reg_wdata[11]",
@@ -3564,23 +4241,23 @@
         "partially_unannotated_driver_count": 0,
         "floating_driver_count": 28,
         "floating_driver_sample": [
-          "clkload0/ZN",
+          "clkload0/Z",
           "clkload1/ZN",
           "clkload10/ZN",
           "clkload11/ZN",
           "clkload12/ZN",
           "clkload13/ZN",
           "clkload14/ZN",
-          "clkload15/ZN",
+          "clkload15/Z",
           "clkload16/ZN",
           "clkload17/ZN",
           "clkload18/ZN",
-          "clkload19/ZN",
-          "clkload2/ZN",
+          "clkload19/Z",
+          "clkload2/Z",
           "clkload20/ZN",
           "clkload21/ZN",
-          "clkload3/ZN",
-          "clkload4/ZN",
+          "clkload3/Z",
+          "clkload4/Z",
           "clkload5/ZN",
           "clkload6/ZN",
           "clkload7/ZN"
@@ -3712,7 +4389,7 @@
         "partially_unannotated_driver_sample": [],
         "delay_changed": true,
         "annotation_complete": false,
-        "annotation_warning": "only 1413 of 1447 nets in the linked design are named by this SPEF; report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
+        "annotation_warning": "only 1414 of 1442 nets in the linked design are named by this SPEF (if this SPEF came from `klt extract`, re-run it with `--def-net-names`, `--def-net-connections <routed.def>` and the declared pins (`--def-pins <routed.def>` on a planar deck, or on a FinFET deck such as asap7, where `--def-pins` is refused, `--pins <A,B,...>` listing the routed DEF `PINS` section's names) so net names match the linked design and parasitics attach to pins); report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
       },
       "electrical_checks": {
         "parasitics_source": "spef",
@@ -3733,14 +4410,30 @@
           "net_count": 0,
           "worst_excess": null,
           "worst_pin": null
+        },
+        "min_pulse_width": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
+        },
+        "min_period": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
         }
       },
       "clock_propagation": {
-        "clock_sinks": 2,
-        "max_network_latency_ns": 1.3463,
+        "clock_sinks": 319,
+        "max_network_latency_ns": 1.348701,
         "clock_sinks_sample": [
-          "u_interface/_1170_/CLK",
-          "u_interface/_1321_/CLK"
+          "u_interface/_1216_/CLK",
+          "u_interface/_1318_/CLK"
         ]
       },
       "sdf": null,
@@ -3752,52 +4445,66 @@
           "path": null,
           "scope": "external"
         }
-      }
+      },
+      "spef_content_hash": "sha256:a70c7c4da15a8a68dfaae6c7279e2553a5737e8f4dd2bbb356480d5b4f1b1f93"
     },
     {
       "corner": "ff_125C_3v60",
       "interconnect_corner": "max",
       "spef_path": {
-        "path": "layout/.work/digital-sta/klt-sta/trng_top.max.spef",
-        "scope": "repo"
+        "path": null,
+        "scope": "external"
       },
       "engine_log": {
-        "invocation_id": "a37124ed842641bbbf0b332e321c139e",
+        "invocation_id": "7a5e083e5eef46858d70078171ec2fb0",
         "script_name": "sta_trng_top__ff_125C_3v60__max.tcl",
         "script_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/sta_trng_top__ff_125C_3v60__max.tcl",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
-        "script_sha256": "82aebe517f74a48c7966374a98bb97d48ef4ea0fad96cb375770a27925016e06",
+        "script_sha256": "d82b7a9ad29a59d07cb9dac9f0283f218dd4def2d3fefe7f0c59d699ed460457",
         "metrics_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/trng_top__ff_125C_3v60__max_metrics.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
+        },
+        "argv": [
+          "openroad",
+          "-no_init",
+          "-exit",
+          "-metrics",
+          "<external>",
+          "<external>"
+        ],
+        "env_overrides": {
+          "KLT_OPENROAD_INVOCATION_ID": "7a5e083e5eef46858d70078171ec2fb0",
+          "KLT_OPENROAD_CIDFILE": "<external>"
         },
         "outcome": "exited",
         "returncode": 0,
+        "container_id": null,
         "directory": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/a37124ed842641bbbf0b332e321c139e",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stdout_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/a37124ed842641bbbf0b332e321c139e/stdout.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stderr_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/a37124ed842641bbbf0b332e321c139e/stderr.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "metadata_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/a37124ed842641bbbf0b332e321c139e/invocation.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "retention_errors": []
       },
-      "worst_slack_ns": 42.3147,
+      "worst_slack_ns": 42.0904,
       "total_negative_slack_ns": 0,
-      "worst_hold_slack_ns": 1.00724,
+      "worst_hold_slack_ns": 1.00808,
       "total_negative_hold_slack_ns": 0,
-      "fmax_mhz": 130.119,
+      "fmax_mhz": 126.428,
       "timing_status": "constrained",
       "constraint_completeness": {
         "status": "incomplete",
@@ -3838,15 +4545,25 @@
         },
         "sample_limit": 20
       },
+      "liberty_warnings": {
+        "count": 0,
+        "by_code": {
+          "STA-1253": 0,
+          "STA-1311": 0
+        },
+        "sample": [],
+        "sample_limit": 5,
+        "truncated": false
+      },
       "setup_violation_count": 0,
       "hold_violation_count": 0,
       "worst_setup_path": {
         "status": "ok",
         "check_type": "setup",
         "engine_check_role": "setup",
-        "startpoint": "u_interface/_1316_/Q",
-        "endpoint": "u_health_test/_435_/D",
-        "slack_ns": 42.3147,
+        "startpoint": "u_interface/_1320_/Q",
+        "endpoint": "u_conditioner/_398_/D",
+        "slack_ns": 42.09038,
         "consistent_with_aggregate": true,
         "reason": null
       },
@@ -3854,14 +4571,36 @@
         "status": "ok",
         "check_type": "hold",
         "engine_check_role": "hold",
-        "startpoint": "u_interface/_1210_/Q",
-        "endpoint": "u_interface/_1210_/D",
-        "slack_ns": 1.00724,
+        "startpoint": "u_interface/_1215_/Q",
+        "endpoint": "u_interface/_1215_/D",
+        "slack_ns": 1.00808,
         "consistent_with_aggregate": true,
         "reason": null
       },
-      "clock_skew_ns": 0.05149,
-      "estimated_power_mw": 5.4128,
+      "worst_paths_by_group": {
+        "status": "ok",
+        "reason": null,
+        "setup": [
+          {
+            "check_type": "setup",
+            "engine_check_role": "setup",
+            "startpoint": "u_interface/_1320_/Q",
+            "endpoint": "u_conditioner/_398_/D",
+            "slack_ns": 42.09038
+          }
+        ],
+        "hold": [
+          {
+            "check_type": "hold",
+            "engine_check_role": "hold",
+            "startpoint": "u_interface/_1215_/Q",
+            "endpoint": "u_interface/_1215_/D",
+            "slack_ns": 1.00808
+          }
+        ]
+      },
+      "clock_skew_ns": 0.07205,
+      "estimated_power_mw": 5.5126,
       "power_basis": {
         "activity_source": "engine_default",
         "activity": null,
@@ -3869,10 +4608,10 @@
         "parasitics": "spef_annotated"
       },
       "spef_annotation": {
-        "nets_annotated": 1413,
-        "nets_total": 1413,
-        "design_nets_annotated": 1413,
-        "design_nets_total": 1447,
+        "nets_annotated": 1414,
+        "nets_total": 1414,
+        "design_nets_annotated": 1414,
+        "design_nets_total": 1442,
         "design_nets_missing_sample": [
           "reg_wdata[10]",
           "reg_wdata[11]",
@@ -3901,23 +4640,23 @@
         "partially_unannotated_driver_count": 0,
         "floating_driver_count": 28,
         "floating_driver_sample": [
-          "clkload0/ZN",
+          "clkload0/Z",
           "clkload1/ZN",
           "clkload10/ZN",
           "clkload11/ZN",
           "clkload12/ZN",
           "clkload13/ZN",
           "clkload14/ZN",
-          "clkload15/ZN",
+          "clkload15/Z",
           "clkload16/ZN",
           "clkload17/ZN",
           "clkload18/ZN",
-          "clkload19/ZN",
-          "clkload2/ZN",
+          "clkload19/Z",
+          "clkload2/Z",
           "clkload20/ZN",
           "clkload21/ZN",
-          "clkload3/ZN",
-          "clkload4/ZN",
+          "clkload3/Z",
+          "clkload4/Z",
           "clkload5/ZN",
           "clkload6/ZN",
           "clkload7/ZN"
@@ -4049,7 +4788,7 @@
         "partially_unannotated_driver_sample": [],
         "delay_changed": true,
         "annotation_complete": false,
-        "annotation_warning": "only 1413 of 1447 nets in the linked design are named by this SPEF; report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
+        "annotation_warning": "only 1414 of 1442 nets in the linked design are named by this SPEF (if this SPEF came from `klt extract`, re-run it with `--def-net-names`, `--def-net-connections <routed.def>` and the declared pins (`--def-pins <routed.def>` on a planar deck, or on a FinFET deck such as asap7, where `--def-pins` is refused, `--pins <A,B,...>` listing the routed DEF `PINS` section's names) so net names match the linked design and parasitics attach to pins); report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
       },
       "electrical_checks": {
         "parasitics_source": "spef",
@@ -4070,14 +4809,30 @@
           "net_count": 0,
           "worst_excess": null,
           "worst_pin": null
+        },
+        "min_pulse_width": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
+        },
+        "min_period": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
         }
       },
       "clock_propagation": {
-        "clock_sinks": 2,
-        "max_network_latency_ns": 1.395029,
+        "clock_sinks": 319,
+        "max_network_latency_ns": 1.395693,
         "clock_sinks_sample": [
-          "u_interface/_1170_/CLK",
-          "u_interface/_1321_/CLK"
+          "u_interface/_1216_/CLK",
+          "u_interface/_1318_/CLK"
         ]
       },
       "sdf": null,
@@ -4089,52 +4844,66 @@
           "path": null,
           "scope": "external"
         }
-      }
+      },
+      "spef_content_hash": "sha256:961ec1eb88085ce3c9433bf209f96971499da6cb86a0f06fcaa7c0bbd5e4f92f"
     },
     {
       "corner": "ff_n40C_3v60",
       "interconnect_corner": "min",
       "spef_path": {
-        "path": "layout/.work/digital-sta/klt-sta/trng_top.min.spef",
-        "scope": "repo"
+        "path": null,
+        "scope": "external"
       },
       "engine_log": {
-        "invocation_id": "bbd8a515606747ff9137668b384547f9",
+        "invocation_id": "1e98d5c08a65472a937de7cf37815989",
         "script_name": "sta_trng_top__ff_n40C_3v60__min.tcl",
         "script_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/sta_trng_top__ff_n40C_3v60__min.tcl",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
-        "script_sha256": "00f4a5ed0ecb354af8fa22e89c897603ef29f875447350817a43490ac1f29003",
+        "script_sha256": "ed9a24fed8ed53cb50aa7b84588e6acdd83f5e3912383afa9d6ffea294f4c18b",
         "metrics_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/trng_top__ff_n40C_3v60__min_metrics.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
+        },
+        "argv": [
+          "openroad",
+          "-no_init",
+          "-exit",
+          "-metrics",
+          "<external>",
+          "<external>"
+        ],
+        "env_overrides": {
+          "KLT_OPENROAD_INVOCATION_ID": "1e98d5c08a65472a937de7cf37815989",
+          "KLT_OPENROAD_CIDFILE": "<external>"
         },
         "outcome": "exited",
         "returncode": 0,
+        "container_id": null,
         "directory": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/bbd8a515606747ff9137668b384547f9",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stdout_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/bbd8a515606747ff9137668b384547f9/stdout.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stderr_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/bbd8a515606747ff9137668b384547f9/stderr.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "metadata_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/bbd8a515606747ff9137668b384547f9/invocation.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "retention_errors": []
       },
-      "worst_slack_ns": 44.8769,
+      "worst_slack_ns": 44.7244,
       "total_negative_slack_ns": 0,
-      "worst_hold_slack_ns": 0.69529,
+      "worst_hold_slack_ns": 0.69548,
       "total_negative_hold_slack_ns": 0,
-      "fmax_mhz": 195.192,
+      "fmax_mhz": 189.552,
       "timing_status": "constrained",
       "constraint_completeness": {
         "status": "incomplete",
@@ -4175,15 +4944,25 @@
         },
         "sample_limit": 20
       },
+      "liberty_warnings": {
+        "count": 0,
+        "by_code": {
+          "STA-1253": 0,
+          "STA-1311": 0
+        },
+        "sample": [],
+        "sample_limit": 5,
+        "truncated": false
+      },
       "setup_violation_count": 0,
       "hold_violation_count": 0,
       "worst_setup_path": {
         "status": "ok",
         "check_type": "setup",
         "engine_check_role": "setup",
-        "startpoint": "u_interface/_1241_/Q",
-        "endpoint": "u_interface/_1226_/D",
-        "slack_ns": 44.87685,
+        "startpoint": "u_interface/_1320_/Q",
+        "endpoint": "u_conditioner/_398_/D",
+        "slack_ns": 44.72439,
         "consistent_with_aggregate": true,
         "reason": null
       },
@@ -4191,14 +4970,36 @@
         "status": "ok",
         "check_type": "hold",
         "engine_check_role": "hold",
-        "startpoint": "u_interface/_1210_/Q",
-        "endpoint": "u_interface/_1210_/D",
-        "slack_ns": 0.69529,
+        "startpoint": "u_interface/_1215_/Q",
+        "endpoint": "u_interface/_1215_/D",
+        "slack_ns": 0.69548,
         "consistent_with_aggregate": true,
         "reason": null
       },
-      "clock_skew_ns": 0.02754,
-      "estimated_power_mw": 4.9338,
+      "worst_paths_by_group": {
+        "status": "ok",
+        "reason": null,
+        "setup": [
+          {
+            "check_type": "setup",
+            "engine_check_role": "setup",
+            "startpoint": "u_interface/_1320_/Q",
+            "endpoint": "u_conditioner/_398_/D",
+            "slack_ns": 44.72439
+          }
+        ],
+        "hold": [
+          {
+            "check_type": "hold",
+            "engine_check_role": "hold",
+            "startpoint": "u_interface/_1215_/Q",
+            "endpoint": "u_interface/_1215_/D",
+            "slack_ns": 0.69548
+          }
+        ]
+      },
+      "clock_skew_ns": 0.04466,
+      "estimated_power_mw": 5.017,
       "power_basis": {
         "activity_source": "engine_default",
         "activity": null,
@@ -4206,10 +5007,10 @@
         "parasitics": "spef_annotated"
       },
       "spef_annotation": {
-        "nets_annotated": 1413,
-        "nets_total": 1413,
-        "design_nets_annotated": 1413,
-        "design_nets_total": 1447,
+        "nets_annotated": 1414,
+        "nets_total": 1414,
+        "design_nets_annotated": 1414,
+        "design_nets_total": 1442,
         "design_nets_missing_sample": [
           "reg_wdata[10]",
           "reg_wdata[11]",
@@ -4238,23 +5039,23 @@
         "partially_unannotated_driver_count": 0,
         "floating_driver_count": 28,
         "floating_driver_sample": [
-          "clkload0/ZN",
+          "clkload0/Z",
           "clkload1/ZN",
           "clkload10/ZN",
           "clkload11/ZN",
           "clkload12/ZN",
           "clkload13/ZN",
           "clkload14/ZN",
-          "clkload15/ZN",
+          "clkload15/Z",
           "clkload16/ZN",
           "clkload17/ZN",
           "clkload18/ZN",
-          "clkload19/ZN",
-          "clkload2/ZN",
+          "clkload19/Z",
+          "clkload2/Z",
           "clkload20/ZN",
           "clkload21/ZN",
-          "clkload3/ZN",
-          "clkload4/ZN",
+          "clkload3/Z",
+          "clkload4/Z",
           "clkload5/ZN",
           "clkload6/ZN",
           "clkload7/ZN"
@@ -4386,7 +5187,7 @@
         "partially_unannotated_driver_sample": [],
         "delay_changed": true,
         "annotation_complete": false,
-        "annotation_warning": "only 1413 of 1447 nets in the linked design are named by this SPEF; report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
+        "annotation_warning": "only 1414 of 1442 nets in the linked design are named by this SPEF (if this SPEF came from `klt extract`, re-run it with `--def-net-names`, `--def-net-connections <routed.def>` and the declared pins (`--def-pins <routed.def>` on a planar deck, or on a FinFET deck such as asap7, where `--def-pins` is refused, `--pins <A,B,...>` listing the routed DEF `PINS` section's names) so net names match the linked design and parasitics attach to pins); report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
       },
       "electrical_checks": {
         "parasitics_source": "spef",
@@ -4407,14 +5208,30 @@
           "net_count": 0,
           "worst_excess": null,
           "worst_pin": null
+        },
+        "min_pulse_width": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
+        },
+        "min_period": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
         }
       },
       "clock_propagation": {
-        "clock_sinks": 2,
-        "max_network_latency_ns": 0.962236,
+        "clock_sinks": 319,
+        "max_network_latency_ns": 0.965956,
         "clock_sinks_sample": [
-          "u_interface/_1166_/CLK",
-          "u_interface/_1321_/CLK"
+          "u_interface/_1216_/CLK",
+          "u_interface/_1249_/CLK"
         ]
       },
       "sdf": null,
@@ -4426,52 +5243,66 @@
           "path": null,
           "scope": "external"
         }
-      }
+      },
+      "spef_content_hash": "sha256:b4b76812ec7453fa96abda43d0f177b844f3f73f8084c93bc13c1b8db33175ee"
     },
     {
       "corner": "ff_n40C_3v60",
       "interconnect_corner": "nom",
       "spef_path": {
-        "path": "layout/.work/digital-sta/klt-sta/trng_top.nom.spef",
-        "scope": "repo"
+        "path": null,
+        "scope": "external"
       },
       "engine_log": {
-        "invocation_id": "b79b9913c5454b9ab1c72b70cb26cb71",
+        "invocation_id": "5ef2708b1bf64844a836bc9315d458ab",
         "script_name": "sta_trng_top__ff_n40C_3v60__nom.tcl",
         "script_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/sta_trng_top__ff_n40C_3v60__nom.tcl",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
-        "script_sha256": "9a07042b636c2eecedf510a8f3c7f8b004e0e2cb5371b3e86e80eba19271c64b",
+        "script_sha256": "9a30f28ed83328d6e3d4b853ad8086aae5b6bca394c8913d82c2887ae6b0a588",
         "metrics_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/trng_top__ff_n40C_3v60__nom_metrics.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
+        },
+        "argv": [
+          "openroad",
+          "-no_init",
+          "-exit",
+          "-metrics",
+          "<external>",
+          "<external>"
+        ],
+        "env_overrides": {
+          "KLT_OPENROAD_INVOCATION_ID": "5ef2708b1bf64844a836bc9315d458ab",
+          "KLT_OPENROAD_CIDFILE": "<external>"
         },
         "outcome": "exited",
         "returncode": 0,
+        "container_id": null,
         "directory": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/b79b9913c5454b9ab1c72b70cb26cb71",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stdout_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/b79b9913c5454b9ab1c72b70cb26cb71/stdout.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stderr_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/b79b9913c5454b9ab1c72b70cb26cb71/stderr.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "metadata_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/b79b9913c5454b9ab1c72b70cb26cb71/invocation.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "retention_errors": []
       },
-      "worst_slack_ns": 44.8095,
+      "worst_slack_ns": 44.655,
       "total_negative_slack_ns": 0,
-      "worst_hold_slack_ns": 0.69777,
+      "worst_hold_slack_ns": 0.69789,
       "total_negative_hold_slack_ns": 0,
-      "fmax_mhz": 192.66,
+      "fmax_mhz": 187.09,
       "timing_status": "constrained",
       "constraint_completeness": {
         "status": "incomplete",
@@ -4512,15 +5343,25 @@
         },
         "sample_limit": 20
       },
+      "liberty_warnings": {
+        "count": 0,
+        "by_code": {
+          "STA-1253": 0,
+          "STA-1311": 0
+        },
+        "sample": [],
+        "sample_limit": 5,
+        "truncated": false
+      },
       "setup_violation_count": 0,
       "hold_violation_count": 0,
       "worst_setup_path": {
         "status": "ok",
         "check_type": "setup",
         "engine_check_role": "setup",
-        "startpoint": "u_interface/_1241_/Q",
-        "endpoint": "u_interface/_1226_/D",
-        "slack_ns": 44.8095,
+        "startpoint": "u_interface/_1320_/Q",
+        "endpoint": "u_conditioner/_398_/D",
+        "slack_ns": 44.65499,
         "consistent_with_aggregate": true,
         "reason": null
       },
@@ -4528,14 +5369,36 @@
         "status": "ok",
         "check_type": "hold",
         "engine_check_role": "hold",
-        "startpoint": "u_interface/_1210_/Q",
-        "endpoint": "u_interface/_1210_/D",
-        "slack_ns": 0.69777,
+        "startpoint": "u_interface/_1215_/Q",
+        "endpoint": "u_interface/_1215_/D",
+        "slack_ns": 0.69789,
         "consistent_with_aggregate": true,
         "reason": null
       },
-      "clock_skew_ns": 0.0331,
-      "estimated_power_mw": 4.9939,
+      "worst_paths_by_group": {
+        "status": "ok",
+        "reason": null,
+        "setup": [
+          {
+            "check_type": "setup",
+            "engine_check_role": "setup",
+            "startpoint": "u_interface/_1320_/Q",
+            "endpoint": "u_conditioner/_398_/D",
+            "slack_ns": 44.65499
+          }
+        ],
+        "hold": [
+          {
+            "check_type": "hold",
+            "engine_check_role": "hold",
+            "startpoint": "u_interface/_1215_/Q",
+            "endpoint": "u_interface/_1215_/D",
+            "slack_ns": 0.69789
+          }
+        ]
+      },
+      "clock_skew_ns": 0.04892,
+      "estimated_power_mw": 5.0786,
       "power_basis": {
         "activity_source": "engine_default",
         "activity": null,
@@ -4543,10 +5406,10 @@
         "parasitics": "spef_annotated"
       },
       "spef_annotation": {
-        "nets_annotated": 1413,
-        "nets_total": 1413,
-        "design_nets_annotated": 1413,
-        "design_nets_total": 1447,
+        "nets_annotated": 1414,
+        "nets_total": 1414,
+        "design_nets_annotated": 1414,
+        "design_nets_total": 1442,
         "design_nets_missing_sample": [
           "reg_wdata[10]",
           "reg_wdata[11]",
@@ -4575,23 +5438,23 @@
         "partially_unannotated_driver_count": 0,
         "floating_driver_count": 28,
         "floating_driver_sample": [
-          "clkload0/ZN",
+          "clkload0/Z",
           "clkload1/ZN",
           "clkload10/ZN",
           "clkload11/ZN",
           "clkload12/ZN",
           "clkload13/ZN",
           "clkload14/ZN",
-          "clkload15/ZN",
+          "clkload15/Z",
           "clkload16/ZN",
           "clkload17/ZN",
           "clkload18/ZN",
-          "clkload19/ZN",
-          "clkload2/ZN",
+          "clkload19/Z",
+          "clkload2/Z",
           "clkload20/ZN",
           "clkload21/ZN",
-          "clkload3/ZN",
-          "clkload4/ZN",
+          "clkload3/Z",
+          "clkload4/Z",
           "clkload5/ZN",
           "clkload6/ZN",
           "clkload7/ZN"
@@ -4723,7 +5586,7 @@
         "partially_unannotated_driver_sample": [],
         "delay_changed": true,
         "annotation_complete": false,
-        "annotation_warning": "only 1413 of 1447 nets in the linked design are named by this SPEF; report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
+        "annotation_warning": "only 1414 of 1442 nets in the linked design are named by this SPEF (if this SPEF came from `klt extract`, re-run it with `--def-net-names`, `--def-net-connections <routed.def>` and the declared pins (`--def-pins <routed.def>` on a planar deck, or on a FinFET deck such as asap7, where `--def-pins` is refused, `--pins <A,B,...>` listing the routed DEF `PINS` section's names) so net names match the linked design and parasitics attach to pins); report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
       },
       "electrical_checks": {
         "parasitics_source": "spef",
@@ -4744,14 +5607,30 @@
           "net_count": 0,
           "worst_excess": null,
           "worst_pin": null
+        },
+        "min_pulse_width": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
+        },
+        "min_period": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
         }
       },
       "clock_propagation": {
-        "clock_sinks": 2,
-        "max_network_latency_ns": 0.993076,
+        "clock_sinks": 319,
+        "max_network_latency_ns": 0.994253,
         "clock_sinks_sample": [
-          "u_interface/_1170_/CLK",
-          "u_interface/_1321_/CLK"
+          "u_interface/_1216_/CLK",
+          "u_interface/_1318_/CLK"
         ]
       },
       "sdf": null,
@@ -4763,52 +5642,66 @@
           "path": null,
           "scope": "external"
         }
-      }
+      },
+      "spef_content_hash": "sha256:a70c7c4da15a8a68dfaae6c7279e2553a5737e8f4dd2bbb356480d5b4f1b1f93"
     },
     {
       "corner": "ff_n40C_3v60",
       "interconnect_corner": "max",
       "spef_path": {
-        "path": "layout/.work/digital-sta/klt-sta/trng_top.max.spef",
-        "scope": "repo"
+        "path": null,
+        "scope": "external"
       },
       "engine_log": {
-        "invocation_id": "7ddb6907684441388500b83618d4c0db",
+        "invocation_id": "0f0a1d89b52a405ebb4c74d33a896b57",
         "script_name": "sta_trng_top__ff_n40C_3v60__max.tcl",
         "script_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/sta_trng_top__ff_n40C_3v60__max.tcl",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
-        "script_sha256": "65b0d767bae34fb9e3fb98ab17dd1d53c9fc722d1d30f28a079c568032e4eb04",
+        "script_sha256": "0d915ca8b649ebe5629d9a7540a13b34d7e9a6e82d9db43f42bbef60aaf1a120",
         "metrics_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/trng_top__ff_n40C_3v60__max_metrics.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
+        },
+        "argv": [
+          "openroad",
+          "-no_init",
+          "-exit",
+          "-metrics",
+          "<external>",
+          "<external>"
+        ],
+        "env_overrides": {
+          "KLT_OPENROAD_INVOCATION_ID": "0f0a1d89b52a405ebb4c74d33a896b57",
+          "KLT_OPENROAD_CIDFILE": "<external>"
         },
         "outcome": "exited",
         "returncode": 0,
+        "container_id": null,
         "directory": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/7ddb6907684441388500b83618d4c0db",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stdout_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/7ddb6907684441388500b83618d4c0db/stdout.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "stderr_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/7ddb6907684441388500b83618d4c0db/stderr.log",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "metadata_path": {
-          "path": "layout/.work/digital-sta/klt-sta/.klt/sta/openroad-logs/7ddb6907684441388500b83618d4c0db/invocation.json",
-          "scope": "repo"
+          "path": null,
+          "scope": "external"
         },
         "retention_errors": []
       },
-      "worst_slack_ns": 44.7266,
+      "worst_slack_ns": 44.5705,
       "total_negative_slack_ns": 0,
-      "worst_hold_slack_ns": 0.70074,
+      "worst_hold_slack_ns": 0.70083,
       "total_negative_hold_slack_ns": 0,
-      "fmax_mhz": 189.63,
+      "fmax_mhz": 184.178,
       "timing_status": "constrained",
       "constraint_completeness": {
         "status": "incomplete",
@@ -4849,15 +5742,25 @@
         },
         "sample_limit": 20
       },
+      "liberty_warnings": {
+        "count": 0,
+        "by_code": {
+          "STA-1253": 0,
+          "STA-1311": 0
+        },
+        "sample": [],
+        "sample_limit": 5,
+        "truncated": false
+      },
       "setup_violation_count": 0,
       "hold_violation_count": 0,
       "worst_setup_path": {
         "status": "ok",
         "check_type": "setup",
         "engine_check_role": "setup",
-        "startpoint": "u_interface/_1241_/Q",
-        "endpoint": "u_interface/_1226_/D",
-        "slack_ns": 44.72658,
+        "startpoint": "u_interface/_1320_/Q",
+        "endpoint": "u_conditioner/_398_/D",
+        "slack_ns": 44.57047,
         "consistent_with_aggregate": true,
         "reason": null
       },
@@ -4865,14 +5768,36 @@
         "status": "ok",
         "check_type": "hold",
         "engine_check_role": "hold",
-        "startpoint": "u_interface/_1210_/Q",
-        "endpoint": "u_interface/_1210_/D",
-        "slack_ns": 0.70074,
+        "startpoint": "u_interface/_1215_/Q",
+        "endpoint": "u_interface/_1215_/D",
+        "slack_ns": 0.70083,
         "consistent_with_aggregate": true,
         "reason": null
       },
-      "clock_skew_ns": 0.03933,
-      "estimated_power_mw": 5.068,
+      "worst_paths_by_group": {
+        "status": "ok",
+        "reason": null,
+        "setup": [
+          {
+            "check_type": "setup",
+            "engine_check_role": "setup",
+            "startpoint": "u_interface/_1320_/Q",
+            "endpoint": "u_conditioner/_398_/D",
+            "slack_ns": 44.57047
+          }
+        ],
+        "hold": [
+          {
+            "check_type": "hold",
+            "engine_check_role": "hold",
+            "startpoint": "u_interface/_1215_/Q",
+            "endpoint": "u_interface/_1215_/D",
+            "slack_ns": 0.70083
+          }
+        ]
+      },
+      "clock_skew_ns": 0.05469,
+      "estimated_power_mw": 5.1554,
       "power_basis": {
         "activity_source": "engine_default",
         "activity": null,
@@ -4880,10 +5805,10 @@
         "parasitics": "spef_annotated"
       },
       "spef_annotation": {
-        "nets_annotated": 1413,
-        "nets_total": 1413,
-        "design_nets_annotated": 1413,
-        "design_nets_total": 1447,
+        "nets_annotated": 1414,
+        "nets_total": 1414,
+        "design_nets_annotated": 1414,
+        "design_nets_total": 1442,
         "design_nets_missing_sample": [
           "reg_wdata[10]",
           "reg_wdata[11]",
@@ -4912,23 +5837,23 @@
         "partially_unannotated_driver_count": 0,
         "floating_driver_count": 28,
         "floating_driver_sample": [
-          "clkload0/ZN",
+          "clkload0/Z",
           "clkload1/ZN",
           "clkload10/ZN",
           "clkload11/ZN",
           "clkload12/ZN",
           "clkload13/ZN",
           "clkload14/ZN",
-          "clkload15/ZN",
+          "clkload15/Z",
           "clkload16/ZN",
           "clkload17/ZN",
           "clkload18/ZN",
-          "clkload19/ZN",
-          "clkload2/ZN",
+          "clkload19/Z",
+          "clkload2/Z",
           "clkload20/ZN",
           "clkload21/ZN",
-          "clkload3/ZN",
-          "clkload4/ZN",
+          "clkload3/Z",
+          "clkload4/Z",
           "clkload5/ZN",
           "clkload6/ZN",
           "clkload7/ZN"
@@ -5060,7 +5985,7 @@
         "partially_unannotated_driver_sample": [],
         "delay_changed": true,
         "annotation_complete": false,
-        "annotation_warning": "only 1413 of 1447 nets in the linked design are named by this SPEF; report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
+        "annotation_warning": "only 1414 of 1442 nets in the linked design are named by this SPEF (if this SPEF came from `klt extract`, re-run it with `--def-net-names`, `--def-net-connections <routed.def>` and the declared pins (`--def-pins <routed.def>` on a planar deck, or on a FinFET deck such as asap7, where `--def-pins` is refused, `--pins <A,B,...>` listing the routed DEF `PINS` section's names) so net names match the linked design and parasitics attach to pins); report_parasitic_annotation found 26 driver(s) with no parasitics attached after read_spef (first: reg_wdata[10], net_with_other_pins) -- the worst_slack_ns/etc. fields above are NOT a real-parasitics measurement to the extent annotation is missing."
       },
       "electrical_checks": {
         "parasitics_source": "spef",
@@ -5081,14 +6006,30 @@
           "net_count": 0,
           "worst_excess": null,
           "worst_pin": null
+        },
+        "min_pulse_width": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
+        },
+        "min_period": {
+          "coverage": "checked",
+          "limit_source": "liberty",
+          "unit": "ns",
+          "violation_count": 0,
+          "worst_slack_ns": null,
+          "worst_pin": null
         }
       },
       "clock_propagation": {
-        "clock_sinks": 2,
-        "max_network_latency_ns": 1.030967,
+        "clock_sinks": 319,
+        "max_network_latency_ns": 1.030604,
         "clock_sinks_sample": [
-          "u_interface/_1170_/CLK",
-          "u_interface/_1321_/CLK"
+          "u_interface/_1216_/CLK",
+          "u_interface/_1318_/CLK"
         ]
       },
       "sdf": null,
@@ -5100,7 +6041,8 @@
           "path": null,
           "scope": "external"
         }
-      }
+      },
+      "spef_content_hash": "sha256:961ec1eb88085ce3c9433bf209f96971499da6cb86a0f06fcaa7c0bbd5e4f92f"
     }
   ]
 }
