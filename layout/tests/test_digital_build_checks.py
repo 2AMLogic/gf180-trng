@@ -412,6 +412,10 @@ class RemergeGdsTests(DefFixtureMixin, unittest.TestCase):
         self.report_path = digital / "reports" / "place_and_route.json"
         self.drc_report_path = digital / "reports" / "drc.json"
         self.placement_report = {
+            "checks": {"def": {
+                **build._def_summary(self.def_path),
+                "content_hash": build._sha256(self.def_path),
+            }},
             "worst_slack_ns": 33.2,
             "provenance": {"klt_version": "0.10.0", "input": {}},
             "def_net_names": {"single_pin_markers": 6},
@@ -517,6 +521,9 @@ class RemergeGdsTests(DefFixtureMixin, unittest.TestCase):
         self.remerge(self.payload())
         report = self.report()
         for key, value in self.placement_report.items():
+            if key == "checks":
+                self.assertEqual(report["checks"]["def"], value["def"])
+                continue
             if key in build.MERGE_REPORT_KEYS or key in ("gds_dbu_um", "drc"):
                 continue
             with self.subTest(field=key):
@@ -559,6 +566,75 @@ class RemergeGdsTests(DefFixtureMixin, unittest.TestCase):
         self.assertEqual(self.report(), self.placement_report)
         self.assertFalse(self.drc_report_path.exists())
         self.assertEqual(len(self.seen_args), 1)
+
+    def test_changed_placement_pin_is_refused_even_with_identical_def_measurements(self):
+        original_hash = build._sha256(self.def_path)
+        self.def_path.write_text(make_def().replace("PLACED ( 0 0 )", "PLACED ( 2 0 )"))
+        summary = build._def_summary(self.def_path)
+        for identity in (
+            {"gds_merge": {"def_content_hash": original_hash}, "checks": {"def": summary}},
+            {"checks": {"def": {**summary, "content_hash": original_hash}}},
+        ):
+            with self.subTest(identity=identity):
+                report = {**self.placement_report, **identity}
+                self.report_path.write_text(json.dumps(report))
+                self.drc_report_path.write_text("previous DRC")
+                before = self.file_set()
+                rc, _, err = self.remerge(self.payload())
+                self.assertEqual(rc, build.EXIT_FLOW_FAILURE)
+                self.assertIn(original_hash, err)
+                self.assertEqual(self.file_set(), before)
+                self.assertEqual(self.seen_args, [])
+
+    def test_legacy_report_with_another_placements_component_count_is_refused(self):
+        del self.placement_report["checks"]["def"]["content_hash"]
+        self.report_path.write_text(json.dumps(self.placement_report))
+        self.def_path.write_text(make_def(components=(("u1", INV),)))
+        self.drc_report_path.write_text("previous DRC")
+        before = self.file_set()
+        rc, _, err = self.remerge(self.payload())
+        self.assertEqual(rc, build.EXIT_FLOW_FAILURE)
+        self.assertIn("component_count", err)
+        self.assertEqual(self.file_set(), before)
+        self.assertEqual(self.seen_args, [])
+
+    def test_legacy_def_is_bound_to_the_revision_that_recorded_the_placement(self):
+        del self.placement_report["checks"]["def"]["content_hash"]
+        legacy = json.dumps(self.placement_report)
+        self.report_path.write_text(legacy)
+
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                            "-c", "commit.gpgsign=false", *args], cwd=self.root, check=True,
+                           capture_output=True)
+
+        git("init")
+        git("add", "layout/digital")
+        git("commit", "-m", "Record the original placement")
+        rc, _, _ = self.remerge(self.payload())
+        self.assertEqual(rc, build.EXIT_OK)
+        self.assertEqual(self.report()["gds_merge"]["def_content_hash"], build._sha256(self.def_path))
+
+        self.report_path.write_text(legacy)
+        self.def_path.write_text(make_def().replace("PLACED ( 0 0 )", "PLACED ( 2 0 )"))
+        git("add", "layout/digital/trng_top.def")
+        git("commit", "-m", "Change only the DEF, keeping all header measurements")
+        before = self.file_set()
+        self.seen_args.clear()
+        rc, _, err = self.remerge(self.payload())
+        self.assertEqual(rc, build.EXIT_FLOW_FAILURE)
+        self.assertIn("placement revision", err)
+        self.assertEqual(self.file_set(), before)
+        self.assertEqual(self.seen_args, [])
+
+    def test_a_report_with_no_placement_identity_is_refused(self):
+        del self.placement_report["checks"]
+        self.report_path.write_text(json.dumps(self.placement_report))
+        before = self.file_set()
+        rc, _, _ = self.remerge(self.payload())
+        self.assertEqual(rc, build.EXIT_FLOW_FAILURE)
+        self.assertEqual(self.file_set(), before)
+        self.assertEqual(self.seen_args, [])
 
     def test_a_stream_that_disagrees_with_the_def_is_refused(self):
         gdsii.write_gds(
@@ -640,24 +716,24 @@ class RemergeGdsTests(DefFixtureMixin, unittest.TestCase):
 
     def test_a_def_whose_extent_cannot_be_checked_is_refused(self):
         self.def_path.write_text(make_def().replace("DIEAREA", "  DIEAREA"))
+        self.placement_report["checks"]["def"] = build._def_summary(self.def_path)
+        self.placement_report["gds_merge"] = {"def_content_hash": build._sha256(self.def_path)}
+        self.report_path.write_text(json.dumps(self.placement_report))
         before = self.file_set()
         rc, _, err = self.remerge(self.payload())
         self.assertEqual(rc, build.EXIT_FLOW_FAILURE)
-        self.assertIn("not committed", err)
+        self.assertIn("extent check", err)
         self.assertEqual(self.file_set(), before)
 
     def test_report_records_the_new_stream_path_and_extent(self):
         self.placement_report["gds_path"] = None
-        self.placement_report["checks"] = {
-            "def": {"status": "kept"},
-            "gds_geometry": {"status": "mismatch"},
-        }
+        self.placement_report["checks"]["gds_geometry"] = {"status": "mismatch"}
         self.report_path.write_text(json.dumps(self.placement_report))
         rc, _, _ = self.remerge(self.payload())
         self.assertEqual(rc, build.EXIT_OK)
         report = self.report()
         self.assertEqual(report["gds_path"], "layout/digital/trng_top.gds")
-        self.assertEqual(report["checks"]["def"], {"status": "kept"})
+        self.assertEqual(report["checks"]["def"], self.placement_report["checks"]["def"])
         self.assertEqual(report["checks"]["gds_geometry"]["status"], "ok")
         self.assertEqual(report["checks"]["gds_geometry"]["gds_extent_um"], [100.0, 50.0])
 
@@ -743,7 +819,7 @@ def assert_merge_record(case, report, digital_dir):
 
 
 class PlacementMergeRecordTests(DefFixtureMixin, unittest.TestCase):
-    def test_the_placement_runs_own_record_meets_the_committed_contract(self):
+    def run_placement(self, def_text):
         root = self.tmp / "repo"
         digital = root / "layout" / "digital"
         reports = digital / "reports"
@@ -752,7 +828,7 @@ class PlacementMergeRecordTests(DefFixtureMixin, unittest.TestCase):
         scratch.mkdir(parents=True)
         digital.mkdir(parents=True)
         scratch_def = scratch / "trng_top.def"
-        scratch_def.write_text(make_def())
+        scratch_def.write_text(def_text)
         scratch_gds = scratch / "trng_top.gds"
         gdsii.write_gds(
             str(scratch_gds),
@@ -789,9 +865,24 @@ class PlacementMergeRecordTests(DefFixtureMixin, unittest.TestCase):
              mock.patch.object(build, "klt_origin", return_value=None), \
              contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(build.build(), build.EXIT_OK)
-        report = json.loads((reports / "place_and_route.json").read_text())
+        return digital, json.loads((reports / "place_and_route.json").read_text())
+
+    def test_the_placement_runs_own_record_meets_the_committed_contract(self):
+        digital, report = self.run_placement(make_def())
         self.assertEqual(report["gds_merge"]["mode"], "place-and-route")
         assert_merge_record(self, report, digital)
+
+    def test_skipped_extent_publishes_only_the_placement(self):
+        digital, report = self.run_placement(make_def().replace("DIEAREA", "  DIEAREA"))
+        self.assertEqual(report["checks"]["gds_geometry"]["status"], "skipped")
+        self.assertIsNone(report["gds_path"])
+        self.assertIsNone(report["drc"])
+        self.assertNotIn("gds_merge", report)
+        self.assertFalse((digital / "trng_top.gds").exists())
+        self.assertFalse((digital / "reports" / "drc.json").exists())
+        self.assertEqual(
+            report["checks"]["def"]["content_hash"], build._sha256(digital / "trng_top.def")
+        )
 
 
 class CommittedGdsMergeRecordTests(unittest.TestCase):

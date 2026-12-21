@@ -982,7 +982,7 @@ def build() -> int:
         shutil.copyfile(def_path, DEF_PATH)
         written.append(DEF_PATH)
         def_summary = _def_summary(DEF_PATH)
-        checks["def"] = def_summary
+        checks["def"] = {**def_summary, "content_hash": _sha256(DEF_PATH)}
         checks["components"] = _component_check(
             DEF_PATH, def_summary, physical_only_masters(report.get("power"))
         )
@@ -1019,13 +1019,7 @@ def build() -> int:
     if gds_path is not None and gds_path.is_file():
         geometry = _gds_geometry_check(gds_path, def_summary)
         checks["gds_geometry"] = geometry
-        if geometry["status"] == "mismatch":
-            warnings.append(
-                "the merged GDS does not match the DEF's own DIEAREA "
-                f"(ratio {geometry['gds_over_def_ratio']}) -- not committed; "
-                "see layout/digital/README.md's 'Two defects this bring-up found'"
-            )
-        else:
+        if geometry["status"] == "ok":
             # Zero the BGNLIB/BGNSTR wall-clock timestamp fields the
             # DEF->GDS merge's KLayout writer stamps in, same as every other
             # stream in this repository (klayout-tools#320, layout/_klt.py's
@@ -1045,6 +1039,9 @@ def build() -> int:
                     f"klt drc over the merged GDS: {drc.get('status')} "
                     f"({drc.get('violation_count')} violations)"
                 )
+        else:
+            detail = geometry.get("reason") or f"GDS/DEF extent ratio {geometry['gds_over_def_ratio']}"
+            warnings.append(f"merged GDS failed the extent check: {detail} -- not committed")
     else:
         checks["gds_geometry"] = {"status": "skipped", "reason": "no GDS returned"}
 
@@ -1062,7 +1059,7 @@ def build() -> int:
             **_klt_identity(),
             **_merge_committed_view(payload),
             # No `from_def` block on a placement run: it merged this DEF.
-            "def_content_hash": _sha256(DEF_PATH),
+            "def_content_hash": checks["def"]["content_hash"],
         }
         for key in (*MERGE_REPORT_KEYS, "gds_dbu_um"):
             report[key] = merge[key]
@@ -1240,6 +1237,43 @@ def _restore_files(snapshot: dict[Path, bytes | None]) -> None:
             path.write_bytes(content)
 
 
+def _placement_def_problem(report: dict, def_hash: str, summary: dict) -> str | None:
+    """Check the placement we retain before updating any of its merge evidence."""
+    recorded = report.get("checks", {}).get("def", {})
+    merge = report.get("gds_merge", {})
+    if not isinstance(recorded, dict) or not isinstance(merge, dict):
+        return "invalid DEF identity in checks.def or gds_merge"
+
+    for block, key in ((recorded, "content_hash"), (merge, "def_content_hash")):
+        if key in block and block[key] != def_hash:
+            return f"placement records {key} {block[key]!r}, but the routed DEF hashes to {def_hash}"
+    for key, actual in summary.items():
+        if key in recorded and recorded[key] != actual:
+            return f"checks.def.{key} records {recorded[key]!r}, but the routed DEF gives {actual!r}"
+    if "content_hash" in recorded or "def_content_hash" in merge:
+        return None
+
+    # Two routings can share every DEF header measurement. For reports from
+    # before the writer pinned the bytes, recover the pair from the same tree.
+    report_path = REPORT_PATH.relative_to(REPO_ROOT).as_posix()
+    def_path = DEF_PATH.relative_to(REPO_ROOT).as_posix()
+
+    def git(*args: str) -> bytes:
+        return subprocess.check_output(["git", *args], cwd=REPO_ROOT, stderr=subprocess.PIPE)
+
+    try:
+        revision = git("rev-list", "-1", "HEAD", "--", report_path).decode("ascii").strip()
+        if not revision or git("cat-file", "blob", f"{revision}:{report_path}") != REPORT_PATH.read_bytes():
+            return "cannot identify the committed placement revision for this unpinned report"
+        old_def = git("cat-file", "blob", f"{revision}:{def_path}")
+    except (OSError, subprocess.CalledProcessError):
+        return "cannot read the legacy placement report and DEF from their placement revision"
+    recorded_hash = "sha256:" + hashlib.sha256(old_def).hexdigest()
+    if recorded_hash != def_hash:
+        return f"placement revision {revision} records DEF {recorded_hash}, but the routed DEF hashes to {def_hash}"
+    return None
+
+
 def remerge_gds() -> int:
     """Re-run only the DEF->GDS merge on the **already-committed** routed
     `trng_top.def`, with the `klt` on PATH, and replace `trng_top.gds`.
@@ -1266,7 +1300,9 @@ def remerge_gds() -> int:
     the merged stream is re-derived.
 
     What it guards, before anything committed is replaced. The placement
-    report must parse. The tool reports the content hash of the DEF it
+    report must agree with the DEF measurements and content hash. For older
+    reports without a hash, the DEF must match the one in the Git revision
+    that recorded the placement report. The tool reports the hash of the DEF it
     merged; it must equal the committed DEF's own, or the run is refused (a
     re-merge of some other routing is not this stream's evidence). The merged
     stream must then pass the DEF-versus-GDS geometry check `build()`
@@ -1324,6 +1360,13 @@ def remerge_gds() -> int:
         )
         return EXIT_ENVIRONMENT
 
+    placement_def_hash = _sha256(DEF_PATH)
+    def_summary = _def_summary(DEF_PATH)
+    problem = _placement_def_problem(report, placement_def_hash, def_summary)
+    if problem:
+        print(f"FAILED  {problem} -- nothing committed", file=sys.stderr)
+        return EXIT_FLOW_FAILURE
+
     if REMERGE_WORK_DIR.exists():
         shutil.rmtree(REMERGE_WORK_DIR)
     REMERGE_WORK_DIR.mkdir(parents=True)
@@ -1357,17 +1400,19 @@ def remerge_gds() -> int:
             file=sys.stderr,
         )
         return EXIT_FLOW_FAILURE
-    if def_hash != _sha256(DEF_PATH):
+    current_def_hash = _sha256(DEF_PATH)
+    if def_hash != placement_def_hash or def_hash != current_def_hash:
         print(
             "FAILED  the re-merge graded a DEF other than the committed "
             f"{DEF_PATH.relative_to(REPO_ROOT)}: it reports {def_hash}, the "
-            f"committed file hashes {_sha256(DEF_PATH)} -- nothing committed",
+            f"placement input hashed to {placement_def_hash} and the file now hashes to "
+            f"{current_def_hash} -- nothing committed",
             file=sys.stderr,
         )
         return EXIT_FLOW_FAILURE
 
     try:
-        geometry = _gds_geometry_check(merged, _def_summary(DEF_PATH))
+        geometry = _gds_geometry_check(merged, def_summary)
     except (FlowError, subprocess.TimeoutExpired, OSError) as exc:
         print(f"FAILED  extent check of the re-merged stream: {exc}", file=sys.stderr)
         return EXIT_FLOW_FAILURE

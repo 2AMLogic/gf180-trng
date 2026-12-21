@@ -59,7 +59,7 @@
     },
     "2.digital": {
       "file": "signoff/evidence/t1-item-2-digital.json",
-      "content_hash": "sha256:61181a3bc0667b0cd99b593c774dc2bd2ff8461f344c8ce7796142d7e7dc7268"
+      "content_hash": "sha256:0c69de47955da3681d1718bd295d7da889fd41703dff9f9fc3d9ce113cd5f06c"
     },
     "3.analog": {
       "file": "layout/reports/combiner_sampler.drc.json",
