@@ -1490,18 +1490,10 @@ of which are now facing measured numbers instead of estimates.
 
 ## 5a. The functional half of item 7, and what it does and does not add here
 
-This document is the **static** half of T1 item 7's digital column: STA, area
-and liberty power over the same routed database. The **dynamic** half is
-[#147]'s post-route gate-level re-run of the digital functional suite,
-`sim/tb/trng-top-post-route/`, recorded at
-[`level: gate-simulation`][DR-0022] (a sibling of this document's
-[`level: gate`][DR-0021], deliberately *not* the same value) — currently
-`sim/records/2026-12-21-trng-top-post-route-01.md`, run against the
-`trng_top.pnr.v`/`trng_top.sdf` that `layout/digital/` commits today, under
-the corrected SDF of [#1236]; its predecessors back to
-`sim/records/2026-08-17-trng-top-post-route-01.md` remain committed as
-append-only evidence about the netlist each names. Cite the current one for
-what it establishes and not for anything on this page:
+The **static** half of T1 item 7's digital column covers STA, area and
+liberty power at [`level: gate`][DR-0021]. The **dynamic** half is [#147]'s
+post-route re-run of the digital functional suite at
+[`level: gate-simulation`][DR-0022]. Each run describes its pinned netlist.
 
 | | this document (`level: gate`) | the re-run (`level: gate-simulation`) |
 |---|---|---|
@@ -1509,16 +1501,16 @@ what it establishes and not for anything on this page:
 | Establishes | timing closure, Fmax floor, placed area, swept power | that the as-built netlist reproduces the RTL's cycle-by-cycle behaviour, bit-exactly, over the digital suite's stimulus |
 | Must not be cited for | measured supply current, signoff, I/O timing | **timing of any kind** — the simulator applies no timing checks at all, so a clean run there says nothing about margin |
 
-Two things the re-run contributes that this page cannot:
+**Historical depth-8 build (§§1–5).** The August 17 gate run pinned a netlist
+with 708 flops, including 512 without reset for its two 8×32-bit FIFOs. Its
+gate and RTL output traces matched over the 3197 suite cycles, with zero
+sampled cycles showing an unresolved output. [August 17 record](records/2026-08-17-trng-top-post-route-01.md)
 
-- **The netlist is functionally the RTL.** Every number here is a property of
-  *this* synthesis, placement and routing (§5, "Not a claim about the RTL"). The
-  re-run closes the complementary question — that the thing whose timing and
-  power are reported above still *does* what the RTL does — with identical
-  output-trace hashes over 3197 cycles of the digital suite's own stimulus.
-- **Zero `x` on a pin out of reset**, across those cycles, despite 512 of the
-  708 flops having no reset port. That is a property of the netlist's own
-  availability gating and is invisible to static analysis.
+**December 21 depth-2 build.** The instantiated interface has two 2×32-bit
+FIFOs. Its pinned netlist contains 319 flops (159 `dffq_1`, 158 `dffrnq_1`,
+and 2 `dffsnq_1`). Under the corrected SDF of [#1236], the gate and RTL
+output traces again matched across all 3197 suite cycles, and the gate leg
+observed zero unresolved outputs at the sample points. [December 21 record](records/2026-12-21-trng-top-post-route-01.md)
 
 **What no post-route record before 2026-12-21 annotated.** Through
 `sim/records/2026-12-07-trng-top-post-route-01.md` — including the

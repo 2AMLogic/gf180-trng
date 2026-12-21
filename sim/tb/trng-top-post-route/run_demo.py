@@ -768,7 +768,7 @@ def _frontmatter(stem: str, env: dict, legs: dict, git: dict, raw_files,
         f"    interconnect delay: {sdf_report['coverage']['interconnect_delay']};",
         "    setup/hold/width checking: NONE ran. Icarus 13.0 implements no SDF",
         f"    TIMINGCHECK annotation ({diagnostics['sdf_timingcheck_dropped']}",
-        "    'TIMINGCHECK not supported' lines, one per flop) AND no",
+        "    'TIMINGCHECK not supported' lines) AND no",
         "    $setup/$hold/$width at all",
         f"    ({diagnostics['library_timing_checks_dropped']} 'Timing checks are",
         "    not supported' lines while elaborating the cell library), so this",
@@ -874,11 +874,14 @@ def _verdict_rows(legs: dict, facts: dict) -> list[str]:
         scenario = scenarios.SCENARIOS[name]
         fact = facts[name]
         if row.get("kind") == "settle-sweep":
+            offsets = (row["largest_dirty_offset_ns"], row["smallest_clean_offset_ns"])
+            samples = ", ".join(
+                f"{entry['mismatch_cycles']} mismatches at {entry['sample_offset_ns']:g} ns"
+                for entry in row["sweep"] if entry["sample_offset_ns"] in offsets
+            )
             rows.append(
                 f"| `{name}` | {scenario.counterpart} | "
-                f"{len(row['sweep'])} x {row['cycles_per_pass']} | "
-                f"settles by {row['smallest_clean_offset_ns']:g} ns, not by "
-                f"{row['largest_dirty_offset_ns']:g} ns | — |"
+                f"{len(row['sweep'])} x {row['cycles_per_pass']} | — | {samples} |"
             )
             continue
         preserved = "identical" if fact["preserved_by_pnr"] else "**DIFFERS**"
@@ -1022,8 +1025,7 @@ instead of {legs['gate']['comparison']['default_sample_offset_ns']:g} ns:
 
 - on the **post-route netlist** it differs from the settled trace, and from
   the model on {control.get('mismatch_cycles')} of {control.get('cycles')}
-  cycles — annotated cell delay means the outputs cannot possibly be settled
-  0.1 ns after their inputs move;
+  cycles at that sampling offset;
 - on the **zero-delay RTL** the same control differs on
   {rtl_control.get('mismatch_cycles')} cycles, because there is no delay to
   wait for.
@@ -1036,12 +1038,9 @@ same stimulus compared at a ladder of sampling offsets on the netlist:
 |---|---|---|
 {sweep_table}
 
-So the register-read path is fully settled by
-**{sweep.get('smallest_clean_offset_ns')} ns** and is not settled at
-{sweep.get('largest_dirty_offset_ns')} ns, under cell delays alone. That is a
-**lower bound** on this netlist's combinational delay on that path, not an
-Fmax claim: interconnect delay is not modelled at all (see Caveats), so the
-real path is slower than this by whatever its routing contributes.
+Each row counts disagreements with the behavioural model on the same register
+walk at one sampling offset. Agreement at a sampled instant establishes only
+what appeared on the pins at that instant.
 
 ## Pre/post comparison: did any behavioural conclusion change?
 
@@ -1084,13 +1083,11 @@ every one of the {len(suite)} suite scenarios, {suite_cycles} cycles, with
   (`handoff_skew_would_be_detected` above): applying it now double-delays
   those handoffs and must break the match, which is what proves this
   comparison can still see a cycle of skew on them.
-- **What the netlist shows that the model cannot.** 512 of the netlist's 708
-  flops (the two 8x32-bit FIFO memories) have no reset port and hold `x` out
-  of reset, where the model starts every field at 0. Zero of the
-  {suite_cycles} compared cycles saw an `x` reach a pin — the design's own
-  `cond_avail ? cond_mem[head] : 32'd0` gating doing its job, which is a
-  property the behavioural model *cannot* check because it has no
-  uninitialised state to gate.
+- **Uninitialised FIFO storage.** The netlist's FIFO memories can hold `x`
+  until written. The interface gates reads of an empty FIFO to zero. Across
+  the {suite_cycles} suite cycles, the gate leg observed an `x` or `z` on a
+  sampled output in {sum(gate[n]["unresolved_cycles"] for n in suite)} cycles.
+  The behavioural model initialises its storage to zero.
 
 ### What the per-block behavioural suite could not see
 
@@ -1148,14 +1145,14 @@ run did **not** model, and therefore a claim this record cannot support:
   merge is geometrically wrong by a factor of two
   ([klayout-tools#1090](https://github.com/2AMLogic/klayout-tools/issues/1090)),
   so it would produce interconnect delays wrong by a data-dependent factor
-  rather than absent ones. Consequence: every delay here is optimistic by
-  whatever the routing contributes, and the settle bound above is a floor, not
-  an estimate.
+  rather than absent ones. Omitting wire delay removes one contribution to
+  the path. The conditional-arc envelope can increase a cell delay for the
+  exercised state. The sweep gives no bound on physical path delay.
 - **No setup/hold/width checking of any kind — not weaker checking, none.**
   Icarus Verilog 13.0 drops it twice over, and both counts come from this
   run's own transcripts (`gate_transcript_digest.json`):
   **{diagnostics['sdf_timingcheck_dropped']}** `TIMINGCHECK not supported`
-  lines (one per flop — the SDF's characterised setup/hold limits are parsed
+  lines (the SDF's characterised setup/hold limits are parsed
   and discarded) and
   **{diagnostics['library_timing_checks_dropped']}** `Timing checks are not
   supported` lines while elaborating the cell library (Icarus implements no
@@ -1304,9 +1301,9 @@ def _print_summary(legs: dict, result: dict) -> None:
         if fact["kind"] == "settle-sweep":
             sweep = _rows(legs["gate"])[name]
             print(
-                f"{name:34s} {'sweep':>7s}  settles by "
-                f"{sweep['smallest_clean_offset_ns']}ns, dirty at "
-                f"{sweep['largest_dirty_offset_ns']}ns"
+                f"{name:34s} {'sweep':>7s}  first matching sample at "
+                f"{sweep['smallest_clean_offset_ns']} ns, last differing sample at "
+                f"{sweep['largest_dirty_offset_ns']} ns"
             )
             continue
         print(

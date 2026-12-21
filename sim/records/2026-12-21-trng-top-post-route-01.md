@@ -1,18 +1,18 @@
 ---
 record: 2026-12-21-trng-top-post-route-01
-date: 2026-12-21T05:31:17Z
+date: 2026-12-21T05:50:01Z
 status: valid
-supersedes: 2026-12-07-trng-top-post-route-01 -- the same netlist, stimulus and model re-run under a corrected `layout/digital/trng_top.sdf` (#1236). In the SDF that record simulated, the three input arcs of every `gf180mcu_fd_sc_mcu9t5v0__xnor3_1` instance (A1->ZN, A2->ZN, A3->ZN; four instances in `u_interface`, 12 arcs) carried only COND-wrapped delay entries; Icarus Verilog 13.0 applies none of them, so those arcs ran without Liberty-derived annotation -- at the library model's own 1 ns `specify` default in a single-cell probe of the same SDF shape, not at this corner's 0.33-2.82 ns. `gen_sdf.py` now writes each of them one unconditional IOPATH at the per-component maximum of its conditional entries. Every output trace below is bit-identical to that record's, so its functional verdict and its settle bound stand; what it over-claimed is annotation coverage, and neither it nor any earlier `*-trng-top-post-route` record may be cited for the delay of those arcs. The gap is in all nine of them, checked on each committed SDF -- `2026-08-17-trng-top-post-route-01` and `2026-08-18-trng-top-post-route-01` on seven `xnor3_1` instances (21 arcs each); `2026-10-08-trng-top-post-route-01`, `2026-10-08-trng-top-post-route-02`, `2026-10-29-trng-top-post-route-01`, `2026-11-13-trng-top-post-route-01`, `2026-11-16-trng-top-post-route-01` and `2026-11-17-trng-top-post-route-01` on four (12 arcs each). They stay append-only evidence about the netlist and SDF each names; the precise delay those arcs ran at in those runs was not measured.
+supersedes: 2026-12-07-trng-top-post-route-01 -- The December 7 run used the same depth-2 netlist and stimulus. Icarus ignored the conditional-only delays on A1, A2 and A3 to ZN of its four xnor3_1 instances. The corrected SDF (#1236) gives those 12 arcs unconditional delays at the per-component maximum for the corner. The functional traces and sampled sweep counts agree across runs. On the register walk, each gate run had five mismatching cycles at 4 ns and zero at 8 ns. Wire delay is omitted and the envelope can lengthen a modeled cell delay, so the samples give no bound on physical path delay. All nine earlier records lack Liberty-derived annotation on those arcs. The August 17 and August 18 records each had seven affected instances (21 arcs). The October 8 (01 and 02), October 29, November 13, November 16, November 17 and December 7 records each had four (12 arcs). A single-cell probe measured a 1 ns library default. The effective delays in those historical runs were never measured.
 
 level: gate-simulation (DR-0022, sibling of DR-0021's `level: gate`) -- a DYNAMIC simulation of the as-built post-route netlist with SDF cell delays back-annotated, compared cycle by cycle against a zero-delay RTL run of the same stimulus and against the behavioural model. Not `behavioral` (there is a netlist, a cell library and a liberty corner in the loop), not `transistor` (no device model is instantiated and ngspice is never invoked), and not `gate` (that level is static analysis and MAY be cited for timing closure; this one may not -- see Caveats)
 
 testbench:
   path: sim/tb/trng-top-post-route/run_demo.py
-  sha: 2d8049b1d5c691c5f23600b0e97f0053cf1baafb
+  sha: 06e742b8edb49933ecf4b240b33a23eb677786e7
   cocotb_module: sim/tb/trng-top-post-route/post_route_tb.py
-  cocotb_module_sha: b7e7bb66f3bfc350b7c9d33deaf46e00e7d181e2
+  cocotb_module_sha: 261dcb3265f2f3dd77b33ecb48c7b4caab8c4150
   stimulus: sim/tb/trng-top-post-route/scenarios.py
-  stimulus_sha: 770a4f2906e8e997a4d5dfa8b761736679ab569e
+  stimulus_sha: 45d232156c0175530a779ed396f9de828fac6142
 netlist:
   path: layout/digital/trng_top.pnr.v
   sha: 49a084e95789ff1acbd953235cf0612b7701ef36
@@ -60,7 +60,7 @@ timing_annotation:
     interconnect delay: not modeled -- zero-length/zero-RC net assumption; no DEF, no placement, no parasitic extraction (see this script's own module docstring);
     setup/hold/width checking: NONE ran. Icarus 13.0 implements no SDF
     TIMINGCHECK annotation (319
-    'TIMINGCHECK not supported' lines, one per flop) AND no
+    'TIMINGCHECK not supported' lines) AND no
     $setup/$hold/$width at all
     (1926 'Timing checks are
     not supported' lines while elaborating the cell library), so this
@@ -71,7 +71,7 @@ timing_annotation:
     no parasitic coupling, no IR drop, no on-chip variation, single
     corner. Enumerated in full under Caveats.
 
-repo_commit: 5d1f4e3b51aa3877c4f476a96322df1d685d3660-dirty
+repo_commit: b39d14838302a722abe9e87deee70c4af3b81784-dirty
 
 pdk: gf180mcuD @ open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7
 pdk.models:
@@ -85,9 +85,9 @@ tool:
   iverilog: "Icarus Verilog version 13.0 (stable) (v13_0)"
   cocotb: "2.0.1"
   klt: "0.10.9" (commit None, interpreter CPython 3.13.17)
-  klt_binary: "/workspace/cache/doctor-1239.oxTGHdM5/producer/bin/klt"
+  klt_binary: "/workspace/cache/doctor-1239.f53pTsKH/producer/bin/klt"
   openroad: "26Q3-1510-g6cb3f2b704" (wrote the SDF, via layout/digital/gen_sdf.py)
-  python: "3.12.3 (CPython)"
+  python: "3.13.17 (CPython)"
   platform: Linux-7.0.0-1018-aws-x86_64-with-glibc2.39
 
 corner:
@@ -130,18 +130,18 @@ seeds:
 raw:
   path: sim/records/raw/2026-12-21-trng-top-post-route-01/
   files:
-    - environment.json  sha256:d463c604a3daec451ef41f9dae97cc3a189f358101528fc11bd19e9a9a76cb20
-    - gate_comparison.json  sha256:37ba269bf92ef60820cf17dc73c9ef0104f4b5af8047146fbb5af74060e86f47
-    - gate_klt_response.json  sha256:d31af215f274a0d2157bdf5790e6c77020800d479fe1223b144ec65f9bd30b89
+    - environment.json  sha256:767f55a6a69128a1641ff4cdf63b02744188d7c98298642ca56a85ec8d7b258d
+    - gate_comparison.json  sha256:b42354d574cad43d17a06010eddac8d19c9c35c6cf3f9583cf6b5d3dc64a6c9a
+    - gate_klt_response.json  sha256:bca14637989f34dd8ba47f23625d60eb495d373fc8234b20e1f14639d1b5ac15
     - gate_request.json  sha256:4cb9213477c53250e1c1e87c00cc087b63e891fde9f300750c8d3d845c87ad14
-    - gate_transcript_digest.json  sha256:aae0f51213ea2a00924c2fe94244e72d2b791f5c07b69600b6ffcd0a582f02e8
-    - rtl_comparison.json  sha256:bb12f975924dd6b1ee4e2e864fdea85886ac13a81f2a91abc638f52554864c11
-    - rtl_klt_response.json  sha256:6f4703e3cf3888a295dd25b0b9e028951c528615678c4733eb27796513dbb53f
+    - gate_transcript_digest.json  sha256:b879586ca95862c53539962dc8e57f5f89f6c65f82770186e32edaaf20fe3b30
+    - rtl_comparison.json  sha256:ea7e90cc0969da0d7eb4eca5edeaf08fd765cc83b01aafc2d1b1b439e1e97da1
+    - rtl_klt_response.json  sha256:36a709c6f0d206522d4300cb2efcf2ec5cc3e9bafc66504b8518369260bd48b9
     - rtl_request.json  sha256:a19943e6062164924e6d370f043e540f1891eaf41d778f330c220d4763dcfccb
-    - rtl_transcript_digest.json  sha256:449ef3fe01d09db69ce24edbd2f83bbb035160a8eff4837908679217302573cd
-    - sources.json  sha256:02f54ad2548fa13724e9d5f45ceb65cf50fb85ac96a0919ddf73e7967c711dbe
+    - rtl_transcript_digest.json  sha256:464a0673aecd2ce34c746e3e3493f923e64ede0eb73df008a28cb0071d415177
+    - sources.json  sha256:c65dedfd9f7b66a9361d94b14c6e2a8dad21a34c72ea0dd3824c680cdd5c0ce9
     - verdict.json  sha256:c970eed5c5747006f439894bc22edc4738d347f5dc87c92d01d1fbeb48b5e1c9
-wall_time: 0.1m
+wall_time: 0.2m
 ---
 
 ## Result
@@ -159,7 +159,7 @@ cell delays of the corner it was routed at?**
 | `ring1-stuck` | sim/tb/ring-liveness-fault-injection | 242 | identical | identical, every cycle |
 | `reg-read-walk` | n/a (post-route-level only) | 96 | identical | identical, every cycle |
 | `reg-read-walk-early-sample` | n/a (post-route-level only -- negative control) | 96 | **DIFFERS** | differs on 26 cycles (required — see the control below) |
-| `reg-read-walk-settle-sweep` | n/a (post-route-level only) | 10 x 96 | settles by 8 ns, not by 4 ns | — |
+| `reg-read-walk-settle-sweep` | n/a (post-route-level only) | 10 x 96 | — | 5 mismatches at 4 ns, 0 mismatches at 8 ns |
 
 Every one of the checks this run derives from its own artefacts:
 
@@ -209,8 +209,7 @@ instead of 40 ns:
 
 - on the **post-route netlist** it differs from the settled trace, and from
   the model on 26 of 96
-  cycles — annotated cell delay means the outputs cannot possibly be settled
-  0.1 ns after their inputs move;
+  cycles at that sampling offset;
 - on the **zero-delay RTL** the same control differs on
   0 cycles, because there is no delay to
   wait for.
@@ -232,12 +231,9 @@ same stimulus compared at a ladder of sampling offsets on the netlist:
 | 32 | 0 | 0 |
 | 44 | 0 | 0 |
 
-So the register-read path is fully settled by
-**8.0 ns** and is not settled at
-4.0 ns, under cell delays alone. That is a
-**lower bound** on this netlist's combinational delay on that path, not an
-Fmax claim: interconnect delay is not modelled at all (see Caveats), so the
-real path is slower than this by whatever its routing contributes.
+Each row counts disagreements with the behavioural model on the same register
+walk at one sampling offset. Agreement at a sampled instant establishes only
+what appeared on the pins at that instant.
 
 ## Pre/post comparison: did any behavioural conclusion change?
 
@@ -280,13 +276,11 @@ every one of the 5 suite scenarios, 3197 cycles, with
   (`handoff_skew_would_be_detected` above): applying it now double-delays
   those handoffs and must break the match, which is what proves this
   comparison can still see a cycle of skew on them.
-- **What the netlist shows that the model cannot.** 512 of the netlist's 708
-  flops (the two 8x32-bit FIFO memories) have no reset port and hold `x` out
-  of reset, where the model starts every field at 0. Zero of the
-  3197 compared cycles saw an `x` reach a pin — the design's own
-  `cond_avail ? cond_mem[head] : 32'd0` gating doing its job, which is a
-  property the behavioural model *cannot* check because it has no
-  uninitialised state to gate.
+- **Uninitialised FIFO storage.** The netlist's FIFO memories can hold `x`
+  until written. The interface gates reads of an empty FIFO to zero. Across
+  the 3197 suite cycles, the gate leg observed an `x` or `z` on a
+  sampled output in 0 cycles.
+  The behavioural model initialises its storage to zero.
 
 ### What the per-block behavioural suite could not see
 
@@ -344,14 +338,14 @@ run did **not** model, and therefore a claim this record cannot support:
   merge is geometrically wrong by a factor of two
   ([klayout-tools#1090](https://github.com/2AMLogic/klayout-tools/issues/1090)),
   so it would produce interconnect delays wrong by a data-dependent factor
-  rather than absent ones. Consequence: every delay here is optimistic by
-  whatever the routing contributes, and the settle bound above is a floor, not
-  an estimate.
+  rather than absent ones. Omitting wire delay removes one contribution to
+  the path. The conditional-arc envelope can increase a cell delay for the
+  exercised state. The sweep gives no bound on physical path delay.
 - **No setup/hold/width checking of any kind — not weaker checking, none.**
   Icarus Verilog 13.0 drops it twice over, and both counts come from this
   run's own transcripts (`gate_transcript_digest.json`):
   **319** `TIMINGCHECK not supported`
-  lines (one per flop — the SDF's characterised setup/hold limits are parsed
+  lines (the SDF's characterised setup/hold limits are parsed
   and discarded) and
   **1926** `Timing checks are not
   supported` lines while elaborating the cell library (Icarus implements no

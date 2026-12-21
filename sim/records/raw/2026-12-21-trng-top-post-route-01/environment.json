@@ -7,8 +7,8 @@
       "cp313-cp313-manylinux_2_17_x86_64",
       "cp313-cp313-manylinux2014_x86_64"
     ],
-    "interpreter": "/workspace/cache/doctor-1239.oxTGHdM5/producer/bin/python",
-    "klt": "/workspace/cache/doctor-1239.oxTGHdM5/producer/bin/klt",
+    "interpreter": "/workspace/cache/doctor-1239.f53pTsKH/producer/bin/python",
+    "klt": "/workspace/cache/doctor-1239.f53pTsKH/producer/bin/klt",
     "klt_commit": null,
     "klt_version": "0.10.9",
     "python": "3.13.17",
@@ -23,8 +23,8 @@
         "cp313-cp313-manylinux_2_17_x86_64",
         "cp313-cp313-manylinux2014_x86_64"
       ],
-      "interpreter": "/workspace/cache/doctor-1239.oxTGHdM5/producer/bin/python",
-      "klt": "/workspace/cache/doctor-1239.oxTGHdM5/producer/bin/klt",
+      "interpreter": "/workspace/cache/doctor-1239.f53pTsKH/producer/bin/python",
+      "klt": "/workspace/cache/doctor-1239.f53pTsKH/producer/bin/klt",
       "klt_commit": null,
       "klt_version": "0.10.9",
       "python": "3.13.17",
@@ -39,5 +39,5 @@
   },
   "pdk_version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
   "platform": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.39",
-  "python": "3.12.3 (CPython)"
+  "python": "3.13.17 (CPython)"
 }

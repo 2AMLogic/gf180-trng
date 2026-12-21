@@ -18,7 +18,7 @@
     "results_xml": {
       "path": null,
       "scope": "external",
-      "sha256": "sha256:c648e63ba2246fe026a50f483e0c028ff5e8aeb9bd77758be9007b74218a17eb"
+      "sha256": "sha256:17a5698b83cfed481214f17e17e6526faa587283b736c64e4ec1fc5dc8f7981f"
     },
     "sdf": {
       "annotated": true,
@@ -407,7 +407,7 @@
           "reason": "Icarus Verilog applies no COND-wrapped IOPATH entry. A simple condition (e.g. '(COND D (IOPATH ...))' or '(COND D==1'b1 ...)') and CONDELSE parse, but the simulator discards the entry unannotated ('COND not supported.' / 'CONDELSE not supported.', printed only under 'vvp -sdf-warn', which this run passes). Those entries were left in the SDF and counted here, and 'arcs' names every affected cell arc. Each listed arc still carries the delay of the unconditional IOPATH on the same from/to in the same cell, because an arc with none is refused before the build (issue #9513); only the state-dependent delay detail of the conditional entries is not represented in this run"
         },
         "timingcheck": {
-          "count": 319,
+          "count": 318,
           "reason": "Icarus Verilog implements SDF delay annotation (IOPATH/INTERCONNECT) but not SDF TIMINGCHECK -- every TIMINGCHECK section in the SDF is dropped, so $setup/$hold/$width checks run against the cell library's own placeholder timing, not the characterised limits in the SDF"
         }
       },
@@ -442,7 +442,7 @@
     "test_log": {
       "path": null,
       "scope": "external",
-      "sha256": "sha256:66a373952214e3e5c97ddfffd3c92a46becab5bea76959c2360a569fa476f106"
+      "sha256": "sha256:5dc26751dbdd4519262b39533af1328a906a94e0646e026f7cc4ca5fddf9fe7f"
     },
     "tools": []
   },
@@ -471,49 +471,49 @@
   "tests": [
     {
       "name": "smoke",
-      "real_time_s": 0.08101344108581543,
+      "real_time_s": 0.1778731346130371,
       "sim_time_ns": 695.0,
       "status": "passed"
     },
     {
       "name": "startup_and_regfile",
-      "real_time_s": 0.7889752388000488,
+      "real_time_s": 1.4075469970703125,
       "sim_time_ns": 53645.0,
       "status": "passed"
     },
     {
       "name": "conditioner_blocks",
-      "real_time_s": 1.3082141876220703,
+      "real_time_s": 2.245375394821167,
       "sim_time_ns": 77745.0,
       "status": "passed"
     },
     {
       "name": "rct_stuck_output",
-      "real_time_s": 0.2516334056854248,
+      "real_time_s": 0.5472204685211182,
       "sim_time_ns": 16245.0,
       "status": "passed"
     },
     {
       "name": "ring1_stuck",
-      "real_time_s": 0.19801092147827148,
+      "real_time_s": 0.317185640335083,
       "sim_time_ns": 12245.0,
       "status": "passed"
     },
     {
       "name": "reg_read_walk",
-      "real_time_s": 0.07262825965881348,
+      "real_time_s": 0.12746143341064453,
       "sim_time_ns": 4945.0,
       "status": "passed"
     },
     {
       "name": "reg_read_walk_early_sample",
-      "real_time_s": 0.0872793197631836,
+      "real_time_s": 0.1394495964050293,
       "sim_time_ns": 4905.100000000006,
       "status": "passed"
     },
     {
       "name": "reg_read_walk_settle_sweep",
-      "real_time_s": 0.7697451114654541,
+      "real_time_s": 1.2768418788909912,
       "sim_time_ns": 49549.0,
       "status": "passed"
     }
