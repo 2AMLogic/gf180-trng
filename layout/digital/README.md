@@ -232,6 +232,59 @@ it is solved — [#111][gf111].
 > steps that compare those records against the committed DEF fail until it
 > lands, which is what they are for.
 
+> **Update — the stream re-merged on the composition grid (issue
+> [gf718]).** `build.py --from-def` re-runs only the DEF→GDS merge of
+> `klt place-and-route` on the committed routed `trng_top.def` and replaces
+> `trng_top.gds`. The stream above was merged by klt 0.10.0, which stamps
+> each single-pin net's name marker as a 2-dbu box centred on the pin point,
+> so every marker edge sits on an odd source dbu. The floorplan composer
+> converts this block to the 0.001 µm stream grid and refuses an inexact
+> conversion rather than rounding it ([gf1075]), so the digital block could
+> not be composed into the floorplan at all and no floorplan report was ever
+> compared against a fresh run. The tagged klt 0.10.9 release places the same
+> markers on that grid, inside the same conductor. Re-running
+> place-and-route for a marker fix would have replaced the verified routing,
+> since placement is stochastic; the re-merge leaves it untouched.
+>
+> Measured on the re-merged stream, sha256 `99e019fda818a0ae…` (carried in
+> full in `reports/tap-distance.json`): all 25 layers compare equal to the
+> previous stream by XOR, with the same 98 cells and 17,457 placements. A
+> parity sweep over 4,841 boxes, 13,689 paths, 851 polygons, 1,114 texts and
+> 17,457 instances finds no odd coordinate, where the previous stream had
+> six boxes. The six markers (`u_interface/_0529_`…`_0534_`) keep their DEF
+> names with none unresolved, and the extracted SPICE is byte-identical to
+> the previous one's. The DEF (blob `e09f4ec0fe0a…`), the as-built netlist and
+> the SDF's timing content are unchanged, so the tap distances, the DRC
+> verdict and the 111 pin positions are the placement's own. Every
+> `klt`-produced report on this page was re-run under klt 0.10.9 (tag
+> v0.10.9, commit `af426809`) on the pinned `klayout==0.30.10` engine, which
+> klt flags as `klayout_version_mismatch: true` because its own expected
+> engine is 0.30.14; DR-0026's engine pin is unchanged and the reports
+> record the engine that ran. `reports/place_and_route.json`'s `gds_merge`
+> block names the release that merged the committed stream, the DEF it
+> merged and that DEF's hash; a placement run writes the same block with its
+> own mode. `klt lvs` in 0.10.9 also refuses a request document that carries
+> a non-request key, so `trng_top.lvs-request.json` no longer carries its
+> `_comment` and `lvs.py` prints the re-run command instead
+> ([klayout-tools#10096]).
+>
+> | | [gf717] stream, klt 0.10.0 | **re-merged, klt 0.10.9** |
+> |---|---:|---:|
+> | `trng_top.gds` sha256 | `c44a926f0b44942a…` | **`99e019fda818a0ae…`** |
+> | Odd source-dbu coordinates in the stream | 6 boxes | **none** |
+> | Digital ring fit (`floorplan.py --require-tools`) | refused by the composer | **drc clean, lvs match** |
+> | `klt drc` | clean, 0 violations | **clean, 0 violations** |
+> | `klt lvs` against `trng_top.pnr.v` | match, 2 warnings | **match, 2 warnings** |
+> | `klt erc` supply spec | `erc_status: clean`, 0 findings | **`erc_status: clean`, 0 findings** |
+> | Max boundary-to-tap distance `LU.4` / `LU.3` (limit 15 µm) | 14.857 / 14.739 µm | **unchanged** |
+>
+> The evidence that follows from the new stream — the `sim/` STA, activity
+> and power record families, the floorplan reports and the signoff pins — is
+> refreshed in [gf718]. Two things are deliberately not: the post-route
+> functional record, which klt 0.10.9 refuses to run on this SDF because
+> three `xnor3_1` arcs would simulate at zero delay ([gf1236]), and the
+> full-chip PEX and start-up families that read the composed stream.
+
 ## The one command
 
 ```sh
@@ -1310,3 +1363,6 @@ guard naming the unavailable path ([#1190][gf1190]).
 [gf487]: https://github.com/2AMLogic/gf180-trng/issues/487
 [gf705]: https://github.com/2AMLogic/gf180-trng/issues/705
 [gf718]: https://github.com/2AMLogic/gf180-trng/issues/718
+[gf1075]: https://github.com/2AMLogic/gf180-trng/issues/1075
+[gf1236]: https://github.com/2AMLogic/gf180-trng/issues/1236
+[klayout-tools#10096]: https://github.com/2AMLogic/klayout-tools/issues/10096
