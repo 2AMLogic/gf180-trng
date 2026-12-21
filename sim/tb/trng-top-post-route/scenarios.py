@@ -27,7 +27,7 @@ either through its Python model or through its own
 synthesize` deliberately produces *one* netlist for the whole digital
 partition (``design/synth.py``'s "One netlist, not five"), and
 ``klt place-and-route`` flattens it -- ``layout/digital/trng_top.pnr.v`` is a
-single ``module trng_top`` with 2447 cell instances and no sub-block
+single ``module trng_top`` with no sub-block
 hierarchy left to bind a per-block testbench to. Every sub-block's stimulus
 and every sub-block's observable therefore has to travel through
 ``trng_top``'s own ports:
@@ -533,7 +533,7 @@ SCENARIOS: dict[str, Scenario] = {
         counterpart="n/a (post-route-level only -- negative control)",
         why=(
             "the identical stimulus, sampled 0.1 ns after the inputs change "
-            "instead of 45 ns. With real annotated cell delays in the loop "
+            "instead of the default sampling offset. With real annotated cell delays in the loop "
             "this MUST mismatch; a zero-delay (silently unannotated) run "
             "would settle instantly and match. This is the control that "
             "makes the other scenarios' green results mean something"
@@ -547,10 +547,8 @@ SCENARIOS: dict[str, Scenario] = {
         counterpart="n/a (post-route-level only)",
         why=(
             "the same stimulus compared at a ladder of sampling offsets, "
-            "reporting the smallest offset at which the register-read path is "
-            "fully settled -- an observed bound on the annotated "
-            "combinational delay of that path (cell delay only; see the "
-            "coverage limits)"
+            "counting mismatching cycles and cycles with unresolved outputs "
+            "at each offset"
         ),
         build=_reg_read_walk,
         expect="settle-sweep",

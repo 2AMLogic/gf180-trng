@@ -430,7 +430,9 @@ on the real added R/C, not the measured value — see
 #147/#177's post-route functional run against the pre-[#171] netlist is
 likewise superseded, for that purpose, by
 `sim/records/2026-08-18-trng-top-post-route-01.md` (see "What this
-establishes, and what it does not" below).
+establishes, and what it does not" below). Both predate the `xnor3_1`
+annotation correction of [#1236][gf1236]: cite them for functional
+equivalence, not for the delay of those arcs ([SDF export](#sdf-export)).
 
 ## Corners
 
@@ -1184,7 +1186,7 @@ one that models none, and — unlike "no wire delay", which is a stated,
 one-line limitation — it is not distinguishable from a correct run without
 re-deriving the geometry bug's effect on every net's RC.
 
-Two further gaps belong to Icarus Verilog 13.0, the simulator that consumes
+Three further gaps belong to Icarus Verilog 13.0, the simulator that consumes
 this SDF, and are generic to Icarus + `write_sdf` + this cell library rather
 than to this design:
 
@@ -1210,6 +1212,51 @@ than to this design:
    them raise a diagnostic that would (correctly) fail the whole run; the
    count is in `reports/sdf_export.json`'s `coverage` block and in the
    evidence record.
+3. **A state-dependent arc can lose its delay entirely.** `write_sdf` emits a
+   state-dependent liberty arc as `(COND <expr> (IOPATH ...))`, and where
+   every arc of one from/to pair is state-dependent — `xnor3_1`'s three
+   inputs, in this library — the pair has no unconditional entry at all.
+   Icarus applies no `COND`-wrapped entry, so such an arc simulated with no
+   Liberty-derived delay inside a run reported as annotated; `klt` 0.10.9
+   refuses the run for exactly that reason
+   ([klayout-tools#9513][klt9513]). `gen_sdf.py` now gives each such pair
+   one unconditional `IOPATH` whose every rise/fall and min/typ/max component
+   is the numeric maximum over the pair's `COND` entries: a state-independent
+   envelope of the cell's own delays at the corner, never faster than its
+   slowest state but not a state-accurate arc. The count (12 here: four
+   `xnor3_1` instances, three arcs each), the arcs and the policy are in
+   `reports/sdf_export.json`'s `coverage` block
+   (`cond_only_iopaths_made_unconditional`, `cond_only_iopath_fallback_arcs`,
+   `cond_only_iopath_fallback_policy`;
+   `icarus_unsupported_arcs_replaced_by_cond_only_fallback` says how many of
+   the entries item 2 dropped they replace — 24 of 676 here, leaving 652
+   without Liberty-derived delay), and the evidence record states the
+   approximation. Item 2 is applied first and still stands: a pair with no
+   `COND` entry stays unannotated, and a pair that has them gets the envelope
+   even when item 2's key names it — `xnor3_1`'s from/to carries both the
+   `ifnone` paths Icarus rejects and the state-dependent paths it elaborates,
+   and the unconditional entry annotates the latter.
+   `layout/tests/test_gen_sdf.py` simulates exactly that with the library's
+   own model.
+
+**What every record before 2026-12-21 did not annotate.** Item 3 was missing
+from `gen_sdf.py` until [#1236][gf1236], and every SDF this script had
+committed until then — eight distinct files in this file's history, each
+checked — left the `xnor3_1` input arcs with `COND` entries only. All nine
+`*-trng-top-post-route` records through
+`sim/records/2026-12-07-trng-top-post-route-01.md` therefore ran those arcs
+(seven instances, 21 arcs, in the 2026-08-17 and 2026-08-18 records; four
+instances, 12 arcs, in every later one) without Liberty-derived annotation:
+in a single-cell probe of that SDF shape they hold the library model's own
+1 ns `specify` default, not the corner's 0.33–2.82 ns. Their functional
+verdicts — netlist, RTL and behavioural model agreeing cycle for cycle under
+the delays that were applied — stand, and the corrected run reproduces the
+2026-12-07 record's output traces bit for bit on the same netlist; but none
+of those records may be cited for the delay of those arcs, and `klt` 0.10.9
+refuses to re-run any of them as annotated.
+`sim/records/2026-12-21-trng-top-post-route-01.md` supersedes the 2026-12-07
+record with the corrected SDF; the eight older ones remain append-only
+evidence about the netlist and SDF each names.
 
 Unlike P&R itself, this artefact **is** byte-reproducible for the same netlist
 and liberty (no placement seed is involved), so `--check` is meaningful and
@@ -1278,7 +1325,9 @@ extracted-parasitics characterizations (#145,
 functional re-run (#147/#177,
 `sim/records/2026-08-18-trng-top-post-route-01.md`) have both been re-run
 against this powered DEF — see [Timing](#timing) and [Power](#power) above
-([#183](https://github.com/2AMLogic/gf180-trng/issues/183)). Not a
+([#183](https://github.com/2AMLogic/gf180-trng/issues/183)). (That functional
+re-run is one of the records whose `xnor3_1` arcs carried no Liberty-derived
+annotation — [SDF export](#sdf-export).) Not a
 **system**-level PDN: the star-routing composition with `vddr1`/`vddr2`/`vdd`
 is `layout/floorplan/`'s job, and nothing in this run's netlist even names
 those supplies. Not a manufacturable block: no pad/IO integration, and no
@@ -1366,3 +1415,4 @@ guard naming the unavailable path ([#1190][gf1190]).
 [gf1075]: https://github.com/2AMLogic/gf180-trng/issues/1075
 [gf1236]: https://github.com/2AMLogic/gf180-trng/issues/1236
 [klayout-tools#10096]: https://github.com/2AMLogic/klayout-tools/issues/10096
+[klt9513]: https://github.com/2AMLogic/klayout-tools/issues/9513

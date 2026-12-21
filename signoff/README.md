@@ -231,11 +231,29 @@ python3 signoff/check.py --write
 **What it does not claim.** One corner (SDF `typ` from the `ss_125C_3v00`
 liberty) — not a PVT claim. Cell `IOPATH` delay only; no interconnect delay.
 Icarus 13.0 enforces no setup/hold/width check and drops SDF `TIMINGCHECK`, so
-a timing violation not reported is not evidence of none. `ifnone`-qualified
-edge-sensitive arcs (`xor`/`xnor`/`mux`/`addf`/`addh` select/toggle) run at the
-library default delay. Functional equivalence with applied delays is narrower
+a timing violation not reported is not evidence of none. An `IOPATH` arc
+Icarus cannot elaborate (`ifnone`-qualified edge-sensitive `specify` paths:
+`xor`/`xnor`/`mux`/`addf`/`addh` select/toggle) runs at the library default
+delay unless the cell has state-dependent paths for it; an arc whose SDF
+entries are all `COND`-wrapped (Icarus applies none) carries one
+unconditional `IOPATH` at the per-component maximum of its conditional
+entries — a conservative state-independent envelope, not a state-accurate
+delay (the arcs are listed in `layout/digital/reports/sdf_export.json`,
+`coverage`). Functional equivalence with applied delays is narrower
 than timing signoff, which stays with OpenROAD STA. The citation's `klt pex`
 `body_bias` disclosure does not apply (no extracted netlist is simulated).
+
+**Publications before 2026-12-21.** The citation is re-pinned whenever the
+netlist or the SDF moves. Every run published or recorded before
+[#1236](https://github.com/2AMLogic/gf180-trng/issues/1236) —
+`sim/records/2026-12-07-trng-top-post-route-01.md` and the eight
+`*-trng-top-post-route` records before it, back to 2026-08-17 — ran an SDF
+whose `xnor3_1` input arcs carried only `COND` entries, which Icarus does not
+apply: those arcs ran without Liberty-derived annotation, and none of those
+records may be cited for their delay. `klt` 0.10.9 refuses such an SDF before
+the build; `layout/digital/gen_sdf.py` now supplies the envelope above, and
+the current publication is the first under it
+([`sim/tb/trng-top-post-route/README.md`](../sim/tb/trng-top-post-route/README.md)).
 
 ## Item 7 analog
 
@@ -1334,7 +1352,8 @@ differences remain, neither of which moved a number:
 (`evidence/post-route/gate_klt_response.json`, 8 of 8 scenarios, SDF
 annotated), cited again here, with its own limits (see "Item 7 digital"):
 **one corner** (SDF `typ` generated from `ss_125C_3v00`), cell `IOPATH` delay
-only. Item 5 asks for per-corner per-test results; this is not that, and the
+only — as a state-independent envelope on the arcs whose SDF entries are all
+`COND`-wrapped. Item 5 asks for per-corner per-test results; this is not that, and the
 README states why instead of presenting it as such. `layout/digital/gen_sdf.py`
 writes one SDF at one liberty corner (its `min_typ_max` is "identical -- one
 liberty corner only"), no multi-corner SDF exists, and Icarus enforces no
