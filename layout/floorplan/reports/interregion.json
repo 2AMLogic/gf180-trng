@@ -465,9 +465,9 @@
     "extract": {
       "status": "extracted",
       "device_count": 196,
-      "net_count": 1582,
+      "net_count": 1583,
       "pin_count": 112,
-      "abstracted_cell_types": 86
+      "abstracted_cell_types": 88
     },
     "drawn_nets": [
       "en1",
@@ -500,8 +500,8 @@
       },
       "counts": {
         "nets": {
-          "layout": 1582,
-          "reference": 1582,
+          "layout": 1583,
+          "reference": 1583,
           "matched": 224
         },
         "devices": {

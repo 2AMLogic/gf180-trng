@@ -23,14 +23,14 @@
       394.24
     ],
     "gds": "layout/digital/trng_top.gds",
-    "gds_sha256": "c44a926f0b44942ab42c78378b5b8d03e57d3380e8247108599d37636d04a5af",
+    "gds_sha256": "99e019fda818a0ae365e7ddb4ade3c234a0519a09eced1d79135de967127798f",
     "spec": "layout/digital/tap-distance-spec.json",
     "spec_sha256": "94e63862276bbdc99a11b4b65c1972a002dd8186dab81db0d153fd32c8aa7b23",
     "top_cell": "trng_top"
   },
   "kind": "tap-distance",
   "provenance": {
-    "klayout_version": "0.30.10",
+    "klayout_version": "0.30.14",
     "tool": "layout/digital/tap_distance.py"
   },
   "rule_source": {

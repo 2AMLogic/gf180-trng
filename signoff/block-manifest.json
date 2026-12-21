@@ -43,7 +43,7 @@
     "11.digital": [
       {
         "file": "layout/digital/reports/erc-supply.json",
-        "content_hash": "sha256:c44a926f0b44942ab42c78378b5b8d03e57d3380e8247108599d37636d04a5af"
+        "content_hash": "sha256:99e019fda818a0ae365e7ddb4ade3c234a0519a09eced1d79135de967127798f"
       },
       {
         "file": "layout/digital/reports/lvs.json",
@@ -67,7 +67,7 @@
     },
     "3.digital": {
       "file": "layout/digital/reports/drc.json",
-      "content_hash": "sha256:c44a926f0b44942ab42c78378b5b8d03e57d3380e8247108599d37636d04a5af"
+      "content_hash": "sha256:99e019fda818a0ae365e7ddb4ade3c234a0519a09eced1d79135de967127798f"
     },
     "4.analog": {
       "file": "layout/reports/combiner_sampler.lvs.json",
