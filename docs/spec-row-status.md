@@ -291,15 +291,15 @@ From the ratification note ("Ratified, with four rows explicitly unmeasured"; "t
     moving the row to **433 µW (met, at 86.6 %)**; #174/[DR-0023] then
     replaced the digital estimate with the depth-8 measured gate-level
     figure (1.122 mW, 224.5 %, missed by 2.2×); #255/#266's depth-2
-    re-synthesis (768.5 µW, 153.7 %) is the reason the miss narrows,
-    #264/#277's re-tuned rebuild gave 755.6 µW (151.1 %), and #293's
-    re-run on the re-baselined netlist gave 748.2 µW (149.6 %) — every
-    figure in that chain excludes the liveness samplers, which had no record
-    at the binding corner until #810; adding its term moves the row to the
-    number above. The entropy source's own share (393 + 17 µW) is unchanged
-    by any of these substitutions or by #810's added term — the digital
-    section's own build is the only thing that moved the figures in that
-    chain.
+    re-synthesis (768.5 µW, 153.7 %) is the reason the miss narrows.
+    #264/#277's re-tuned rebuild gave 755.6 µW (151.1 %). At 1 MHz, #293's
+    re-run on the re-baselined netlist gave a subtotal of 758.2 µW (151.6 %),
+    including 348.2 µW of digital power. The later #866 rebuild gave a
+    subtotal of 748.2 µW (149.6 %), including 338.1 µW of digital power.
+    All figures through #866 exclude the ring-liveness samplers. Adding the
+    61.65 µW measured at the binding corner in #810 to the #866 subtotal
+    brings the whole-block total to 809.8 µW. The entropy source and raw
+    sampler account for about 410 µW combined across the digital rebuilds.
   - **Idle: missed, by ~2.1×** (2.138 µA after #866 re-ran the digital
     chain under the toolchain `.github/workflows/pdk-nightly.yml` installs
     — Yosys 0.69, klayout-tools 0.9.1 — measured by `power_rollup.py` with
