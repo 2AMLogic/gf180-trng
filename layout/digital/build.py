@@ -19,7 +19,8 @@ than only handling the success path.
 What is committed, and what is gated behind a check
 -------------------------------------------------
 `klt place-and-route` returns three artefacts. This script commits all three,
-the third only when `_gds_geometry_check` below passes:
+the third only when `_gds_geometry_check` below passes. A partial placement
+without a verified stream clears any GDS and DRC report from the previous run.
 
 - **`trng_top.def`** -- the routed DEF, OpenROAD's own output, carrying both
   signal routing and (since #171) a `SPECIALNETS` power grid. Committed.
@@ -107,9 +108,12 @@ reader may and may not cite from the committed report.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -127,6 +131,12 @@ REPORTS_DIR = DIGITAL_DIR / "reports"
 #: own `.klt/place-and-route/` output directory among them) must resolve
 #: *inside* that mount -- the system tempdir (`/tmp/...` on Linux) does not.
 WORK_DIR = REPO_ROOT / "layout" / ".work" / "place-and-route"
+
+#: Scratch root of the DEF->GDS re-merge (`remerge_gds()` below). Separate
+#: from `WORK_DIR`: `build()` deletes and recreates `WORK_DIR` at the top of
+#: every run, and a re-merge neither needs nor disturbs anything a placement
+#: run left there.
+REMERGE_WORK_DIR = REPO_ROOT / "layout" / ".work" / "place-and-route-from-def"
 
 sys.path.insert(0, str(REPO_ROOT))
 
@@ -384,6 +394,21 @@ GDS_PATH = DIGITAL_DIR / f"{HDL_TOPLEVEL}.gds"
 PNR_NETLIST_PATH = DIGITAL_DIR / f"{HDL_TOPLEVEL}.pnr.v"
 
 DECK = "gf180mcu"
+
+#: The fields of a `klt place-and-route` response that describe the DEF->GDS
+#: merge itself. A placement run reports them at the top level of
+#: `reports/place_and_route.json`, so `remerge_gds()` copies a re-merge's
+#: values over those: the top level keeps describing the committed GDS, and
+#: the `gds_merge` block names the run that merged it.
+MERGE_REPORT_KEYS = (
+    "layer_map",
+    "def_net_names",
+    "min_area_repair",
+    "via_pad_trim",
+    "power_stack_repair",
+    "m4_grid_repair",
+    "pin_conductor",
+)
 
 EXIT_OK = 0
 EXIT_ENVIRONMENT = 3
@@ -822,6 +847,76 @@ def _committed_view(payload: dict) -> dict:
     return restated
 
 
+def _sha256(path: Path) -> str:
+    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _klt_identity() -> dict:
+    """Version, commit, tag and reinstall spec of the `klt` on PATH, read
+    from `klt version --format json`.
+
+    A version string alone does not identify a build
+    (`layout/_klt.py`'s `klt_origin()`), so the commit is recorded beside it
+    and never inferred from it: a dirty build reports no commit, tag or
+    release flag, and a `klt` that answers nothing reports no fields at all.
+    None means "not recorded", never "the same as the P&R run".
+    """
+    keys = (
+        "klt_version",
+        "klt_git_commit",
+        "klt_tag",
+        "klt_is_release",
+        "klt_reinstall_spec",
+    )
+    executable = shutil.which("klt")
+    if executable is None:
+        return dict.fromkeys(keys)
+    try:
+        done = subprocess.run(
+            [executable, "version", "--format", "json"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        record = json.loads(done.stdout.strip())
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+        record = {}
+    if not isinstance(record, dict):
+        record = {}
+    dirty = record.get("dirty") is not False
+    return {
+        "klt_version": record.get("version"),
+        "klt_git_commit": None if dirty else record.get("git_commit"),
+        "klt_tag": None if dirty else record.get("git_tag"),
+        "klt_is_release": None if dirty else record.get("is_release"),
+        "klt_reinstall_spec": record.get("reinstall_spec"),
+    }
+
+
+def _merge_committed_view(payload: dict) -> dict:
+    """The committed form of a `klt place-and-route --from-def` response.
+
+    Keeps the merge's own report fields, reduces `layer_map` to its
+    resolution (the same treatment `_committed_view` gives a placement run's)
+    and restates the two paths to their committed `layout/digital/` names.
+    The response's `from_def` block carries absolute paths into the local
+    PDK install for the LEF and GDS views it resolved; those name the
+    machine, not the design, so only its `def_content_hash` is kept -- the
+    one field a reader needs to tell which committed routing was merged.
+    """
+    view = {key: payload.get(key) for key in MERGE_REPORT_KEYS}
+    if isinstance(view.get("layer_map"), dict):
+        view["layer_map"] = {"resolution": view["layer_map"].get("resolution")}
+    view["gds_path"] = str(GDS_PATH.relative_to(REPO_ROOT))
+    view["def_path"] = str(DEF_PATH.relative_to(REPO_ROOT))
+    view["gds_dbu_um"] = payload.get("gds_dbu_um")
+    from_def = payload.get("from_def")
+    view["def_content_hash"] = (
+        from_def.get("def_content_hash") if isinstance(from_def, dict) else None
+    )
+    return view
+
+
 def place_and_route(work_dir: Path) -> tuple[dict, Path | None, Path | None, Path | None]:
     """Run `klt place-and-route` with `work_dir` as the request's own
     directory. Returns `(payload, def_path, gds_path, verilog_path)` with the
@@ -871,10 +966,35 @@ def build() -> int:
         )
         return EXIT_FLOW_FAILURE
 
+    snapshot = _snapshot_files(
+        DEF_PATH, PNR_NETLIST_PATH, GDS_PATH, DRC_REPORT_PATH, REPORT_PATH
+    )
+    try:
+        return _publish_placement(payload, def_path, gds_path, verilog_path)
+    except BaseException as exc:
+        _restore_files(snapshot)
+        if isinstance(exc, (FlowError, subprocess.TimeoutExpired, OSError)):
+            print(f"FAILED  publishing the placement: {exc}", file=sys.stderr)
+            print("       the starting placement files were put back", file=sys.stderr)
+            return EXIT_FLOW_FAILURE
+        raise
+
+
+def _publish_placement(
+    payload: dict,
+    def_path: Path | None,
+    gds_path: Path | None,
+    verilog_path: Path | None,
+) -> int:
     report = _committed_view(payload)
     checks: dict = {}
     written: list[Path] = []
     warnings: list[str] = []
+
+    # Floorplan composition and --drc-only consume the fixed GDS path. Clear
+    # the old stream and evidence before publishing a different placement.
+    GDS_PATH.unlink(missing_ok=True)
+    DRC_REPORT_PATH.unlink(missing_ok=True)
 
     # The as-built netlist lands first: `_component_check` compares the DEF
     # against it, so it has to be on disk before the DEF's own checks run.
@@ -883,13 +1003,14 @@ def build() -> int:
         written.append(PNR_NETLIST_PATH)
         report["verilog_path"] = str(PNR_NETLIST_PATH.relative_to(REPO_ROOT))
     else:
+        PNR_NETLIST_PATH.unlink(missing_ok=True)
         report["verilog_path"] = None
 
     if def_path is not None and def_path.is_file():
         shutil.copyfile(def_path, DEF_PATH)
         written.append(DEF_PATH)
         def_summary = _def_summary(DEF_PATH)
-        checks["def"] = def_summary
+        checks["def"] = {**def_summary, "content_hash": _sha256(DEF_PATH)}
         checks["components"] = _component_check(
             DEF_PATH, def_summary, physical_only_masters(report.get("power"))
         )
@@ -917,6 +1038,7 @@ def build() -> int:
                 "built no power delivery network (#171)"
             )
     else:
+        DEF_PATH.unlink(missing_ok=True)
         def_summary = {}
         checks["def"] = {"status": "skipped", "reason": "no DEF returned"}
         checks["components"] = {"status": "skipped", "reason": "no DEF returned"}
@@ -926,13 +1048,7 @@ def build() -> int:
     if gds_path is not None and gds_path.is_file():
         geometry = _gds_geometry_check(gds_path, def_summary)
         checks["gds_geometry"] = geometry
-        if geometry["status"] == "mismatch":
-            warnings.append(
-                "the merged GDS does not match the DEF's own DIEAREA "
-                f"(ratio {geometry['gds_over_def_ratio']}) -- not committed; "
-                "see layout/digital/README.md's 'Two defects this bring-up found'"
-            )
-        else:
+        if geometry["status"] == "ok":
             # Zero the BGNLIB/BGNSTR wall-clock timestamp fields the
             # DEF->GDS merge's KLayout writer stamps in, same as every other
             # stream in this repository (klayout-tools#320, layout/_klt.py's
@@ -952,6 +1068,9 @@ def build() -> int:
                     f"klt drc over the merged GDS: {drc.get('status')} "
                     f"({drc.get('violation_count')} violations)"
                 )
+        else:
+            detail = geometry.get("reason") or f"GDS/DEF extent ratio {geometry['gds_over_def_ratio']}"
+            warnings.append(f"merged GDS failed the extent check: {detail} -- not committed")
     else:
         checks["gds_geometry"] = {"status": "skipped", "reason": "no GDS returned"}
 
@@ -961,6 +1080,19 @@ def build() -> int:
     report["def_path"] = (
         str(DEF_PATH.relative_to(REPO_ROOT)) if DEF_PATH in written else None
     )
+    if DEF_PATH in written and GDS_PATH in written:
+        # The placement run merged its own DEF; say so where a re-merge
+        # (`remerge_gds()`) would otherwise be read from.
+        merge = {
+            "mode": "place-and-route",
+            **_klt_identity(),
+            **_merge_committed_view(payload),
+            # No `from_def` block on a placement run: it merged this DEF.
+            "def_content_hash": checks["def"]["content_hash"],
+        }
+        for key in (*MERGE_REPORT_KEYS, "gds_dbu_um"):
+            report[key] = merge[key]
+        report["gds_merge"] = merge
     report["checks"] = checks
     report["drc"] = drc
     REPORT_PATH.write_text(json.dumps(report, indent=2) + "\n")
@@ -1125,6 +1257,285 @@ def drc_only() -> int:
     return EXIT_OK
 
 
+def _snapshot_files(*paths: Path) -> dict[Path, bytes | None]:
+    return {path: path.read_bytes() if path.is_file() else None for path in paths}
+
+
+def _restore_files(snapshot: dict[Path, bytes | None]) -> None:
+    """Put each file of `snapshot` back; None means it did not exist."""
+    for path, content in snapshot.items():
+        if content is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_bytes(content)
+
+
+def _placement_def_problem(report: dict, def_hash: str, summary: dict) -> str | None:
+    """Check the placement we retain before updating any of its merge evidence."""
+    recorded = report.get("checks", {}).get("def", {})
+    merge = report.get("gds_merge", {})
+    if not isinstance(recorded, dict) or not isinstance(merge, dict):
+        return "invalid DEF identity in checks.def or gds_merge"
+
+    for block, key in ((recorded, "content_hash"), (merge, "def_content_hash")):
+        if key in block and block[key] != def_hash:
+            return f"placement records {key} {block[key]!r}, but the routed DEF hashes to {def_hash}"
+    for key, actual in summary.items():
+        if key in recorded and recorded[key] != actual:
+            return f"checks.def.{key} records {recorded[key]!r}, but the routed DEF gives {actual!r}"
+    if "content_hash" in recorded or "def_content_hash" in merge:
+        return None
+
+    # Two routings can share every DEF header measurement. For reports from
+    # before the writer pinned the bytes, recover the pair from the same tree.
+    report_path = REPORT_PATH.relative_to(REPO_ROOT).as_posix()
+    def_path = DEF_PATH.relative_to(REPO_ROOT).as_posix()
+
+    def git(*args: str) -> bytes:
+        return subprocess.check_output(["git", *args], cwd=REPO_ROOT, stderr=subprocess.PIPE)
+
+    try:
+        # Git can report a shallow boundary as a change to every path in its tree.
+        shallow_name = git("rev-parse", "--git-path", "shallow").rstrip(b"\n")
+        shallow_path = REPO_ROOT / os.fsdecode(shallow_name)
+        try:
+            shallow_commits = shallow_path.read_bytes().splitlines()
+        except FileNotFoundError:
+            shallow_commits = []
+        candidate = git("rev-list", "-1", "HEAD", "--", report_path).strip()
+        if candidate in shallow_commits:
+            return (
+                "cannot verify the unpinned placement report at a shallow Git boundary; "
+                "run `git fetch --unshallow` or deepen the clone until the report's "
+                "placement commit and its parent history are available"
+            )
+        revision = candidate.decode("ascii")
+        if not revision or git("cat-file", "blob", f"{revision}:{report_path}") != REPORT_PATH.read_bytes():
+            return "cannot identify the committed placement revision for this unpinned report"
+        old_def = git("cat-file", "blob", f"{revision}:{def_path}")
+    except (OSError, subprocess.CalledProcessError):
+        return "cannot read the legacy placement report and DEF from their placement revision"
+    recorded_hash = "sha256:" + hashlib.sha256(old_def).hexdigest()
+    if recorded_hash != def_hash:
+        return f"placement revision {revision} records DEF {recorded_hash}, but the routed DEF hashes to {def_hash}"
+    return None
+
+
+def remerge_gds() -> int:
+    """Re-run only the DEF->GDS merge on the **already-committed** routed
+    `trng_top.def`, with the `klt` on PATH, and replace `trng_top.gds`.
+
+    Why this mode exists. The committed stream was merged by a producer
+    that stamped each single-pin net's name marker as a 2-dbu box centred on
+    the pin point, so every marker edge landed on an odd source dbu. The
+    floorplan composer converts the block to the PDK's 0.001 um stream grid
+    and refuses an inexact conversion rather than rounding it, so the block
+    could not be composed into the floorplan at all (#1075). A later
+    producer release places the same markers on that grid, inside the same
+    conductor. Upgrading the composer cannot repair committed bytes, and
+    `build()` is the wrong repair: place-and-route is *stochastic* (per the
+    module docstring), so re-running it for a marker fix would replace the
+    committed, already-verified `trng_top.def`/`.pnr.v`/`.sdf` triple with a
+    different placement and invalidate every downstream artefact keyed to it
+    -- the same reasoning `drc_only()` records for DRC.
+
+    What it runs. `klt place-and-route <request> --from-def <routed.def>`:
+    the tool's own entry point for a committed routed DEF. It resolves the
+    same LEF/GDS views from the same request document `build()` sends, runs
+    the merge-time repair passes, and launches no OpenROAD stage, so the
+    routing -- placement, pins, every wire -- is the committed DEF's and only
+    the merged stream is re-derived.
+
+    What it guards, before anything committed is replaced. The placement
+    report must agree with the DEF measurements and content hash. For older
+    reports without a hash, the DEF must match the one in the Git revision
+    that recorded the placement report. The tool reports the hash of the DEF it
+    merged; it must equal the committed DEF's own, or the run is refused (a
+    re-merge of some other routing is not this stream's evidence). The merged
+    stream must then pass the DEF-versus-GDS geometry check `build()`
+    applies; a check that had to be skipped is refused too. Only then is
+    `trng_top.gds` replaced, `klt drc` re-run over it and the two reports
+    rewritten. Any failure from that point on (an error, a timeout, an
+    interrupt) restores all three files to their starting state, removing
+    any that did not exist.
+
+    What it may and may not be used for. `reports/place_and_route.json`
+    keeps every figure of the placement run it already recorded -- slacks,
+    stage, `checks`, `provenance` -- because the routing they describe has
+    not moved. Its merge fields (`MERGE_REPORT_KEYS`), `gds_path` and
+    `checks.gds_geometry` follow the re-merge, and the `gds_merge` block names the release that merged the
+    committed stream, the DEF it merged and that DEF's hash. Everything else
+    derived from the GDS bytes -- `lvs.py`, `tap_distance.py --write`, the
+    supply ERC, the floorplan composition -- reads the new stream and is
+    re-run by its own producer afterwards; a full P&R run writes its own
+    `gds_merge` block with `mode: "place-and-route"`.
+    """
+    if not DEF_PATH.is_file():
+        print(
+            f"ERROR  {DEF_PATH.relative_to(REPO_ROOT)} is missing -- there is "
+            "no committed routing to re-merge; run `python3 "
+            "layout/digital/build.py` first",
+            file=sys.stderr,
+        )
+        return EXIT_ENVIRONMENT
+    if not REPORT_PATH.is_file():
+        print(
+            f"ERROR  {REPORT_PATH.relative_to(REPO_ROOT)} is missing -- the "
+            "re-merge updates that report in place; run `python3 "
+            "layout/digital/build.py` first",
+            file=sys.stderr,
+        )
+        return EXIT_ENVIRONMENT
+    if klt_version() is None:
+        print(f"ERROR  {KLT_MISSING_REASON}", file=sys.stderr)
+        return EXIT_ENVIRONMENT
+    missing = missing_tools(klt_version=klt_version(), pdk=resolve_pdk())
+    if missing:
+        print(f"ERROR  {'; '.join(missing)}", file=sys.stderr)
+        return EXIT_ENVIRONMENT
+    try:
+        report = json.loads(REPORT_PATH.read_text())
+    except (OSError, ValueError) as exc:
+        report, problem = None, str(exc)
+    else:
+        problem = "not a JSON object with an object `checks` block"
+    if not isinstance(report, dict) or not isinstance(report.get("checks", {}), dict):
+        print(
+            f"ERROR  cannot use {REPORT_PATH.relative_to(REPO_ROOT)}: {problem} "
+            "-- nothing committed",
+            file=sys.stderr,
+        )
+        return EXIT_ENVIRONMENT
+
+    placement_def_hash = _sha256(DEF_PATH)
+    def_summary = _def_summary(DEF_PATH)
+    problem = _placement_def_problem(report, placement_def_hash, def_summary)
+    if problem:
+        print(f"FAILED  {problem} -- nothing committed", file=sys.stderr)
+        return EXIT_FLOW_FAILURE
+
+    if REMERGE_WORK_DIR.exists():
+        shutil.rmtree(REMERGE_WORK_DIR)
+    REMERGE_WORK_DIR.mkdir(parents=True)
+    request_path = REMERGE_WORK_DIR / "request.json"
+    _write_request(request_path)
+    args = [
+        "place-and-route",
+        str(request_path.relative_to(REPO_ROOT)),
+        "--from-def",
+        str(DEF_PATH.relative_to(REPO_ROOT)),
+    ]
+    pdk = resolve_pdk()
+    if pdk is not None:
+        args += ["--pdk", pdk.variant]
+    try:
+        payload = _run_klt(args, timeout_s=1800)
+    except (FlowError, subprocess.TimeoutExpired, OSError) as exc:
+        print(f"FAILED  {exc}", file=sys.stderr)
+        return EXIT_FLOW_FAILURE
+
+    gds_value = payload.get("gds_path")
+    from_def = payload.get("from_def")
+    def_hash = (
+        from_def.get("def_content_hash") if isinstance(from_def, dict) else None
+    )
+    merged = Path(gds_value) if gds_value else None
+    if merged is None or not merged.is_file() or not def_hash:
+        print(
+            "FAILED  the re-merge returned no stream to commit "
+            f"(gds_path={gds_value!r}, def_content_hash={def_hash!r})",
+            file=sys.stderr,
+        )
+        return EXIT_FLOW_FAILURE
+    current_def_hash = _sha256(DEF_PATH)
+    if def_hash != placement_def_hash or def_hash != current_def_hash:
+        print(
+            "FAILED  the re-merge graded a DEF other than the committed "
+            f"{DEF_PATH.relative_to(REPO_ROOT)}: it reports {def_hash}, the "
+            f"placement input hashed to {placement_def_hash} and the file now hashes to "
+            f"{current_def_hash} -- nothing committed",
+            file=sys.stderr,
+        )
+        return EXIT_FLOW_FAILURE
+
+    try:
+        geometry = _gds_geometry_check(merged, def_summary)
+    except (FlowError, subprocess.TimeoutExpired, OSError) as exc:
+        print(f"FAILED  extent check of the re-merged stream: {exc}", file=sys.stderr)
+        return EXIT_FLOW_FAILURE
+    if geometry["status"] != "ok":
+        detail = geometry.get("reason") or (
+            "it does not match the DEF's own DIEAREA (ratio "
+            f"{geometry.get('gds_over_def_ratio')})"
+        )
+        print(
+            f"FAILED  the re-merged stream failed the extent check: {detail} "
+            "-- not committed",
+            file=sys.stderr,
+        )
+        return EXIT_FLOW_FAILURE
+
+    snapshot = _snapshot_files(GDS_PATH, DRC_REPORT_PATH, REPORT_PATH)
+    try:
+        GDS_PATH.write_bytes(normalise_gds(merged.read_bytes()))
+        drc_payload = run_drc(GDS_PATH)
+        drc = _drc_summary(drc_payload)
+        merge = {
+            "mode": "from-def",
+            **_klt_identity(),
+            **_merge_committed_view(payload),
+        }
+        for key in (*MERGE_REPORT_KEYS, "gds_dbu_um", "gds_path"):
+            report[key] = merge[key]
+        report["checks"] = {**report.get("checks", {}), "gds_geometry": geometry}
+        report["gds_merge"] = merge
+        report["drc"] = drc
+        DRC_REPORT_PATH.write_text(
+            json.dumps(_drc_committed_view(drc_payload), indent=2) + "\n"
+        )
+        REPORT_PATH.write_text(json.dumps(report, indent=2) + "\n")
+    except BaseException as exc:
+        _restore_files(snapshot)
+        print(
+            "FAILED  publishing the re-merged stream: "
+            f"{type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+        print(
+            "       the starting GDS and reports were put back", file=sys.stderr
+        )
+        if isinstance(exc, (FlowError, subprocess.TimeoutExpired, OSError)):
+            return EXIT_FLOW_FAILURE
+        raise
+
+    origin = klt_origin()
+    commit = (origin or {}).get("commit")
+    print(f"klt:  {klt_version()}" + (f" (built from {commit})" if commit else ""))
+    print(
+        f"merged {merge['def_path']} ({merge['def_content_hash']}) -> "
+        f"{merge['gds_path']}"
+    )
+    print(
+        f"single-pin markers: {json.dumps(merge['def_net_names'])}  "
+        f"gds/def extent ratio {geometry['gds_over_def_ratio']}"
+    )
+    print(
+        f"drc:  status={drc.get('status')}  "
+        f"violation_count={drc.get('violation_count')}  "
+        f"rule_counts={drc.get('rule_counts')}"
+    )
+    print(f"wrote  {GDS_PATH.relative_to(REPO_ROOT)}")
+    print(f"wrote  {DRC_REPORT_PATH.relative_to(REPO_ROOT)}")
+    print(f"wrote  {REPORT_PATH.relative_to(REPO_ROOT)} (`gds_merge` block)")
+    if drc.get("status") != "clean":
+        print(
+            f"WARNING  klt drc over the re-merged GDS: {drc.get('status')} "
+            f"({drc.get('violation_count')} violations)",
+            file=sys.stderr,
+        )
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="build.py",
@@ -1152,9 +1563,24 @@ def main(argv: list[str] | None = None) -> int:
             "runs no tool and rebuilds nothing"
         ),
     )
+    parser.add_argument(
+        "--from-def",
+        action="store_true",
+        help=(
+            "skip OpenROAD entirely: re-run only the DEF->GDS merge of "
+            "`klt place-and-route` on the already-committed routed "
+            "trng_top.def with the klt on PATH, replace trng_top.gds and "
+            "rewrite reports/drc.json (see remerge_gds()'s docstring, #1075)"
+        ),
+    )
     args = parser.parse_args(argv)
     if args.check_input:
         return check_input()
+    modes = [args.drc_only, args.from_def]
+    if sum(modes) > 1:
+        parser.error("--drc-only and --from-def are separate modes; run one")
+    if args.from_def:
+        return remerge_gds()
     return drc_only() if args.drc_only else build()
 
 

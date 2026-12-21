@@ -1,7 +1,8 @@
 ---
 record: 2026-12-07-trng-top-post-route-01
 date: 2026-12-07T19:07:59Z
-status: valid
+status: superseded
+superseded_by: 2026-12-21-trng-top-post-route-01
 
 level: gate-simulation (DR-0022, sibling of DR-0021's `level: gate`) -- a DYNAMIC simulation of the as-built post-route netlist with SDF cell delays back-annotated, compared cycle by cycle against a zero-delay RTL run of the same stimulus and against the behavioural model. Not `behavioral` (there is a netlist, a cell library and a liberty corner in the loop), not `transistor` (no device model is instantiated and ngspice is never invoked), and not `gate` (that level is static analysis and MAY be cited for timing closure; this one may not -- see Caveats)
 

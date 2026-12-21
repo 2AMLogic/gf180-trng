@@ -2,7 +2,7 @@
   "schema_version": 1,
   "engine": "opensta",
   "engine_version": "26Q3-1510-g6cb3f2b704",
-  "klt_version": "klt 0.10.0",
+  "klt_version": "klt 0.10.9",
   "hdl_toplevel": "trng_top",
   "netlist_path": "layout/digital/trng_top.pnr.v",
   "sdf_path": "layout/digital/trng_top.sdf",
@@ -22,8 +22,18 @@
     "min_typ_max": "identical -- one liberty corner only, no min/max variation written",
     "icarus_unsupported_arcs_excluded": 676,
     "icarus_unsupported_cells_dropped_entirely": 41,
-    "top_level_interconnect_block_dropped": true
+    "icarus_unsupported_arcs_replaced_by_cond_only_fallback": 24,
+    "top_level_interconnect_block_dropped": true,
+    "cond_only_iopaths_made_unconditional": 12,
+    "cond_only_iopath_fallback_policy": "an arc whose delay-bearing entries are all COND/CONDELSE-wrapped (Icarus applies none) carries one unconditional IOPATH whose every rise/fall and min/typ/max component is the numeric maximum over those conditional entries at the ss_125C_3v00 liberty corner: a state-independent envelope of the cell's own delays, never faster than its slowest state but not a state-accurate arc",
+    "cond_only_iopath_fallback_arcs": {
+      "gf180mcu_fd_sc_mcu9t5v0__xnor3_1": {
+        "A1->ZN": 4,
+        "A2->ZN": 4,
+        "A3->ZN": 4
+      }
+    }
   },
-  "sdf_sha256": "695a4337885c1a016b69eee1d406143f757246535795ef2d968e6c32f321f196",
-  "sdf_content_sha256": "562f9cd5ba284481f51582838b1139d36a8ba1096d183faeac718b3b6268ecbb"
+  "sdf_sha256": "11de04b62480d4a6504938f157a7235a654c32cc540c6b8d0055b47c1f77ac85",
+  "sdf_content_sha256": "75e2a7b296c50bbbcbaf132ecb3b1349f1ce2a2db81109352a80ae3d355fb983"
 }

@@ -163,7 +163,7 @@
   "floorplan": [
     {
       "path": "layout/floorplan/trng_floorplan.gds",
-      "sha256": "sha256:c4e3b373ec24c6518a6800947f3058a4075ee7836fedff9d5d74384d45854a0c"
+      "sha256": "sha256:0eeae574b103963f3712762c4a17fb2680c0205b7707dfd4777751e75dd0972e"
     },
     {
       "path": "layout/floorplan/trng_floorplan.lvs_reference.spice",

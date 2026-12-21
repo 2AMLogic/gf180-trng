@@ -2506,5 +2506,83 @@
     "deck": "gf180mcu",
     "violation_count": 0,
     "rule_counts": {}
+  },
+  "gds_merge": {
+    "mode": "from-def",
+    "klt_version": "0.10.9",
+    "klt_git_commit": "af4268097dde4c1abbd3bc862dd3fa95b6c5e952",
+    "klt_tag": "v0.10.9",
+    "klt_is_release": true,
+    "klt_reinstall_spec": "klayout-tools==0.10.9",
+    "layer_map": {
+      "resolution": "family"
+    },
+    "def_net_names": {
+      "single_pin_markers": 6,
+      "unresolved_single_pin_nets": []
+    },
+    "min_area_repair": {
+      "status": "skipped",
+      "reason": "the curated deck for PDK variant 'gf180mcuD' carries no plain minimum-area rule on any routed-net layer",
+      "patches": 0,
+      "repaired": 0,
+      "remaining": 0,
+      "rules": [],
+      "unrepaired": []
+    },
+    "via_pad_trim": {
+      "status": "skipped",
+      "reason": "PDK family of 'gf180mcuD' is not ASAP7; no-op",
+      "cells_touched": 0,
+      "pads_trimmed": 0,
+      "pads_shrunk": 0,
+      "pads_left": 0,
+      "layers": [],
+      "tip_check": {
+        "status": "skipped",
+        "reason": "PDK family of 'gf180mcuD' is not ASAP7; no-op",
+        "violations": 0,
+        "via_pad_violations": 0,
+        "router_fill_violations": 0,
+        "rules": [],
+        "router_fill_scan": null
+      }
+    },
+    "power_stack_repair": {
+      "status": "skipped",
+      "reason": "PDK family of 'gf180mcuD' is not ASAP7; no-op",
+      "patches": 0,
+      "v4_m4_enclosure": {
+        "targets": 0,
+        "repaired": 0,
+        "left": 0
+      },
+      "v4_m5_enclosure": {
+        "targets": 0,
+        "repaired": 0,
+        "left": 0
+      },
+      "m3_stub_spacing": {
+        "targets": 0,
+        "repaired": 0,
+        "left": 0
+      }
+    },
+    "m4_grid_repair": {
+      "status": "skipped",
+      "reason": "PDK family of 'gf180mcuD' is not ASAP7; no-op",
+      "patches": 0,
+      "targets": 0,
+      "repaired": 0,
+      "left": 0
+    },
+    "pin_conductor": {
+      "status": "unchanged",
+      "layers": []
+    },
+    "gds_path": "layout/digital/trng_top.gds",
+    "def_path": "layout/digital/trng_top.def",
+    "gds_dbu_um": 0.0005,
+    "def_content_hash": "sha256:36761871644dde6b9ce306b4ba877505144a2f4965291baa5f96cc2645ec6603"
   }
 }

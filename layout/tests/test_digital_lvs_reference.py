@@ -32,6 +32,7 @@ Helpers covered: `_bit_names`,
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tempfile
@@ -587,6 +588,43 @@ class PinOrderSourceAnonymisationTests(unittest.TestCase):
     def test_non_dict_provenance_is_returned_unchanged(self):
         for value in ("not-a-dict", None, 17, ["x"]):
             self.assertEqual(lvs._anonymise_pin_order_sources(value), value)
+
+
+#: Every field `klt lvs` names when it refuses a request over an unknown
+#: one (klayout-tools 0.10.9). Its validator exempts no annotation key.
+KLT_LVS_REQUEST_FIELDS = frozenset(
+    {
+        "schema",
+        "deck_file",
+        "deck_vars",
+        "engine",
+        "hints",
+        "layout",
+        "omit_mismatches",
+        "options",
+        "portable_paths",
+        "reference",
+    }
+)
+
+
+class LvsRequestTests(unittest.TestCase):
+    """`_lvs_request()` is the document `klt lvs` is handed and the one
+    committed beside the stream for a by-hand re-run. `klt lvs` refuses the
+    whole request over one unknown field -- a `_comment` included, which
+    earlier releases took and other commands still take -- so the committed
+    file must stay a request and nothing else."""
+
+    def test_request_has_only_fields_klt_lvs_accepts(self):
+        request = lvs._lvs_request()
+        self.assertLessEqual(set(request), KLT_LVS_REQUEST_FIELDS)
+        self.assertNotIn("_comment", request)
+
+    def test_committed_request_is_the_one_the_script_builds(self):
+        committed = json.loads(
+            (DIGITAL_DIR / "trng_top.lvs-request.json").read_text()
+        )
+        self.assertEqual(committed, lvs._lvs_request())
 
 
 if __name__ == "__main__":

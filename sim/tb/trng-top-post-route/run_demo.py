@@ -4,6 +4,8 @@
     python3 sim/tb/trng-top-post-route/run_demo.py             # run, write a record
     python3 sim/tb/trng-top-post-route/run_demo.py --no-write   # run, print only
     python3 sim/tb/trng-top-post-route/run_demo.py --check-env  # report the environment only
+    python3 sim/tb/trng-top-post-route/run_demo.py --supersedes <stem> --supersedes-because "<why>"
+                                                                 # a correcting run (sim/README.md, "Superseding a record")
 
 This is the digital half of T1 item 7 ("post-layout verification"). It drives
 ``layout/digital/trng_top.pnr.v`` -- the **as-built** post-route netlist
@@ -52,6 +54,7 @@ import re
 import shutil
 import subprocess
 import sys
+import textwrap
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -494,6 +497,17 @@ def _sdf_coverage() -> dict:
     return json.loads(SDF_REPORT_PATH.read_text())
 
 
+def _cond_only_fallback(sdf_report: dict) -> tuple[int, str]:
+    """`(count, "cell from->to xN, ...")` for the arcs `gen_sdf.py` made
+    unconditional (its filter item 3), from the SDF report's own `coverage`
+    block -- the record quotes the report rather than recounting the SDF."""
+    arcs = sdf_report["coverage"].get("cond_only_iopath_fallback_arcs") or {}
+    described = ", ".join(
+        f"`{cell}` {arc} x{count}" for cell, pairs in arcs.items() for arc, count in pairs.items()
+    )
+    return sdf_report["coverage"].get("cond_only_iopaths_made_unconditional", 0), described
+
+
 #: Diagnostic classes counted out of the Icarus transcripts, so the record's
 #: coverage statement is derived from the run rather than typed in. Each entry
 #: is ``(key, substring)``; the count is the number of transcript lines
@@ -655,8 +669,9 @@ STIMULUS_SEEDS = {
 
 
 def _frontmatter(stem: str, env: dict, legs: dict, git: dict, raw_files,
-                 wall_s: float) -> str:
+                 wall_s: float, supersession: dict[str, str] | None = None) -> str:
     sdf_report = _sdf_coverage()
+    made_unconditional, _ = _cond_only_fallback(sdf_report)
     diagnostics = diagnostic_counts(legs["gate"])
     gate = legs["gate"]
     klt_response = gate["klt_response"]
@@ -676,6 +691,12 @@ def _frontmatter(stem: str, env: dict, legs: dict, git: dict, raw_files,
         f"record: {stem}",
         f"date: {now}",
         "status: valid",
+    ]
+    if supersession:
+        lines.append(
+            f"supersedes: {supersession['stem']} -- {supersession['reason']}"
+        )
+    lines += [
         "",
         "level: gate-simulation (DR-0022, sibling of DR-0021's `level: gate`) "
         "-- a DYNAMIC simulation of the as-built post-route netlist with SDF "
@@ -732,6 +753,7 @@ def _frontmatter(stem: str, env: dict, legs: dict, git: dict, raw_files,
         f"  sdf: {SDF_PATH.relative_to(REPO_ROOT)}",
         f"  sdf_sha: {report.blob_sha(REPO_ROOT, SDF_PATH)}",
         f"  sdf_sha256: {sdf_report['sdf_sha256']}",
+        f"  sdf_content_sha256: {sdf_report['sdf_content_sha256']}",
         f"  generated_by: layout/digital/gen_sdf.py (engine: {sdf_report['engine']} "
         f"{sdf_report['engine_version']})",
         "  applied_by: Icarus $sdf_annotate, via klt functional-verification's "
@@ -746,7 +768,7 @@ def _frontmatter(stem: str, env: dict, legs: dict, git: dict, raw_files,
         f"    interconnect delay: {sdf_report['coverage']['interconnect_delay']};",
         "    setup/hold/width checking: NONE ran. Icarus 13.0 implements no SDF",
         f"    TIMINGCHECK annotation ({diagnostics['sdf_timingcheck_dropped']}",
-        "    'TIMINGCHECK not supported' lines, one per flop) AND no",
+        "    'TIMINGCHECK not supported' lines) AND no",
         "    $setup/$hold/$width at all",
         f"    ({diagnostics['library_timing_checks_dropped']} 'Timing checks are",
         "    not supported' lines while elaborating the cell library), so this",
@@ -756,6 +778,10 @@ def _frontmatter(stem: str, env: dict, legs: dict, git: dict, raw_files,
         f"{sdf_report['coverage']['icarus_unsupported_arcs_excluded']} dropped "
         f"({sdf_report['coverage']['icarus_unsupported_cells_dropped_entirely']}"
         " cells lost every arc);",
+        "    state-dependent arcs: "
+        f"{made_unconditional} whose SDF entries were all COND-wrapped (Icarus "
+        "applies none) carry a state-independent envelope, the per-component "
+        "maximum of their conditional entries, not a state-accurate delay;",
         "    no parasitic coupling, no IR drop, no on-chip variation, single",
         "    corner. Enumerated in full under Caveats.",
         "",
@@ -848,11 +874,14 @@ def _verdict_rows(legs: dict, facts: dict) -> list[str]:
         scenario = scenarios.SCENARIOS[name]
         fact = facts[name]
         if row.get("kind") == "settle-sweep":
+            offsets = (row["largest_dirty_offset_ns"], row["smallest_clean_offset_ns"])
+            samples = ", ".join(
+                f"{entry['mismatch_cycles']} mismatches at {entry['sample_offset_ns']:g} ns"
+                for entry in row["sweep"] if entry["sample_offset_ns"] in offsets
+            )
             rows.append(
                 f"| `{name}` | {scenario.counterpart} | "
-                f"{len(row['sweep'])} x {row['cycles_per_pass']} | "
-                f"settles by {row['smallest_clean_offset_ns']:g} ns, not by "
-                f"{row['largest_dirty_offset_ns']:g} ns | — |"
+                f"{len(row['sweep'])} x {row['cycles_per_pass']} | — | {samples} |"
             )
             continue
         preserved = "identical" if fact["preserved_by_pnr"] else "**DIFFERS**"
@@ -878,7 +907,40 @@ def _verdict_rows(legs: dict, facts: dict) -> list[str]:
 
 def _body(env: dict, legs: dict, result: dict) -> str:
     sdf_report = _sdf_coverage()
+    made_unconditional, fallback_arcs = _cond_only_fallback(sdf_report)
+    if made_unconditional:
+        fallback_caveat = textwrap.fill(
+            f"**{made_unconditional} arcs carry a state-independent envelope, "
+            "not a state-accurate delay.** Icarus applies no `COND`-wrapped "
+            "`IOPATH` (the shape `write_sdf` gives a state-dependent liberty "
+            "arc), so an arc whose delay-bearing entries were all conditional "
+            "would have simulated with no Liberty-derived delay inside this "
+            "annotated run -- the condition `klt` 0.10.9's pre-build check "
+            "refuses. For "
+            "each one `gen_sdf.py` emits a single unconditional `IOPATH` whose "
+            "every rise/fall and min/typ/max component is the maximum over its "
+            f"conditional entries at `{sdf_report['pdk']['corner']}`: never "
+            "faster than the cell's slowest state, but in the states where the "
+            "cell is faster the arc still waits for the slowest. Conservative "
+            "for a setup margin, not a measurement of any one state, and it "
+            f"applies to exactly {fallback_arcs} "
+            "(`layout/digital/reports/sdf_export.json`, `coverage`).",
+            width=78, initial_indent="- ", subsequent_indent="  ",
+        )
+    else:
+        fallback_caveat = textwrap.fill(
+            "**No arc needed the COND-only fallback.** Every state-dependent "
+            "arc in this SDF also has an unconditional entry `write_sdf` wrote "
+            "itself; `gen_sdf.py`'s per-component envelope "
+            "(`reports/sdf_export.json`, `coverage`) synthesized none here.",
+            width=78, initial_indent="- ", subsequent_indent="  ",
+        )
     diagnostics = diagnostic_counts(legs["gate"])
+    excluded = sdf_report["coverage"]["icarus_unsupported_arcs_excluded"]
+    replaced = sdf_report["coverage"].get(
+        "icarus_unsupported_arcs_replaced_by_cond_only_fallback", 0
+    )
+    unannotated = excluded - replaced
     facts = result["facts"]
     gate = _rows(legs["gate"])
     rtl = _rows(legs["rtl"])
@@ -963,8 +1025,7 @@ instead of {legs['gate']['comparison']['default_sample_offset_ns']:g} ns:
 
 - on the **post-route netlist** it differs from the settled trace, and from
   the model on {control.get('mismatch_cycles')} of {control.get('cycles')}
-  cycles — annotated cell delay means the outputs cannot possibly be settled
-  0.1 ns after their inputs move;
+  cycles at that sampling offset;
 - on the **zero-delay RTL** the same control differs on
   {rtl_control.get('mismatch_cycles')} cycles, because there is no delay to
   wait for.
@@ -977,12 +1038,9 @@ same stimulus compared at a ladder of sampling offsets on the netlist:
 |---|---|---|
 {sweep_table}
 
-So the register-read path is fully settled by
-**{sweep.get('smallest_clean_offset_ns')} ns** and is not settled at
-{sweep.get('largest_dirty_offset_ns')} ns, under cell delays alone. That is a
-**lower bound** on this netlist's combinational delay on that path, not an
-Fmax claim: interconnect delay is not modelled at all (see Caveats), so the
-real path is slower than this by whatever its routing contributes.
+Each row counts disagreements with the behavioural model on the same register
+walk at one sampling offset. Agreement at a sampled instant establishes only
+what appeared on the pins at that instant.
 
 ## Pre/post comparison: did any behavioural conclusion change?
 
@@ -1001,9 +1059,11 @@ every one of the {len(suite)} suite scenarios, {suite_cycles} cycles, with
   arithmetic, the DR-0002 latch/gate/flush behaviour, the register map's
   read/write semantics, the RCT stuck-source detection latency and the
   DR-0016 per-ring watchdog all reproduce bit-exactly on the as-built netlist.
-  Nothing needed a correction and **no record is superseded by this one**:
-  they remain valid at their own level, and this is a second, independent
-  level of evidence for the same behaviour.
+  Nothing needed a correction and **no behavioural record is superseded by
+  this one**: they remain valid at their own level, and this is a second,
+  independent level of evidence for the same behaviour. (A `supersedes:` line
+  in the frontmatter, when there is one, replaces an earlier run at *this*
+  level and says why; it never touches a behavioural conclusion.)
 - **Extended, not changed.** Two detection latencies the behavioural records
   could only state in *samples of the model* are now also measured in *clock
   cycles of the netlist*, and agree (the table above).
@@ -1023,13 +1083,11 @@ every one of the {len(suite)} suite scenarios, {suite_cycles} cycles, with
   (`handoff_skew_would_be_detected` above): applying it now double-delays
   those handoffs and must break the match, which is what proves this
   comparison can still see a cycle of skew on them.
-- **What the netlist shows that the model cannot.** 512 of the netlist's 708
-  flops (the two 8x32-bit FIFO memories) have no reset port and hold `x` out
-  of reset, where the model starts every field at 0. Zero of the
-  {suite_cycles} compared cycles saw an `x` reach a pin — the design's own
-  `cond_avail ? cond_mem[head] : 32'd0` gating doing its job, which is a
-  property the behavioural model *cannot* check because it has no
-  uninitialised state to gate.
+- **Uninitialised FIFO storage.** The netlist's FIFO memories can hold `x`
+  until written. The interface gates reads of an empty FIFO to zero. Across
+  the {suite_cycles} suite cycles, the gate leg observed an `x` or `z` on a
+  sampled output in {sum(gate[n]["unresolved_cycles"] for n in suite)} cycles.
+  The behavioural model initialises its storage to zero.
 
 ### What the per-block behavioural suite could not see
 
@@ -1087,14 +1145,14 @@ run did **not** model, and therefore a claim this record cannot support:
   merge is geometrically wrong by a factor of two
   ([klayout-tools#1090](https://github.com/2AMLogic/klayout-tools/issues/1090)),
   so it would produce interconnect delays wrong by a data-dependent factor
-  rather than absent ones. Consequence: every delay here is optimistic by
-  whatever the routing contributes, and the settle bound above is a floor, not
-  an estimate.
+  rather than absent ones. Omitting wire delay removes one contribution to
+  the path. The conditional-arc envelope can increase a cell delay for the
+  exercised state. The sweep gives no bound on physical path delay.
 - **No setup/hold/width checking of any kind — not weaker checking, none.**
   Icarus Verilog 13.0 drops it twice over, and both counts come from this
   run's own transcripts (`gate_transcript_digest.json`):
   **{diagnostics['sdf_timingcheck_dropped']}** `TIMINGCHECK not supported`
-  lines (one per flop — the SDF's characterised setup/hold limits are parsed
+  lines (the SDF's characterised setup/hold limits are parsed
   and discarded) and
   **{diagnostics['library_timing_checks_dropped']}** `Timing checks are not
   supported` lines while elaborating the cell library (Icarus implements no
@@ -1108,20 +1166,22 @@ run did **not** model, and therefore a claim this record cannot support:
   run from one where every `TIMINGCHECK` was dropped is filed generically
   upstream as
   [klayout-tools#1102](https://github.com/2AMLogic/klayout-tools/issues/1102).
-- **{sdf_report['coverage']['icarus_unsupported_arcs_excluded']} IOPATH arcs
-  are unannotated.** Icarus refused
+- **{unannotated} IOPATH entries are unannotated.** Icarus refused
   {diagnostics['ifnone_arcs_unsupported']} `specify` paths in the cell
   *library* (`sorry: ifnone with an edge-sensitive path`, once per library cell
   definition, in this run's own elaboration transcript); across this netlist's
   instances of those cells that accounts for the
-  {sdf_report['coverage']['icarus_unsupported_arcs_excluded']} SDF entries
-  `gen_sdf.py` therefore drops — the refused shape is an `ifnone`-qualified
+  {excluded} SDF entries
+  `gen_sdf.py` drops ({replaced} of them belong to the {made_unconditional}
+  arcs that instead carry the envelope in the next bullet) — the refused
+  shape is an `ifnone`-qualified
   edge-sensitive path, which is what `xor`/`xnor`/`mux`/`addf`/`addh` use for
   their select/toggle inputs, and `gen_sdf.py`'s docstring derives the exact
   `(cell, from, to)` list mechanically from the library's own Verilog. For
   {sdf_report['coverage']['icarus_unsupported_cells_dropped_entirely']}
   instances every arc they had was in that set, so those instances simulate
   entirely at their *library default* delay rather than at this corner's.
+{fallback_caveat}
 - **One corner, one voltage, one temperature.**
   `{sdf_report['pdk']['corner']}` only. Nothing here says anything about any
   other corner, and the SDF's `min:typ:max` triplets are all identical (one
@@ -1159,7 +1219,8 @@ file — a re-run or correction mints a new record and points back here via
 
 
 def write_record(env: dict, legs: dict, result: dict, records_dir: Path,
-                 git: dict, wall_s: float, sources: dict[str, str]) -> Path:
+                 git: dict, wall_s: float, sources: dict[str, str],
+                 supersession: dict[str, str] | None = None) -> Path:
     date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     def render(stem: str, raw_dir: Path) -> str:
@@ -1195,7 +1256,7 @@ def write_record(env: dict, legs: dict, result: dict, records_dir: Path,
             (name, report.sha256_file(raw_dir / name)) for name in sorted(written)
         ]
         return (
-            _frontmatter(stem, env, legs, git, raw_files, wall_s)
+            _frontmatter(stem, env, legs, git, raw_files, wall_s, supersession)
             + "\n"
             + _body(env, legs, result)
         )
@@ -1240,9 +1301,9 @@ def _print_summary(legs: dict, result: dict) -> None:
         if fact["kind"] == "settle-sweep":
             sweep = _rows(legs["gate"])[name]
             print(
-                f"{name:34s} {'sweep':>7s}  settles by "
-                f"{sweep['smallest_clean_offset_ns']}ns, dirty at "
-                f"{sweep['largest_dirty_offset_ns']}ns"
+                f"{name:34s} {'sweep':>7s}  first matching sample at "
+                f"{sweep['smallest_clean_offset_ns']} ns, last differing sample at "
+                f"{sweep['largest_dirty_offset_ns']} ns"
             )
             continue
         print(
@@ -1271,7 +1332,28 @@ def main(argv=None) -> int:
         help="run only this scenario (repeatable); default is all of them. A "
              "partial run still mints a record, which states which scenarios ran",
     )
+    parser.add_argument(
+        "--supersedes", metavar="STEM", default="",
+        help="the prior record this run corrects or replaces "
+             "(sim/README.md, 'Superseding a record'); the new record's "
+             "frontmatter names it, and the old record's own status edit is "
+             "yours to make. Requires --supersedes-because",
+    )
+    parser.add_argument(
+        "--supersedes-because", metavar="TEXT", default="",
+        help="why, in one line; recorded after the stem on the supersedes line",
+    )
     args = parser.parse_args(argv)
+    if bool(args.supersedes) != bool(args.supersedes_because):
+        parser.error("--supersedes and --supersedes-because go together")
+    supersession = None
+    if args.supersedes:
+        if not (SIM_DIR / "records" / f"{args.supersedes}.md").is_file():
+            parser.error(f"--supersedes: sim/records/{args.supersedes}.md does not exist")
+        supersession = {
+            "stem": args.supersedes,
+            "reason": " ".join(args.supersedes_because.split()),
+        }
 
     env, problems = check_environment()
     if args.check_env:
@@ -1314,7 +1396,7 @@ def main(argv=None) -> int:
     if not args.no_write:
         path = write_record(
             env, legs, result, SIM_DIR / "records",
-            report.git_provenance(REPO_ROOT), wall_s, sources,
+            report.git_provenance(REPO_ROOT), wall_s, sources, supersession,
         )
         print(f"\nrecord: {path.relative_to(REPO_ROOT)}")
 

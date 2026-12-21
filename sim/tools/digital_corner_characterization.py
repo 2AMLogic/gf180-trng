@@ -157,18 +157,18 @@ def estimate_fifo_depth() -> int:
 RECORDED = {
     "corner_count": 15,
     "setup_binding_corner": "ss_125C_3v00/rc-max",
-    "setup_binding_slack_ns": 31.90722,
+    "setup_binding_slack_ns": 31.58532,
     "hold_binding_corner": "ff_n40C_3v60/rc-min",
-    "hold_binding_slack_ns": 0.69529,
-    "fmax_floor_mhz": 55.27010,
+    "hold_binding_slack_ns": 0.6954816,
+    "fmax_floor_mhz": 54.30343,
     "fmax_floor_corner": "ss_125C_3v00/rc-max",
-    "cell_area_um2": 60_323.15,
-    "area_ratio_vs_inventory": 1.81539,
-    "power_1mhz_max_w": 3.38115e-4,
+    "cell_area_um2": 62_547.21,
+    "area_ratio_vs_inventory": 1.882323,
+    "power_1mhz_max_w": 3.436284e-4,
     "power_1mhz_max_corner": "ff_125C_3v60/rc-max",
-    "leakage_max_w": 7.57916e-6,
+    "leakage_max_w": 8.060364e-6,
     "leakage_max_corner": "ff_125C_3v60",
-    "leakage_max_current_a": 2.10532e-6,
+    "leakage_max_current_a": 2.23899e-6,
     # [#255] re-synthesized and re-placed-and-routed at DR-0020's ratified
     # `FIFO_DEPTH = 2`, reusing `layout/digital/build.py`'s existing
     # `CONSTRAINTS` (`max_transition_ns`/`max_capacitance_pf`, [#240]) --
@@ -216,7 +216,7 @@ RECORDED = {
     # to the OpenROAD build rather than to the netlist -- see the document's
     # section 0b for the three-way table.
     "max_transition_violating_corners": 0,
-    "max_transition_worst_slack_ns": 3.065044,
+    "max_transition_worst_slack_ns": 3.146366,
     "max_transition_worst_corner": "ff_n40C_3v60/rc-max",
     "max_transition_worst_violating_pins": 0,
     # No violating pin is on one of the six #233 trunk nets, at any corner --
@@ -239,6 +239,17 @@ RECORDED = {
     # build (26Q3-1510), same instance count (1395), different cell mix;
     # every figure above moved by < 6 % (Fmax floor +5.9 %, the largest), the
     # binding corners are unchanged, and the max_transition count stays 0.
+    #
+    # [#717] re-placed at a 30 um tapcell pitch (the 100 um default measured
+    # 49.7 um boundary-to-tap against the 15 um limit, #449): same netlist
+    # and OpenROAD build, 456 well ties and 3567 fillers against 114 and
+    # 3130, so 5596 placed components against 4816. Re-timed in #718 over the
+    # committed DEF (`e09f4ec0fe0a`, whose GDS was re-merged on the 0.001 um
+    # stream grid without moving a wire). Every binding corner is unchanged
+    # and every corner still closes; the figures moved by up to 3.7 % --
+    # placed cell area +3.7 %, from the added ties and fillers; Fmax floor
+    # -1.7 %; setup slack -1.0 %; 1 MHz power +1.6 % -- except the leakage
+    # pair, +6.3 %. The max_transition count stays 0.
 }
 
 #: Fractional tolerance for the numeric gates above. The analysis is

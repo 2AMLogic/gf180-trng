@@ -80,9 +80,9 @@ class ProposalTableAgreesWithEvidence(unittest.TestCase):
         for corner in ("ss/125/2.97", "tt/27/3.30", "ff/-40/3.63"):
             with self.subTest(corner=corner):
                 self.assertIn(self._rollup_total(corner), row)
-        self.assertRegex(self.rollup, r"digital \(MEASURED-at-gate-level\): 338\.1 uW")
-        self.assertIn("338.1 µW", row)
-        self.assertIn("149.6 %", row)
+        self.assertRegex(self.rollup, r"digital \(MEASURED-at-gate-level\): 343\.6 uW")
+        self.assertIn("343.6 µW", row)
+        self.assertIn("163.1 %", row)
 
     def test_row_d_historical_figures_carry_revision_context(self):
         row = _row("D")
@@ -90,8 +90,8 @@ class ProposalTableAgreesWithEvidence(unittest.TestCase):
 
     def test_row_e_worst_corner_is_the_rollup(self):
         row = _row("E")
-        self.assertRegex(self.rollup, r"Worst idle corner: ff/125/3\.63\s*-> 2\.138 uA")
-        self.assertIn("2.138 µA", row)
+        self.assertRegex(self.rollup, r"Worst idle corner: ff/125/3\.63\s*-> 2\.272 uA")
+        self.assertIn("2.272 µA", row)
         self.assertRegex(row, r"Historical, not current: 3\.979 µA[^|]*depth-8 build")
 
     def test_row_g_fmax_matches_current_record_family(self):

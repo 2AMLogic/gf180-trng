@@ -38,8 +38,8 @@ See `signoff/README.md`, "Item 7 digital", for the freshness pins and limits.
         ├──►  RTL leg    design/trng_top/trng_top.v + 4 child modules
         │               zero delay, no SDF                    ── reference
         │
-        ├──►  GATE leg   layout/digital/trng_top.pnr.v (2447 cells, CTS
-        │               buffers and resized cells included)
+        ├──►  GATE leg   layout/digital/trng_top.pnr.v (includes CTS
+        │               buffers and resized cells)
         │               + layout/digital/trng_top.sdf via $sdf_annotate
         │
         └──►  MODEL      design/trng_top/trng_top.py  ── the same behavioural
@@ -108,10 +108,10 @@ leg-dependent, which is what makes it a control rather than a coincidence:
 - **rtl leg** — zero delay: the same control **must match**, because there is
   no delay to wait for.
 
-`reg-read-walk-settle-sweep` then turns that into a number: the smallest
-sampling offset at which the register-read path is fully settled. It is a
-**lower bound** on that path's real delay, never an Fmax figure — see the
-coverage limits below.
+`reg-read-walk-settle-sweep` repeats the same register walk at each sampling
+offset and counts cycles whose outputs differ from the behavioural model.
+The December 21 gate run had five mismatches in 96 cycles at 4 ns and zero
+in 96 cycles at 8 ns.
 
 ## What this covers, and what it does not
 
@@ -124,7 +124,9 @@ DRC deck's gaps and `layout/README.md` for LVS's.
 **Modelled**: per-instance cell delay (`IOPATH`), from the resolved liberty at
 `ss_125C_3v00` — the corner the design was placed and routed at — at the
 as-built netlist's real fan-out, including the CTS buffers and the drive
-strengths P&R resized to.
+strengths P&R resized to. For an arc whose liberty entries are all
+state-dependent the delay is an envelope over its states rather than one
+state's value (see the conditional-arc caveat below).
 
 **Not modelled**, and therefore not claimable:
 
@@ -134,10 +136,12 @@ strengths P&R resized to.
   a DEF→GDS merge that is geometrically wrong by a factor of two
   ([klayout-tools#1090][klt1090]), and an SDF whose interconnect delays are
   wrong by a data-dependent factor is worse than one that models none.
-  Consequence: every delay here is optimistic, and the settle bound is a floor.
+  Omitting wire delay removes one contribution to path delay, while the
+  envelope on conditional cell arcs can increase the simulated delay for an
+  exercised state. The sweep gives no bound on physical path delay.
 - **Setup/hold/width checking — none of it, not a weaker version of it.**
   Icarus 13.0 drops it twice: it implements no SDF `TIMINGCHECK` annotation
-  (one `TIMINGCHECK not supported` line per flop) *and* no
+  (`TIMINGCHECK not supported` in the transcript) *and* no
   `$setup`/`$hold`/`$width` at all (a `Timing checks are not supported`
   warning per check while elaborating the cell library), so the `notifier`
   regs those checks would drive never fire. **A violation this run did not
@@ -152,6 +156,16 @@ strengths P&R resized to.
   `xor`/`xnor`/`mux`/`addf`/`addh` use for their select/toggle inputs; those
   arcs run at the library default delay. `gen_sdf.py` derives the exact list
   mechanically and the record counts them.
+- **State-accurate delay on arcs whose entries are all conditional.**
+  `write_sdf` emits a state-dependent liberty arc as `(COND <expr> (IOPATH
+  ...))`, and Icarus applies none of those entries. Where a from/to pair has
+  nothing else — the three inputs of every `xnor3_1`, four instances here —
+  the arc would have run with no Liberty-derived delay at all, which `klt`
+  0.10.9 refuses ([klayout-tools#9513][klt9513]). `gen_sdf.py` gives each
+  such pair one unconditional `IOPATH` at the per-component maximum of its
+  conditional entries. For example, the December 21 SDF assigns a 2.819 ns
+  rise to A1→ZN on `u_interface/_0939_` in every state. Its conditional entry
+  for A2=1 and A3=0 specifies 1.359 ns for that rise.
 - **Anything other than one corner.** One `.lib` deck, one voltage, one
   temperature. No parasitic coupling, no IR drop, no on-chip variation, no
   SSTA. The power grid is not in this simulation, and per [#171][gf171] it is
@@ -170,6 +184,20 @@ strengths P&R resized to.
 (`level: gate-simulation`, see [`sim/README.md`](../../README.md)); it does not
 reclassify the existing `level: behavioral` records, which remain citable
 exactly as far as DR-0009 rule 3 allows.
+
+**The records before 2026-12-21 lack that last fallback.** Every record this
+testbench minted before [#1236][gf1236] — the nine stems from
+`2026-08-17-trng-top-post-route-01` through
+`2026-12-07-trng-top-post-route-01` — ran an SDF in which the `xnor3_1` input
+arcs carried only `COND` entries, so Icarus applied none of them: those arcs
+ran without Liberty-derived annotation (the library model's own 1 ns default
+in a single-cell probe) while each record's `timing_annotation.models`
+described per-instance Liberty `IOPATH` delay. Their functional verdicts
+stand, and `2026-12-21-trng-top-post-route-01` reproduces the 2026-12-07
+record's output traces bit for bit; cite none of them for the delay of those
+arcs. That run supersedes the 2026-12-07 record; the eight older ones stay
+append-only evidence about the netlist and SDF each names
+(`layout/digital/README.md`, "SDF export").
 
 ## What the per-block suite could not see
 
@@ -246,6 +274,8 @@ record stems, they do not copy metadata).
 [gf145]: https://github.com/2AMLogic/gf180-trng/issues/145
 [gf171]: https://github.com/2AMLogic/gf180-trng/issues/171
 [gf176]: https://github.com/2AMLogic/gf180-trng/issues/176
+[gf1236]: https://github.com/2AMLogic/gf180-trng/issues/1236
 [klt1090]: https://github.com/2AMLogic/klayout-tools/issues/1090
 [klt1102]: https://github.com/2AMLogic/klayout-tools/issues/1102
+[klt9513]: https://github.com/2AMLogic/klayout-tools/issues/9513
 [dr9]: ../../../spec/decision-records/DR-0009-behavioral-vs-transistor-verification-split.md

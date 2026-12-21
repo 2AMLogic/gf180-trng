@@ -69,17 +69,12 @@ it", and the comparison protocol follows directly:
 ``DRIVE_NS`` keeps the stimulus off the clock edge (so an input change is
 never inside a flop's hold window), and the default
 ``sample_offset_ns = CLOCK_NS - 2*DRIVE_NS`` leaves the combinational cone a
-full 40 ns to settle against a worst path OpenROAD's own post-route STA puts
-at ~22 ns. Both are deliberately *loose*: this regression checks functional
-equivalence under annotated delay, and the question "how much settling time
-does the register-read path actually need" is asked separately and
-quantitatively by the ``reg-read-walk-settle-sweep`` scenario, which walks
-``sample_offset_ns`` down a ladder and reports where equality breaks.
+full 40 ns to settle. The ``reg-read-walk-settle-sweep`` scenario separately
+counts mismatching cycles at each sampled offset on the same stimulus.
 
 An unresolved (``x``/``z``) output bit is counted separately from a
 value mismatch, because the two have different causes and different fixes:
-512 of the netlist's 708 flops are ``dffq`` (no reset port -- they are the
-two 8x32-bit FIFO memories), so they hold ``x`` out of reset until written,
+the FIFO memories use flops without a reset port and can hold ``x`` until written,
 whereas the Python model starts every field at 0. Anywhere the design gates
 those flops out of the output path (``cond_avail ? cond_mem[head] : 0``) the
 ``x`` never reaches a pin and the comparison is exact; anywhere it did reach
@@ -443,10 +438,8 @@ def _assert_no_unresolved(name: str, result: dict) -> None:
     """No `x`/`z` may reach a top-level pin, in either leg.
 
     This is the one assertion that is a verdict about the netlist on its own
-    terms rather than a comparison: 512 of the netlist's 708 flops have no
-    reset port, so `x` exists inside it out of reset by construction, and the
-    claim being checked is that the design's own availability gating keeps it
-    off the pins.
+    terms. The FIFO memories can hold `x` until written. Check the sampled
+    pins for unknowns even when the corresponding model outputs are zero.
     """
     assert result["unresolved_cycles"] == 0, (
         f"{name} [{LEG}]: {result['unresolved_cycles']} of {result['cycles']} cycles "

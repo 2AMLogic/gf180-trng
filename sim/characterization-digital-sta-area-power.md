@@ -547,6 +547,68 @@ inactive for this DEF.
 
 ---
 
+## 0f. Re-timed on the 30 µm tapcell-pitch placement ([#717], [#718])
+
+[#717] re-placed the block at a 30 µm tapcell pitch because the 100 µm default
+measured 49.7 µm from diffusion boundary to tap against the retained 15 µm
+limit ([DR-0029]); [DR-0029] requires every artifact derived from the routed
+geometry to be regenerated after a re-placement. Same netlist, same OpenROAD
+build (26Q3-1510) as §0e; the pitch inserts 456 well ties and 3567 fillers
+against 114 and 3130, so the DEF carries 5596 components against 4816 in the
+same die. The as-built netlist, the DEF and the SDF's timing content are the
+placement's own; the GDS was re-merged from that DEF under klt 0.10.9 so its
+single-pin name markers sit on the 0.001 µm stream grid, which moved no wire.
+
+| | #866 DEF, 100 µm pitch | **#717 DEF, 30 µm pitch** |
+|---|---:|---:|
+| Well/substrate ties (`filltie`) | 114 | **456** |
+| Endcaps / fillers | 148 / 3130 | **148 / 3567** |
+| Placed logical instances | 1424 | **1425** |
+| DEF `COMPONENTS` | 4816 | **5596** |
+| Die | 394.24 µm square, 155 425 µm² | **unchanged** |
+| Achieved utilization | 43.24 % | **44.83 %** |
+| Routed wirelength | 73 059 µm | **74 790 µm** |
+| Placed cell area | 60 323.2 µm² | **62 547.2 µm²** |
+| vs the pre-synthesis inventory | ×1.815 | **×1.882** |
+| Setup binding slack (`ss_125C_3v00`/`max`) | +31.907 ns | **+31.585 ns** |
+| Hold binding slack (`ff_n40C_3v60`/`min`) | +0.6953 ns | **+0.6955 ns** |
+| Fmax floor (`ss_125C_3v00`/`max`) | 55.270 MHz | **54.303 MHz** |
+| Active power @ 1 MHz, max (`ff_125C_3v60`/`max`) | 338.1 µW | **343.6 µW** |
+| Leakage, max (`ff_125C_3v60`) | 7.579 µW / 2.105 µA | **8.060 µW / 2.239 µA** |
+| Library `max_transition` violations | 0 of 15 corners | **0 of 15 corners** |
+
+Every binding corner is unchanged and every verdict: timing closes at all
+fifteen corners with positive setup *and* hold slack, `max_transition` is
+clean at every corner (worst slack +3.146 ns at `ff_n40C_3v60`/`max`), and
+the Area and idle rows are still missed -- placed cell area is now 125.1 %
+of the Area row's 50 000 µm² budget against 120.6 %. The moves are small and
+in the direction the added physical-only cells predict: the placed area and
+its ratio to the inventory estimate +3.7 %, from the 342 extra ties and 437
+extra fillers; Fmax floor −1.7 % and setup slack −1.0 % on a routing 2.4 %
+longer; 1 MHz power +1.6 %. The one move larger than the area's is the
+leakage pair, +6.3 %. Place-and-route is one stochastic sample, as §0e
+notes, so none of these is evidence about the pitch beyond the tap distance
+it was chosen for.
+
+New record families `sim/records/2026-12-21-digital-sta-power-01..15` and
+`2026-12-21-digital-sta-activity-01..15` (traces re-captured with
+`activity.py capture` on the as-built netlist). The `2026-11-09-*`,
+`2026-11-13-*` and earlier families are untouched append-only history.
+`sim/tools/digital_corner_characterization.py`'s `RECORDED` table describes
+this DEF (`e09f4ec0fe0a`). `run_sta.py --klt-sta` agrees with the fifteen
+records to 0.00005 ns against the 0.001 ns tolerance.
+
+**Post-route functional verification on the 30 µm placement.** The
+[placement run](records/2026-12-21-trng-top-post-route-02.md) used the routed
+netlist and its regenerated SDF at `ss_125C_3v00`. The [#1236] correction
+supplies unconditional delays for the three input-to-output arcs on each of
+four `xnor3_1` instances. All eight scenarios passed in both RTL and gate
+simulation. The five functional scenarios matched cycle for cycle across
+3,197 cycles. The gate-level register walk recorded five mismatches at the
+4 ns sample and zero at 8 ns. Signoff item 7 cites this run.
+
+---
+
 ## 1. What ran
 
 | | |
@@ -1490,18 +1552,10 @@ of which are now facing measured numbers instead of estimates.
 
 ## 5a. The functional half of item 7, and what it does and does not add here
 
-This document is the **static** half of T1 item 7's digital column: STA, area
-and liberty power over the same routed database. The **dynamic** half is
-[#147]'s post-route gate-level re-run of the digital functional suite,
-`sim/tb/trng-top-post-route/`, recorded at
-[`level: gate-simulation`][DR-0022] (a sibling of this document's
-[`level: gate`][DR-0021], deliberately *not* the same value) — currently
-`sim/records/2026-08-18-trng-top-post-route-01.md`, re-run against the same
-powered `trng_top.pnr.v`/`trng_top.sdf` this document's own DEF pairs with
-([#171], [#183]); its pre-[#171] predecessor,
-`sim/records/2026-08-17-trng-top-post-route-01.md`, remains committed as
-append-only evidence about the netlist it names. Cite the current one for
-what it establishes and not for anything on this page:
+The **static** half of T1 item 7's digital column covers STA, area and
+liberty power at [`level: gate`][DR-0021]. The **dynamic** half is [#147]'s
+post-route re-run of the digital functional suite at
+[`level: gate-simulation`][DR-0022]. Each run describes its pinned netlist.
 
 | | this document (`level: gate`) | the re-run (`level: gate-simulation`) |
 |---|---|---|
@@ -1509,16 +1563,31 @@ what it establishes and not for anything on this page:
 | Establishes | timing closure, Fmax floor, placed area, swept power | that the as-built netlist reproduces the RTL's cycle-by-cycle behaviour, bit-exactly, over the digital suite's stimulus |
 | Must not be cited for | measured supply current, signoff, I/O timing | **timing of any kind** — the simulator applies no timing checks at all, so a clean run there says nothing about margin |
 
-Two things the re-run contributes that this page cannot:
+**Historical depth-8 build (§§1–5).** The August 17 gate run pinned a netlist
+with 708 flops, including 512 without reset for its two 8×32-bit FIFOs. Its
+gate and RTL output traces matched over the 3197 suite cycles, with zero
+sampled cycles showing an unresolved output. [August 17 record](records/2026-08-17-trng-top-post-route-01.md)
 
-- **The netlist is functionally the RTL.** Every number here is a property of
-  *this* synthesis, placement and routing (§5, "Not a claim about the RTL"). The
-  re-run closes the complementary question — that the thing whose timing and
-  power are reported above still *does* what the RTL does — with identical
-  output-trace hashes over 3197 cycles of the digital suite's own stimulus.
-- **Zero `x` on a pin out of reset**, across those cycles, despite 512 of the
-  708 flops having no reset port. That is a property of the netlist's own
-  availability gating and is invisible to static analysis.
+**December 21 depth-2 build before the 30 µm placement.** The instantiated interface has two 2×32-bit
+FIFOs. Its pinned netlist contains 319 flops (159 `dffq_1`, 158 `dffrnq_1`,
+and 2 `dffsnq_1`). Under the corrected SDF of [#1236], the gate and RTL
+output traces again matched across all 3197 suite cycles, and the gate leg
+observed zero unresolved outputs at the sample points. [December 21 record](records/2026-12-21-trng-top-post-route-01.md)
+
+**What no post-route record before 2026-12-21 annotated.** Through
+`sim/records/2026-12-07-trng-top-post-route-01.md` — including the
+`2026-11-13-trng-top-post-route-01` re-run of §0e — every one of them
+simulated an SDF whose `gf180mcu_fd_sc_mcu9t5v0__xnor3_1` input arcs carried
+only `COND`-wrapped delay entries, which Icarus Verilog 13.0 ignores.
+Those arcs ran without Liberty-derived annotation. A single-cell probe with
+the same SDF shape measured the library model's 1 ns `specify` default.
+The effective delays in the historical runs were never measured ([#1236]).
+Their functional verdicts stand — the 2026-12-21 record reproduces
+the 2026-12-07 run's output traces bit for bit — but none of them may be
+cited for the delay of those arcs, and `klt` 0.10.9 refuses to re-run any of
+them as annotated. The current record gives those arcs a state-independent
+envelope (the per-component maximum of their conditional entries), which is
+why its own caveat list calls them an approximation.
 
 And one thing it does **not** contribute, contrary to what §5's
 "Not a supply-current measurement" bullet anticipates: a switching-activity
@@ -1628,3 +1697,7 @@ but no longer describe `layout/digital/`'s current artefacts (§1, [#183]).
 [DR-0027]: ../spec/decision-records/DR-0027-digital-facing-trunk-estimates-follow-the-regenerated-geometry.md
 [DR-0028]: ../spec/decision-records/DR-0028-top-edge-legs-are-priced-in-the-sta-interface-load.md
 [DR-0034]: ../spec/decision-records/DR-0034-digital-facing-trunk-estimates-follow-the-stacked-floorplan.md
+[DR-0029]: ../spec/decision-records/DR-0029-digital-latch-up-tie-distance-column-disposition.md
+[#717]: https://github.com/2AMLogic/gf180-trng/issues/717
+[#718]: https://github.com/2AMLogic/gf180-trng/issues/718
+[#1236]: https://github.com/2AMLogic/gf180-trng/issues/1236

@@ -1,0 +1,261 @@
+OpenROAD 26Q3-1510-g6cb3f2b704 
+Features included (+) or not (-): +GPU +GUI +Python
+This program is licensed under the BSD-3 license. See the LICENSE file for details.
+Components of this program may be licensed under more restrictive licenses which must be honored.
+[INFO ODB-0388] unsupported LEF58_EOLENCLOSURE property for layer Via1 :"
+  	EOLENCLOSURE 0.34 0.06 ;"
+[INFO ODB-0388] unsupported LEF58_EOLENCLOSURE property for layer Via2 :" EOLENCLOSURE 0.34 0.06 ; "
+[INFO ODB-0388] unsupported LEF58_EOLENCLOSURE property for layer Via3 :" EOLENCLOSURE 0.34 0.06 ; "
+[INFO ODB-0388] unsupported LEF58_EOLENCLOSURE property for layer Via4 :" EOLENCLOSURE 0.34 0.06 ; "
+[INFO ODB-0227] LEF file: /home/ubuntu/.ciel/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu9t5v0/techlef/gf180mcu_fd_sc_mcu9t5v0__nom.tlef, created 15 layers, 56 vias
+[WARNING ODB-0220] WARNING (LEFPARS-2008): NOWIREEXTENSIONATPIN statement is obsolete in version 5.6 or later.
+The NOWIREEXTENSIONATPIN statement will be ignored. See file /home/ubuntu/.ciel/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu9t5v0/lef/gf180mcu_fd_sc_mcu9t5v0.lef at line 2.
+
+[INFO ODB-0227] LEF file: /home/ubuntu/.ciel/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu9t5v0/lef/gf180mcu_fd_sc_mcu9t5v0.lef, created 229 library cells
+[INFO ODB-0127] Reading DEF file: /home/ubuntu/GitHub/gf180-trng/.loom/worktrees/issue-718/layout/digital/trng_top.def
+[INFO ODB-0128] Design: trng_top
+[INFO ODB-0130]     Created 111 pins.
+[INFO ODB-0131]     Created 5596 components and 26214 component-terminals.
+[INFO ODB-0132]     Created 2 special nets and 21176 connections.
+[INFO ODB-0133]     Created 1446 nets and 5016 connections.
+[INFO ODB-0134] Finished DEF file: /home/ubuntu/GitHub/gf180-trng/.loom/worktrees/issue-718/layout/digital/trng_top.def
+ACT_BEGIN alarm-gated reset
+Annotated 5147 pin activities.
+vcd          5147
+unannotated     0
+Group                    Internal    Switching      Leakage        Total
+                            Power        Power        Power        Power (Watts)
+------------------------------------------------------------------------
+Sequential           7.544256e-05 0.000000e+00 4.627355e-08 7.548884e-05  61.9%
+Combinational        1.201365e-06 1.937760e-06 5.266599e-08 3.191790e-06   2.6%
+Clock                1.522466e-05 2.793556e-05 7.815233e-08 4.323837e-05  35.5%
+Macro                0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+Pad                  0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+------------------------------------------------------------------------
+Total                9.186850e-05 2.987332e-05 1.770926e-07 1.219189e-04 100.0%
+                            75.4%        24.5%         0.1%
+ACT_END
+ACT_BEGIN alarm-gated startup
+Annotated 5147 pin activities.
+vcd          5147
+unannotated     0
+Group                    Internal    Switching      Leakage        Total
+                            Power        Power        Power        Power (Watts)
+------------------------------------------------------------------------
+Sequential           7.978240e-05 3.121630e-06 4.987601e-08 8.295391e-05  60.1%
+Combinational        6.227820e-06 5.614084e-06 5.366759e-08 1.189557e-05   8.6%
+Clock                1.522466e-05 2.793556e-05 7.815233e-08 4.323837e-05  31.3%
+Macro                0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+Pad                  0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+------------------------------------------------------------------------
+Total                1.012348e-04 3.667128e-05 1.816961e-07 1.380878e-04 100.0%
+                            73.3%        26.6%         0.1%
+ACT_END
+ACT_BEGIN alarm-gated steady
+Annotated 5147 pin activities.
+vcd          5147
+unannotated     0
+Group                    Internal    Switching      Leakage        Total
+                            Power        Power        Power        Power (Watts)
+------------------------------------------------------------------------
+Sequential           7.890112e-05 2.575060e-06 4.981553e-08 8.152600e-05  61.0%
+Combinational        4.675951e-06 4.078609e-06 5.342573e-08 8.807985e-06   6.6%
+Clock                1.522466e-05 2.793556e-05 7.815233e-08 4.323837e-05  32.4%
+Macro                0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+Pad                  0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+------------------------------------------------------------------------
+Total                9.880169e-05 3.458924e-05 1.813940e-07 1.335723e-04 100.0%
+                            74.0%        25.9%         0.1%
+ACT_END
+ACT_BEGIN backpressure reset
+Annotated 5147 pin activities.
+vcd          5147
+unannotated     0
+Group                    Internal    Switching      Leakage        Total
+                            Power        Power        Power        Power (Watts)
+------------------------------------------------------------------------
+Sequential           7.543565e-05 0.000000e+00 4.627355e-08 7.548193e-05  62.0%
+Combinational        1.170043e-06 1.851805e-06 5.266599e-08 3.074514e-06   2.5%
+Clock                1.522466e-05 2.793556e-05 7.815233e-08 4.323837e-05  35.5%
+Macro                0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+Pad                  0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+------------------------------------------------------------------------
+Total                9.183028e-05 2.978736e-05 1.770926e-07 1.217947e-04 100.0%
+                            75.4%        24.5%         0.1%
+ACT_END
+ACT_BEGIN backpressure startup
+Annotated 5147 pin activities.
+vcd          5147
+unannotated     0
+Group                    Internal    Switching      Leakage        Total
+                            Power        Power        Power        Power (Watts)
+------------------------------------------------------------------------
+Sequential           7.985406e-05 3.134281e-06 4.993488e-08 8.303828e-05  60.0%
+Combinational        6.362761e-06 5.726133e-06 5.375683e-08 1.214265e-05   8.8%
+Clock                1.522466e-05 2.793556e-05 7.815233e-08 4.323837e-05  31.2%
+Macro                0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+Pad                  0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+------------------------------------------------------------------------
+Total                1.014415e-04 3.679599e-05 1.818443e-07 1.384193e-04 100.0%
+                            73.3%        26.6%         0.1%
+ACT_END
+ACT_BEGIN backpressure steady
+Annotated 5147 pin activities.
+vcd          5147
+unannotated     0
+Group                    Internal    Switching      Leakage        Total
+                            Power        Power        Power        Power (Watts)
+------------------------------------------------------------------------
+Sequential           8.341405e-05 4.889957e-06 5.133538e-08 8.835534e-05  59.6%
+Combinational        8.613295e-06 8.083745e-06 5.451489e-08 1.675156e-05  11.3%
+Clock                1.522466e-05 2.793556e-05 7.815233e-08 4.323837e-05  29.1%
+Macro                0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+Pad                  0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+------------------------------------------------------------------------
+Total                1.072521e-04 4.090928e-05 1.840024e-07 1.483454e-04 100.0%
+                            72.3%        27.6%         0.1%
+ACT_END
+ACT_BEGIN conditioned-streaming reset
+Annotated 5147 pin activities.
+vcd          5147
+unannotated     0
+Group                    Internal    Switching      Leakage        Total
+                            Power        Power        Power        Power (Watts)
+------------------------------------------------------------------------
+Sequential           7.544256e-05 0.000000e+00 4.627355e-08 7.548884e-05  61.9%
+Combinational        1.192846e-06 1.914595e-06 5.266599e-08 3.160106e-06   2.6%
+Clock                1.522466e-05 2.793556e-05 7.815233e-08 4.323837e-05  35.5%
+Macro                0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+Pad                  0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+------------------------------------------------------------------------
+Total                9.185999e-05 2.985015e-05 1.770926e-07 1.218872e-04 100.0%
+                            75.4%        24.5%         0.1%
+ACT_END
+ACT_BEGIN conditioned-streaming startup
+Annotated 5147 pin activities.
+vcd          5147
+unannotated     0
+Group                    Internal    Switching      Leakage        Total
+                            Power        Power        Power        Power (Watts)
+------------------------------------------------------------------------
+Sequential           7.996797e-05 3.227491e-06 4.975707e-08 8.324522e-05  60.0%
+Combinational        6.488271e-06 5.828067e-06 5.364833e-08 1.236999e-05   8.9%
+Clock                1.522466e-05 2.793556e-05 7.815233e-08 4.323837e-05  31.1%
+Macro                0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+Pad                  0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+------------------------------------------------------------------------
+Total                1.016809e-04 3.699115e-05 1.815581e-07 1.388536e-04 100.0%
+                            73.2%        26.6%         0.1%
+ACT_END
+ACT_BEGIN conditioned-streaming steady
+Annotated 5147 pin activities.
+vcd          5147
+unannotated     0
+Group                    Internal    Switching      Leakage        Total
+                            Power        Power        Power        Power (Watts)
+------------------------------------------------------------------------
+Sequential           8.341877e-05 4.910026e-06 5.113088e-08 8.837993e-05  59.5%
+Combinational        8.718889e-06 8.191674e-06 5.406356e-08 1.696463e-05  11.4%
+Clock                1.522466e-05 2.793556e-05 7.815233e-08 4.323837e-05  29.1%
+Macro                0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+Pad                  0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+------------------------------------------------------------------------
+Total                1.073624e-04 4.103730e-05 1.833469e-07 1.485830e-04 100.0%
+                            72.3%        27.6%         0.1%
+ACT_END
+ACT_BEGIN disabled-clock-running reset
+Annotated 5147 pin activities.
+vcd          5147
+unannotated     0
+Group                    Internal    Switching      Leakage        Total
+                            Power        Power        Power        Power (Watts)
+------------------------------------------------------------------------
+Sequential           7.540809e-05 0.000000e+00 4.627355e-08 7.545437e-05  62.4%
+Combinational        7.807449e-07 1.428591e-06 5.266599e-08 2.262002e-06   1.9%
+Clock                1.522466e-05 2.793556e-05 7.815233e-08 4.323837e-05  35.7%
+Macro                0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+Pad                  0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+------------------------------------------------------------------------
+Total                9.141348e-05 2.936416e-05 1.770926e-07 1.209547e-04 100.0%
+                            75.6%        24.3%         0.1%
+ACT_END
+ACT_BEGIN disabled-clock-running startup
+Annotated 5147 pin activities.
+vcd          5147
+unannotated     0
+Group                    Internal    Switching      Leakage        Total
+                            Power        Power        Power        Power (Watts)
+------------------------------------------------------------------------
+Sequential           7.589682e-05 6.856147e-07 4.859540e-08 7.663103e-05  61.7%
+Combinational        2.298260e-06 2.034623e-06 5.251114e-08 4.385395e-06   3.5%
+Clock                1.522466e-05 2.793556e-05 7.815233e-08 4.323837e-05  34.8%
+Macro                0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+Pad                  0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+------------------------------------------------------------------------
+Total                9.341972e-05 3.065580e-05 1.792594e-07 1.242548e-04 100.0%
+                            75.2%        24.7%         0.1%
+ACT_END
+ACT_BEGIN disabled-clock-running steady
+Annotated 5147 pin activities.
+vcd          5147
+unannotated     0
+Group                    Internal    Switching      Leakage        Total
+                            Power        Power        Power        Power (Watts)
+------------------------------------------------------------------------
+Sequential           7.589943e-05 7.202255e-07 4.859670e-08 7.666825e-05  61.8%
+Combinational        2.203396e-06 1.957527e-06 5.250927e-08 4.213431e-06   3.4%
+Clock                1.522466e-05 2.793556e-05 7.815233e-08 4.323837e-05  34.8%
+Macro                0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+Pad                  0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+------------------------------------------------------------------------
+Total                9.332746e-05 3.061331e-05 1.792588e-07 1.241200e-04 100.0%
+                            75.2%        24.7%         0.1%
+ACT_END
+ACT_BEGIN raw-streaming reset
+Annotated 5147 pin activities.
+vcd          5147
+unannotated     0
+Group                    Internal    Switching      Leakage        Total
+                            Power        Power        Power        Power (Watts)
+------------------------------------------------------------------------
+Sequential           7.544055e-05 0.000000e+00 4.627355e-08 7.548682e-05  61.9%
+Combinational        1.127778e-06 2.031606e-06 5.266599e-08 3.212049e-06   2.6%
+Clock                1.522466e-05 2.793556e-05 7.815233e-08 4.323837e-05  35.5%
+Macro                0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+Pad                  0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+------------------------------------------------------------------------
+Total                9.179296e-05 2.996716e-05 1.770926e-07 1.219372e-04 100.0%
+                            75.3%        24.6%         0.1%
+ACT_END
+ACT_BEGIN raw-streaming startup
+Annotated 5147 pin activities.
+vcd          5147
+unannotated     0
+Group                    Internal    Switching      Leakage        Total
+                            Power        Power        Power        Power (Watts)
+------------------------------------------------------------------------
+Sequential           7.986025e-05 3.169693e-06 4.985736e-08 8.307979e-05  59.7%
+Combinational        6.655188e-06 6.221630e-06 5.356308e-08 1.293038e-05   9.3%
+Clock                1.522466e-05 2.793556e-05 7.815233e-08 4.323837e-05  31.1%
+Macro                0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+Pad                  0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+------------------------------------------------------------------------
+Total                1.017400e-04 3.732686e-05 1.815729e-07 1.392484e-04 100.0%
+                            73.1%        26.8%         0.1%
+ACT_END
+ACT_BEGIN raw-streaming steady
+Annotated 5147 pin activities.
+vcd          5147
+unannotated     0
+Group                    Internal    Switching      Leakage        Total
+                            Power        Power        Power        Power (Watts)
+------------------------------------------------------------------------
+Sequential           8.339920e-05 4.896576e-06 5.131343e-08 8.834709e-05  59.2%
+Combinational        8.949750e-06 8.634959e-06 5.443923e-08 1.763915e-05  11.8%
+Clock                1.522466e-05 2.793556e-05 7.815233e-08 4.323837e-05  29.0%
+Macro                0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+Pad                  0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+------------------------------------------------------------------------
+Total                1.075737e-04 4.146709e-05 1.839049e-07 1.492247e-04 100.0%
+                            72.1%        27.8%         0.1%
+ACT_END

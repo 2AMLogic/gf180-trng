@@ -74,18 +74,19 @@
       "204/10"
     ],
     "well_assertion_coverage": [],
+    "well_selection_coverage": [],
     "floating_gate_checked_count": 3977
   },
   "ties_disclosure": null,
   "provenance": {
-    "klt_version": "0.10.0",
-    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
-    "klt_reinstall_spec": "klayout-tools==0.10.0",
+    "klt_version": "0.10.9",
+    "klt_git_commit": "af4268097dde4c1abbd3bc862dd3fa95b6c5e952",
+    "klt_reinstall_spec": "klayout-tools==0.10.9",
     "klayout_version": "0.30.10",
     "pdk": null,
     "deck": null,
     "input": {
-      "content_hash": "sha256:c44a926f0b44942ab42c78378b5b8d03e57d3380e8247108599d37636d04a5af",
+      "content_hash": "sha256:99e019fda818a0ae365e7ddb4ade3c234a0519a09eced1d79135de967127798f",
       "role": "layout"
     },
     "spec": {

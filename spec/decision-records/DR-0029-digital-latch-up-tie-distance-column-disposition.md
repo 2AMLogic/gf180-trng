@@ -19,6 +19,10 @@ related: "#449 (this investigation; stays open), #448 (the measurement), #411 (a
   [DR-0030](DR-0030-digital-latch-up-source-confirmation-outcome.md), which
   records the follow-up source search (#486): no controlled DRM revision was
   obtainable, so the evidence gap below is unchanged.
+- 2026-12-21: Follow-up added for the 30 µm tapcell-pitch placement (#718):
+  the refreshed artifacts include the post-route functional record on the new
+  netlist. The final section lists the outstanding full-chip extraction and
+  dependent records.
 
 ## Context
 
@@ -271,3 +275,66 @@ fullchip-dependent record can be re-minted, until the label-merge failure is
 resolved. The ring/array startup records that depend only on the unchanged
 streams remain valid. The label-merge failure and the stale
 `--check` cache are tracked in #736.
+
+## Follow-up: refresh on the 30 µm tapcell-pitch placement (#718)
+
+This section records which artifacts the list above has been refreshed on,
+with which identities, and what remains. It changes no decision: the MV
+column and the 15 µm limit stand, and the tap-distance verdict below is a
+measurement of report freshness and geometry, not the LU.3/LU.4 acceptance
+#486 still owes.
+
+### Final geometry identities (2026-12-21)
+
+| Artifact | Identity |
+|---|---|
+| Routed DEF `layout/digital/trng_top.def` | git blob `e09f4ec0fe0a85dab1f5ac827b171fba03ef8497`; sha256 `36761871644dde6b9ce306b4ba877505144a2f4965291baa5f96cc2645ec6603` |
+| As-built netlist `layout/digital/trng_top.pnr.v` | git blob `11909fde04b50bdfd0ed3aad16f66829ecea91c2` |
+| Merged stream `layout/digital/trng_top.gds` | sha256 `99e019fda818a0ae365e7ddb4ade3c234a0519a09eced1d79135de967127798f` |
+| SDF `layout/digital/trng_top.sdf` | sha256 `11de04b62480d4a6504938f157a7235a654c32cc540c6b8d0055b47c1f77ac85`, timing content `75e2a7b296c50bbbcbaf132ecb3b1349f1ce2a2db81109352a80ae3d355fb983` after applying the #1236 delay envelopes |
+| Composed floorplan `layout/floorplan/trng_floorplan.gds` | sha256 `0eeae574b103963f3712762c4a17fb2680c0205b7707dfd4777751e75dd0972e` |
+
+The placement is #717's (`TAPCELL_DISTANCE_UM = 30.0`, P&R by klt 0.10.0 on
+OpenROAD 26Q3-1510). The stream was then re-merged from that committed DEF
+with `layout/digital/build.py --from-def` under the tagged klt 0.10.9
+release on the pinned `klayout==0.30.10` engine, because the 0.10.0 merge
+stamped the six single-pin name markers on odd source dbu and the composer
+refuses the block there (#1075). The re-merge moves no geometry: all 25
+layers compare equal to the previous stream by XOR, the extracted SPICE is
+byte-identical, and the stream now carries no odd coordinate.
+
+### Refreshed
+
+- `layout/digital/`: DRC clean, LVS matching with its two warning-severity
+  entries, supply ERC clean, and `tap_distance.py` measuring LU.4
+  14.857 µm and LU.3 14.739 µm against 15 µm, none over.
+- `layout/floorplan/`: reports, composed GDS and supply ERC regenerated;
+  `floorplan.py --require-tools` passes with the committed artefacts matching
+  a fresh run. The measured interface loads on the inter-region trunks are
+  unchanged, so the DR-0027 and DR-0028 estimates recompute to the same
+  values (`vss_trunk_ir_drop.py --check`: 23.136 mV against the 33 mV bound).
+- `sim/records/2026-12-21-digital-sta-power-{01..15}`,
+  `2026-12-21-digital-sta-activity-{01..15}`,
+  `2026-12-21-digital-power-by-block-01` and
+  `2026-12-21-digital-power-by-block-activity-01`: every corner closes
+  timing; binding setup slack 31.585 ns, Fmax floor 54.30 MHz, 1 MHz power
+  343.6 µW and leakage 8.06 µW at `ff_125C_3v60`; whole-block active power
+  753.7 µW (liveness samplers excluded) and idle 2.272 µA, so the Power row
+  stays missed at ~1.5× and ~2.3×.
+- Signoff inventories and pins for T1 items 1, 2, 5, 8, 9, 10 and 11.
+- The [post-route functional record](../../sim/records/2026-12-21-trng-top-post-route-02.md)
+  uses the netlist and SDF listed above. All eight scenarios passed on both
+  legs under klt 0.10.9. The signoff item 7 publication pins the gate response
+  and the exact inputs to that run.
+
+### Not refreshed, with the reason
+
+- **Full-chip PEX and the dependent start-up, power, PVT-Q and idle-leakage
+  records.** `layout/pex/build.py --fullchip-extract` reads the composed
+  stream, which changed; the extraction and the comparison of the four
+  digital-facing loads were not run in this increment.
+- **Analog fixture verification (`layout/verify.py`).** Under klt 0.10.9 its
+  LVS requests are refused for the same non-request `_comment` key
+  (klayout-tools#10096); the analog streams and PEX inputs are unchanged by
+  #717, so their committed reports stand, but the tool-required check is red
+  until `verify.py` drops the key.
