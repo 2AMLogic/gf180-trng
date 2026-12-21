@@ -211,6 +211,7 @@
       "poly2.separation.guard_ring_mk.1",
       "res_mk.ongrid.1",
       "resistor.ongrid.1",
+      "sab.area.1",
       "sab.ongrid.1",
       "sab.separation.contact.1",
       "sab.space.1",
@@ -740,6 +741,10 @@
         "reason": "no_applicable_geometry"
       },
       {
+        "id": "sab.area.1",
+        "reason": "no_applicable_geometry"
+      },
+      {
         "id": "sab.ongrid.1",
         "reason": "no_applicable_geometry"
       },
@@ -783,20 +788,20 @@
     ]
   },
   "provenance": {
-    "klt_version": "0.10.0",
-    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
-    "klt_reinstall_spec": "klayout-tools==0.10.0",
-    "klayout_version": "0.30.10",
+    "klt_version": "0.10.9",
+    "klt_git_commit": "af4268097dde4c1abbd3bc862dd3fa95b6c5e952",
+    "klt_reinstall_spec": "klayout-tools==0.10.9",
+    "klayout_version": "0.30.14",
     "pdk": null,
     "deck": {
       "name": "gf180mcu",
-      "content_hash": "sha256:09232d1d451d53937b8796d243788049c5f3b124531b0d089f9e37b1fe1c5ea9",
+      "content_hash": "sha256:7c0dac6079468624089ff27ed55de0b45b9718653d7798c26fff1833df1f848c",
       "released": true
     },
     "input": {
-      "content_hash": "sha256:c44a926f0b44942ab42c78378b5b8d03e57d3380e8247108599d37636d04a5af",
+      "content_hash": "sha256:99e019fda818a0ae365e7ddb4ade3c234a0519a09eced1d79135de967127798f",
       "role": "layout"
     },
-    "klayout_version_mismatch": true
+    "klayout_version_mismatch": false
   }
 }

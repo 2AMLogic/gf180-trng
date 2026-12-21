@@ -436,5 +436,38 @@ class DrcOnlyGateTests(unittest.TestCase):
         self.assertEqual(err, [f"ERROR  {KLT_MISSING_REASON}"])
 
 
+class RemergeGdsGateTests(unittest.TestCase):
+    """`remerge_gds()`'s own klt gate: the same reason string and exit code
+    as `drc_only()`, reached only once a committed DEF and report exist."""
+
+    def test_klt_absent_fails_to_stderr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "trng_top.def").write_text("")
+            (root / "place_and_route.json").write_text("{}")
+            with mock.patch.object(digital_build, "REPO_ROOT", root), \
+                 mock.patch.object(digital_build, "DEF_PATH", root / "trng_top.def"), \
+                 mock.patch.object(digital_build, "REPORT_PATH", root / "place_and_route.json"), \
+                 mock.patch.object(digital_build, "klt_version", return_value=None):
+                rc, err = run_err(digital_build.remerge_gds)
+        self.assertEqual(rc, digital_build.EXIT_ENVIRONMENT)
+        self.assertEqual(err, [f"ERROR  {KLT_MISSING_REASON}"])
+
+    def test_missing_committed_def_fails_before_any_tool_is_probed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "place_and_route.json").write_text("{}")
+            klt_probe = mock.MagicMock(return_value=None)
+            with mock.patch.object(digital_build, "REPO_ROOT", root), \
+                 mock.patch.object(digital_build, "DEF_PATH", root / "trng_top.def"), \
+                 mock.patch.object(digital_build, "REPORT_PATH", root / "place_and_route.json"), \
+                 mock.patch.object(digital_build, "klt_version", klt_probe):
+                rc, err = run_err(digital_build.remerge_gds)
+        self.assertEqual(rc, digital_build.EXIT_ENVIRONMENT)
+        self.assertEqual(len(err), 1)
+        self.assertTrue(err[0].startswith("ERROR  trng_top.def is missing"))
+        klt_probe.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
