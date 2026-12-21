@@ -236,7 +236,7 @@ still quotes it at that rate.
 
 Row text as it stood on relocation (the README keeps the two targets and their binding corners; the measurement history moved here):
 
-**Target cell:** < 500 µW active, binding at `ff` / +10 % supply (fastest RO — max measured `f_osc` 2.30 GHz at −40 °C); < 1 µA idle, binding at `ff` / +10 % / +125 °C (max leakage). **Now evidenced (#14, re-measured after #78's buffer adoption, #174/[DR-0023]'s substitution of #145's measured gate-level digital figure for the pre-synthesis estimate, #255/#266's re-synthesis and re-place-and-route of the digital section at [DR-0020]'s ratified `FIFO_DEPTH = 2`, #264/#277's re-tune of that depth-2 build's `max_transition_ns` (8.0 → 4.0) and rebuild, and #293's re-run of the same place-and-route on #292's re-baselined netlist, with #145's fifteen-corner `level: gate` sweep re-run against each rebuild — the current family is `sim/records/2026-11-13-digital-sta-power-{01..15}.md`, re-run by #866 under the toolchain `.github/workflows/pdk-nightly.yml` installs): active 748.2 µW — missed by 1.5×, at 149.6 % of the row (#709/#729 and then #866 re-measured the whole-block figure). Idle 2.138 µA — missed by ~2.1×**, and the cause on both halves is still the synthesized-and-placed digital section (338.1 µW active / 7.579 µW — 2.105 µA — leakage, MEASURED-at-gate-level, down from 712.4 µW / 4.062 µA at the depth-8 build #174/[DR-0023] first measured), not the analog block (393.2 + 16.9 µW active / 32.8 nA idle, measured, unchanged by the digital section's depth). Neither miss is absorbed: see [`sim/characterization-startup-and-power-budget.md`](../sim/characterization-startup-and-power-budget.md), §0a/§0b of [`sim/characterization-digital-sta-area-power.md`](../sim/characterization-digital-sta-area-power.md), [DR-0023] (`Accepted` 2026-09-07 via the two-key ratification mechanism, #213 — the active miss and the idle figure's revision, both stated there against the depth-8 build; `sim/tools/power_rollup.py` reads the digital term live from the committed record family, so #255/#266's depth-2 re-run, #264/#277's re-tuned rebuild and #293's re-run update the tool's own verdict without a new decision record) and [DR-0017] (`Proposed`, the idle row's own diagnosis and options, unsuperseded — not part of the #213 ratification batch), and the note below
+**Target cell:** < 500 µW active, binding at `ff` / +10 % supply (fastest RO — max measured `f_osc` 2.30 GHz at −40 °C); < 1 µA idle, binding at `ff` / +10 % / +125 °C (max leakage). **Now evidenced (#14, re-measured after #78's buffer adoption, #174/[DR-0023]'s substitution of #145's measured gate-level digital figure for the pre-synthesis estimate, #255/#266's re-synthesis and re-place-and-route of the digital section at [DR-0020]'s ratified `FIFO_DEPTH = 2`, #264/#277's re-tune of that depth-2 build's `max_transition_ns` (8.0 → 4.0) and rebuild, and #293's re-run of the same place-and-route on #292's re-baselined netlist, with #145's fifteen-corner `level: gate` sweep re-run against each rebuild — the current family is `sim/records/2026-11-13-digital-sta-power-{01..15}.md`, re-run by #866 under the toolchain `.github/workflows/pdk-nightly.yml` installs): active 809.8 µW whole-block at the 1 MHz digital clock — missed by 1.6×, at 162.0 % of the row, and 479.8 µW (96.0 %) at the ratified 2 kHz, a rate-scaled figure (#709/#729 and then #866 re-measured the digital term; #810 then measured the ring-liveness samplers `xsr1`/`xsr2` at the binding corner, 61.65 µW, which the 748.2 µW and 418.2 µW quoted before it had excluded — see the 2026-12-21 entry below; which clock rate the row is judged at is the open ruling on #700). Idle 2.138 µA — missed by ~2.1×**, and the cause on both halves is still the synthesized-and-placed digital section (338.1 µW active / 7.579 µW — 2.105 µA — leakage, MEASURED-at-gate-level, down from 712.4 µW / 4.062 µA at the depth-8 build #174/[DR-0023] first measured), not the analog block (393.2 + 16.9 + 61.65 µW active — entropy source, raw sampler and liveness samplers — / 32.8 nA idle, measured, unchanged by the digital section's depth). Neither miss is absorbed: see [`sim/characterization-startup-and-power-budget.md`](../sim/characterization-startup-and-power-budget.md), §0a/§0b of [`sim/characterization-digital-sta-area-power.md`](../sim/characterization-digital-sta-area-power.md), [DR-0023] (`Accepted` 2026-09-07 via the two-key ratification mechanism, #213 — the active miss and the idle figure's revision, both stated there against the depth-8 build; `sim/tools/power_rollup.py` reads the digital term live from the committed record family, so #255/#266's depth-2 re-run, #264/#277's re-tuned rebuild and #293's re-run update the tool's own verdict without a new decision record) and [DR-0017] (`Proposed`, the idle row's own diagnosis and options, unsuperseded — not part of the #213 ratification batch), and the note below
 
 From the ratification note ("Ratified, with four rows explicitly unmeasured"; "the note below" in the row text above is this one):
 
@@ -268,8 +268,12 @@ From the ratification note ("Ratified, with four rows explicitly unmeasured"; "t
   **Both halves are still missed, by a materially narrower active margin
   than at depth 8 — and, on the idle half, by a slightly wider one than the
   violating depth-2 build showed**:
-  - **Active: missed, by 1.5×** (was 2.2×). 748.2 µW at `ff`/−40 °C/3.63 V —
-    entropy source 393 µW (measured), sampler 16.9 µW (measured), digital
+  - **Active: missed, by 1.6×** (was 1.5× before #810's liveness-sampler term,
+    2.2× at depth 8). 809.8 µW whole-block at `ff`/−40 °C/3.63 V and the
+    1 MHz digital clock (479.8 µW at the ratified 2 kHz, rate-scaled) —
+    entropy source 393 µW (measured), sampler 16.9 µW (measured),
+    ring-liveness samplers `xsr1`/`xsr2` 61.65 µW (measured at this corner,
+    #810: 39.87 µW of flops plus 21.78 µW of array loading), digital
     section 338.1 µW (**MEASURED-at-gate-level** at its own worst corner,
     `ff_125C_3v60`/`rc-max`, [DR-0021]; 339.4 µW before #866 re-ran the
     chain under the nightly's own Yosys 0.69 / klayout-tools 0.9.1
@@ -287,12 +291,15 @@ From the ratification note ("Ratified, with four rows explicitly unmeasured"; "t
     moving the row to **433 µW (met, at 86.6 %)**; #174/[DR-0023] then
     replaced the digital estimate with the depth-8 measured gate-level
     figure (1.122 mW, 224.5 %, missed by 2.2×); #255/#266's depth-2
-    re-synthesis (768.5 µW, 153.7 %) is the reason the miss narrows,
-    #264/#277's re-tuned rebuild gave 755.6 µW (151.1 %), and #293's
-    re-run on the re-baselined netlist is the number above. The
-    entropy source's own share (393 + 17 µW) is unchanged by any of these
-    substitutions — the digital section's own build is the only thing that
-    moved.
+    re-synthesis (768.5 µW, 153.7 %) is the reason the miss narrows.
+    #264/#277's re-tuned rebuild gave 755.6 µW (151.1 %). At 1 MHz, #293's
+    re-run on the re-baselined netlist gave a subtotal of 758.2 µW (151.6 %),
+    including 348.2 µW of digital power. The later #866 rebuild gave a
+    subtotal of 748.2 µW (149.6 %), including 338.1 µW of digital power.
+    All figures through #866 exclude the ring-liveness samplers. Adding the
+    61.65 µW measured at the binding corner in #810 to the #866 subtotal
+    brings the whole-block total to 809.8 µW. The entropy source and raw
+    sampler account for about 410 µW combined across the digital rebuilds.
   - **Idle: missed, by ~2.1×** (2.138 µA after #866 re-ran the digital
     chain under the toolchain `.github/workflows/pdk-nightly.yml` installs
     — Yosys 0.69, klayout-tools 0.9.1 — measured by `power_rollup.py` with
@@ -349,7 +356,10 @@ and asks for power gating plus FIFO and inventory reductions.
   and the `t_rail_decay` placeholder is tracked as #782. Until retention or a
   state-save scheme is designed and measured, the gated figure is not a
   measurement of the ratified idle condition.
-- **Active power.** Gating does not lower it: active stays 748.2 µW (1.5×).
+- **Active power.** Gating does not lower it: active stays 748.2 µW (1.5×),
+  a subtotal excluding the liveness samplers `xsr1`/`xsr2`, which had no
+  binding-corner record when this was written (#810's measured term and the
+  whole-block totals are in the 2026-12-21 entry below).
   The header's I²R loss is 58.6 µW at the informational 20 MHz bound and
   negligible at the ratified rate. FIFO/inventory work (#709) did not close it.
 - **Wake (#707).** Peak inrush 104 mA (10 ns edge) or 8.6 mA (1 µs edge) on
@@ -365,7 +375,7 @@ power has none in evidence. A decision on the active row is requested on #700.
   per-instance power at `ff_125C_3v60` / `rc-max`, MEASURED-at-gate-level).
   `--reconcile` reconciles the rows with `power_rollup.py`.
 
-  | sub-block | 1 MHz clock (the 748.2 µW figure) | 2 kHz (ratified raw rate) |
+  | sub-block | 1 MHz clock (the 748.2 µW subtotal) | 2 kHz (ratified raw rate) |
   |---|---|---|
   | ring 1 / ring 2 | 132.5 / 140.6 µW | same |
   | ring buffers + XOR | 120.0 µW | same |
@@ -381,13 +391,15 @@ power has none in evidence. A decision on the active row is requested on #700.
   Largest lever by arithmetic: the digital section's power is linear in its
   clock, so the 748.2 µW figure is a 1 MHz-clock figure; at the 2 kHz clock
   `power_rollup.py` already uses by default the same model gives 418.2 µW,
-  returning 330 µW. The liveness samplers (xsr1/xsr2) have no record at the
-  binding corner and are not in either total; the nearest measured corner adds
-  about 25 µW. This is a liberty-power model at a declared activity, not a
-  measured supply current, and it changes neither the row nor its `missed` tag;
-  which clock rate the row is judged at is a spec question left to #700.
-  Ring power (273 µW) is the entropy source itself. Ring buffers and the XOR
-  are one row because the records do not separate them.
+  returning 330 µW. Both are subtotals without the liveness samplers
+  (xsr1/xsr2): when this was written they had no record at the binding
+  corner and the nearest measured corner added about 25 µW; #810 has since
+  measured them there (61.65 µW), and the whole-block totals with them are in
+  the 2026-12-21 entry below. This is a liberty-power model at a declared
+  activity, not a measured supply current, and it changes neither the row nor
+  its `missed` tag; which clock rate the row is judged at is a spec question
+  left to #700. Ring power (273 µW) is the entropy source itself. Ring buffers
+  and the XOR are one row because the records do not separate them.
 
 - **Idle with state retained, measured (#790).** `design/power-intent.md`'s
   always-on set (five plain retained flops, the retention clock gate and 66
@@ -416,14 +428,16 @@ Each is a model figure, none is a silicon measurement. The 1 MHz and 2 kHz
 columns are never mixed in one row.
 
 **Open spec question (not resolved here): which digital clock rate is the row
-judged at?** The 748.2 µW figure (149.6 %, missed) is the 1 MHz-clock model.
+judged at?** The 748.2 µW figure (149.6 %, missed) is the 1 MHz-clock model,
+a subtotal before the liveness samplers — 809.8 µW (162.0 %) with them.
 The same model at the 2 kHz ratified raw rate gives 418.2 µW (83.6 %, 81.8 µW
-under the bound), before the liveness samplers (below). Which one the row means
-is a ruling, already requested on #700, not a lever.
+under the bound) before the liveness samplers, 479.8 µW (96.0 %) with them
+(#810; whole-block totals in the 2026-12-21 entry below). Which one the row
+means is a ruling, already requested on #700, not a lever.
 
-Ranked by power recovered. "Basis" is the 748.2 µW whole-block figure unless
-stated. Corner: array and sampler terms at `ff` / −40 °C / 3.63 V, digital at
-`ff_125C_3v60` / `rc-max`.
+Ranked by power recovered. "Basis" is the 748.2 µW whole-block subtotal (the
+liveness samplers `xsr1`/`xsr2` excluded) unless stated. Corner: array and
+sampler terms at `ff` / −40 °C / 3.63 V, digital at `ff_125C_3v60` / `rc-max`.
 
 | # | lever | recovered | source record | disposition |
 |---|---|---|---|---|
@@ -433,7 +447,7 @@ stated. Corner: array and sampler terms at `ff` / −40 °C / 3.63 V, digital at
 | 4 | Clock gating / trimming inside the digital section at the 1 MHz clock | up to the sub-block figure, before any gating | `2026-11-13-digital-power-by-block-01` | The model assumes one uniform declared activity, so what gating would return is not quantifiable from the records. Toggle-based activity would. Follow-up #812. At 2 kHz the whole section is 8.2 µW (1.6 % of the row): no lever. |
 | 5 | Sampler (xsb, xsv), 16.9 µW | none | `2026-08-02-sampler-dff-active-current-12` | No lever: 2.3 % of the block and set by the ring transition rate. |
 | 6 | Rings themselves, 273.1 µW (36.4 %) | none apart from row 2 | `ro-array-core-pvt-q-39` | No lever: the rings are the entropy source; drive or size changes trade against entropy and are outside this record. |
-| — | Liveness samplers (xsr1/xsr2) | adds power, recovers none | none at the binding corner | Gap. Nearest measured corner (`tt` / 27 °C / 3.30 V) shows about 25.3 µW, in neither total above. Follow-up #810. |
+| — | Liveness samplers (xsr1/xsr2) | adds power, recovers none | none at the binding corner when this was written; `2026-11-09-sampler-core-liveness-active-01` since (#810) | Gap at the time: the nearest measured corner (`tt` / 27 °C / 3.30 V) showed about 25.3 µW, in neither total above. #810 has since measured 61.65 µW at the binding corner, carried in the whole-block totals of the 2026-12-21 entry. |
 
 Digital clock-rate return by sub-block (row 1, 1 MHz → 2 kHz):
 
@@ -453,12 +467,65 @@ different corners than the digital term (`power_rollup.py`'s convention). Row 2
 is arithmetic on two records at one process/temperature; the supply sweep is
 2.97 / 3.30 / 3.63 V only. Adding the nearest-corner liveness figure to the
 2 kHz total would give about 443.6 µW, but that mixes corners and is indicative
-only; the real value needs #810.
+only; the real value needs #810 (since supplied: 61.59 µW at this corner,
+479.8 µW whole-block — 2026-12-21 entry below).
 
 Follow-ups, each at `loom:triage`: #810 (liveness-sampler record at the binding
 corner), #811 (buffer versus XOR split), #812 (toggle-based digital activity),
 #813 (entropy cost of a reduced ring supply). Rows 5 and 6 are recorded as "no
 lever". No klayout-tools gap was met, so none is filed.
+
+### 2026-12-21 — whole-block totals reconciled with the measured liveness-sampler term (#1241)
+
+Documents only: no new simulation and no new record; the row, its `missed`
+tag, [DR-0017] (`Proposed`) and [DR-0023] are unchanged. Until this entry the
+README Status tag and the two breakdowns above quoted 748.2 µW (418.2 µW at
+2 kHz). Those are subtotals: they excluded the ring-liveness samplers
+`xsr1`/`xsr2` because no record for them existed at the binding corner. #810
+supplied the record,
+[`2026-11-09-sampler-core-liveness-active-01.md`](../sim/records/2026-11-09-sampler-core-liveness-active-01.md)
+(`ff`/−40 °C/3.63 V, `tran`, deterministic), and `power_rollup.py` has
+carried the term since, so `sim/characterization-analog-summary.md` §1 already
+read 809.8 µW while this section read 748.2 µW. The two now agree; the
+subtotal figures stay where they were dated, labelled as subtotals.
+
+Whole-block active power at the binding corner `ff`/−40 °C/3.63 V. The array,
+sampler and liveness terms are measured there; the digital term is
+MEASURED-at-gate-level at its own worst corner `ff_125C_3v60`/`rc-max`
+([DR-0021]) and rate-scaled from its 1 MHz measurement:
+
+| term | 1 MHz digital clock (historical) | 2 kHz (ratified raw rate) |
+|---|---|---|
+| entropy source (rings, ring buffers, XOR), measured | 393.2 µW | 393.2 µW |
+| sampler (`xsb`, `xsv`), measured | 16.88 µW | 16.82 µW |
+| ring-liveness samplers (`xsr1`, `xsr2`), measured, #810 | 61.65 µW | 61.59 µW |
+| digital section, MEASURED-at-gate-level | 338.1 µW | 8.24 µW |
+| subtotal without `xsr1`/`xsr2` (the figure the entries above quote) | 748.2 µW (149.6 %) | 418.2 µW (83.6 %) |
+| **whole block** | **809.8 µW (162.0 %)** | **479.8 µW (96.0 %)** |
+
+- **Sampler scope.** The liveness term is 39.87 µW of flops plus 21.78 µW of
+  the taps' loading of the array; the loading is the same at both rates and
+  the flops' clock charge is what differs. At the 25 array corners with no
+  liveness record `power_rollup.py`'s totals still exclude the term and are
+  lower bounds; the binding corner is not one of them.
+- **Clock rate.** The 1 MHz column is the historical digital clock the digital
+  term was measured at. The 2 kHz column is DERIVED — rate-scaled arithmetic
+  on that 1 MHz measurement, not a 2 kHz transistor-level run — and is not a
+  verdict on the row. Which clock rate the `< 500 µW` bound is judged at is
+  the open ruling requested on #700; nothing here decides it, and the README
+  tag quotes both.
+- **Idle.** Unchanged by the liveness term (the idle record measures the whole
+  `sampler_core`; `xsr1`/`xsr2` leakage is already inside) and by the clock
+  rate: **2.138 µA** at `ff`/+125 °C/3.63 V, 214 % of the `< 1 µA` row —
+  analog 32.77 nA, digital leakage 2.105 µA. The idle half misses at either
+  rate, so the combined row is `missed` at either.
+
+Reproduced from committed records, with no PDK and no ngspice, each exit 0 on
+this tree: `python3 sim/tools/power_rollup.py --require-digital --check --rate 1e6`
+and `--rate 2000` print the binding-corner totals and the like-for-like
+reconciliation (`748.2 uW -> 809.8 uW`; `418.2 uW -> 479.8 uW`), and
+`python3 sim/tools/active_power_breakdown.py --reconcile` splits the same
+terms by sub-block and reconciles with them at both rates.
 
 
 ## Area
