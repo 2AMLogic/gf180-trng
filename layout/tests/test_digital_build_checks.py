@@ -21,6 +21,7 @@ import contextlib
 import hashlib
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -464,7 +465,8 @@ class RemergeGdsTests(DefFixtureMixin, unittest.TestCase):
 
         return run
 
-    def remerge(self, payload, bbox=(100.0, 50.0)):
+    def remerge(self, payload, bbox=(100.0, 50.0), run=None):
+        run = run or self.fake_klt(payload, bbox)
         pdk = SimpleNamespace(variant="gf180mcuD")
         with mock.patch.multiple(
             build,
@@ -478,7 +480,7 @@ class RemergeGdsTests(DefFixtureMixin, unittest.TestCase):
              mock.patch.object(build, "_klt_identity", return_value=dict(REMERGE_IDENTITY)), \
              mock.patch.object(build, "klt_origin", return_value=None), \
              mock.patch.object(build, "resolve_pdk", return_value=pdk), \
-             mock.patch.object(build, "_run_klt", self.fake_klt(payload, bbox)), \
+             mock.patch.object(build, "_run_klt", run), \
              contextlib.redirect_stdout(io.StringIO()) as out, \
              contextlib.redirect_stderr(io.StringIO()) as err:
             rc = build.remerge_gds()
@@ -570,34 +572,94 @@ class RemergeGdsTests(DefFixtureMixin, unittest.TestCase):
         self.assertEqual(self.gds_path.read_bytes(), b"previous stream")
         self.assertEqual(self.report(), self.placement_report)
 
-    def test_a_drc_that_cannot_run_puts_the_previous_stream_back(self):
+    def failing_klt(self, command, error):
         real = self.fake_klt(self.payload())
 
         def run(args, timeout_s=None):
-            if args[0] == "drc":
-                raise build.FlowError("`klt drc ...` failed: no deck")
+            if args[0] == command:
+                raise error
             return real(args, timeout_s)
 
-        with mock.patch.multiple(
-            build,
-            REPO_ROOT=self.root,
-            DEF_PATH=self.def_path,
-            GDS_PATH=self.gds_path,
-            REPORT_PATH=self.report_path,
-            DRC_REPORT_PATH=self.drc_report_path,
-            REMERGE_WORK_DIR=self.root / "layout" / ".work" / "from-def",
-        ), mock.patch.object(build, "klt_version", return_value="klt 0.10.9"), \
-             mock.patch.object(build, "_klt_identity", return_value=dict(REMERGE_IDENTITY)), \
-             mock.patch.object(build, "klt_origin", return_value=None), \
-             mock.patch.object(build, "resolve_pdk", return_value=SimpleNamespace(variant="gf180mcuD")), \
-             mock.patch.object(build, "_run_klt", run), \
-             contextlib.redirect_stdout(io.StringIO()), \
-             contextlib.redirect_stderr(io.StringIO()) as err:
-            rc = build.remerge_gds()
+        return run
+
+    def file_set(self):
+        return {
+            path: path.read_bytes() if path.is_file() else None
+            for path in (self.gds_path, self.report_path, self.drc_report_path)
+        }
+
+    def test_a_drc_that_fails_leaves_the_starting_file_set(self):
+        errors = (
+            build.FlowError("`klt drc ...` failed: no deck"),
+            subprocess.TimeoutExpired(["klt", "drc"], 1800),
+            OSError("no space left"),
+        )
+        self.drc_report_path.write_text("previous drc report")
+        for error in errors:
+            with self.subTest(error=type(error).__name__):
+                before = self.file_set()
+                rc, _, err = self.remerge(self.payload(), run=self.failing_klt("drc", error))
+                self.assertEqual(rc, build.EXIT_FLOW_FAILURE)
+                self.assertIn("put back", err)
+                self.assertEqual(self.file_set(), before)
+
+    def test_a_failure_with_no_prior_stream_leaves_none(self):
+        self.gds_path.unlink()
+        before = self.file_set()
+        rc, _, _ = self.remerge(
+            self.payload(), run=self.failing_klt("drc", build.FlowError("no deck"))
+        )
         self.assertEqual(rc, build.EXIT_FLOW_FAILURE)
-        self.assertIn("put back", err.getvalue())
-        self.assertEqual(self.gds_path.read_bytes(), b"previous stream")
-        self.assertEqual(self.report(), self.placement_report)
+        self.assertEqual(self.file_set(), before)
+
+    def test_an_interrupted_drc_restores_the_files_and_propagates(self):
+        before = self.file_set()
+        with self.assertRaises(KeyboardInterrupt):
+            self.remerge(self.payload(), run=self.failing_klt("drc", KeyboardInterrupt()))
+        self.assertEqual(self.file_set(), before)
+
+    def test_a_merge_or_extent_call_that_times_out_changes_nothing(self):
+        for command in ("place-and-route", "stats"):
+            with self.subTest(command=command):
+                before = self.file_set()
+                error = subprocess.TimeoutExpired(["klt", command], 1)
+                rc, _, _ = self.remerge(self.payload(), run=self.failing_klt(command, error))
+                self.assertEqual(rc, build.EXIT_FLOW_FAILURE)
+                self.assertEqual(self.file_set(), before)
+
+    def test_an_unreadable_placement_report_is_refused_before_any_write(self):
+        for text in ("{not json", "[]", '{"checks": []}'):
+            with self.subTest(report=text):
+                self.report_path.write_text(text)
+                before = self.file_set()
+                rc, _, err = self.remerge(self.payload())
+                self.assertEqual(rc, build.EXIT_ENVIRONMENT)
+                self.assertIn("place_and_route.json", err)
+                self.assertEqual(self.file_set(), before)
+                self.assertEqual(self.seen_args, [])
+
+    def test_a_def_whose_extent_cannot_be_checked_is_refused(self):
+        self.def_path.write_text(make_def().replace("DIEAREA", "  DIEAREA"))
+        before = self.file_set()
+        rc, _, err = self.remerge(self.payload())
+        self.assertEqual(rc, build.EXIT_FLOW_FAILURE)
+        self.assertIn("not committed", err)
+        self.assertEqual(self.file_set(), before)
+
+    def test_report_records_the_new_stream_path_and_extent(self):
+        self.placement_report["gds_path"] = None
+        self.placement_report["checks"] = {
+            "def": {"status": "kept"},
+            "gds_geometry": {"status": "mismatch"},
+        }
+        self.report_path.write_text(json.dumps(self.placement_report))
+        rc, _, _ = self.remerge(self.payload())
+        self.assertEqual(rc, build.EXIT_OK)
+        report = self.report()
+        self.assertEqual(report["gds_path"], "layout/digital/trng_top.gds")
+        self.assertEqual(report["checks"]["def"], {"status": "kept"})
+        self.assertEqual(report["checks"]["gds_geometry"]["status"], "ok")
+        self.assertEqual(report["checks"]["gds_geometry"]["gds_extent_um"], [100.0, 50.0])
 
     def test_a_tool_error_is_a_recorded_flow_failure(self):
         with mock.patch.multiple(
@@ -661,6 +723,77 @@ class KltIdentityTests(unittest.TestCase):
             self.assertEqual(build._klt_identity(), dict.fromkeys(REMERGE_IDENTITY))
 
 
+def assert_merge_record(case, report, digital_dir):
+    """The `gds_merge` contract both writing modes must meet."""
+    merge = report["gds_merge"]
+    case.assertIn(merge["mode"], ("place-and-route", "from-def"))
+    case.assertEqual(merge["def_path"], "layout/digital/trng_top.def")
+    case.assertEqual(merge["gds_path"], "layout/digital/trng_top.gds")
+    case.assertEqual(report["gds_path"], merge["gds_path"])
+    case.assertEqual(report["checks"]["gds_geometry"]["status"], "ok")
+    case.assertEqual(
+        merge["def_content_hash"],
+        "sha256:" + hashlib.sha256((digital_dir / "trng_top.def").read_bytes()).hexdigest(),
+    )
+    for key in ("klt_version", "klt_git_commit", "klt_reinstall_spec"):
+        case.assertTrue(merge.get(key), f"gds_merge records no {key}")
+    for key in build.MERGE_REPORT_KEYS:
+        with case.subTest(field=key):
+            case.assertEqual(report[key], merge[key])
+
+
+class PlacementMergeRecordTests(DefFixtureMixin, unittest.TestCase):
+    def test_the_placement_runs_own_record_meets_the_committed_contract(self):
+        root = self.tmp / "repo"
+        digital = root / "layout" / "digital"
+        reports = digital / "reports"
+        work = root / "layout" / ".work" / "place-and-route"
+        scratch = root / "scratch"
+        scratch.mkdir(parents=True)
+        digital.mkdir(parents=True)
+        scratch_def = scratch / "trng_top.def"
+        scratch_def.write_text(make_def())
+        scratch_gds = scratch / "trng_top.gds"
+        gdsii.write_gds(
+            str(scratch_gds),
+            "lib",
+            [("trng_top", [gdsii.Rect(1, 0, 0.0, 0.0, 100.0, 50.0)], [])],
+        )
+        # A payload naming only some merge fields, as a placement run may.
+        payload = {
+            "gds_dbu_um": 0.0005,
+            "layer_map": {"resolution": "family", "path": "/pdk/host/gf180.map"},
+            "def_net_names": {"single_pin_markers": 6},
+        }
+
+        def run(args, timeout_s=None):
+            if args[0] == "stats":
+                return {"bbox_um": {"width": 100.0, "height": 50.0}}
+            return {"status": "clean", "deck": "gf180mcu", "violation_count": 0}
+
+        with mock.patch.multiple(
+            build,
+            REPO_ROOT=root,
+            REPORTS_DIR=reports,
+            WORK_DIR=work,
+            DEF_PATH=digital / "trng_top.def",
+            GDS_PATH=digital / "trng_top.gds",
+            PNR_NETLIST_PATH=digital / "trng_top.pnr.v",
+            REPORT_PATH=reports / "place_and_route.json",
+            DRC_REPORT_PATH=reports / "drc.json",
+        ), mock.patch.object(
+            build, "place_and_route", return_value=(payload, scratch_def, scratch_gds, None)
+        ), mock.patch.object(build, "_run_klt", run), \
+             mock.patch.object(build, "_klt_identity", return_value=dict(REMERGE_IDENTITY)), \
+             mock.patch.object(build, "klt_version", return_value="klt 0.10.9"), \
+             mock.patch.object(build, "klt_origin", return_value=None), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(build.build(), build.EXIT_OK)
+        report = json.loads((reports / "place_and_route.json").read_text())
+        self.assertEqual(report["gds_merge"]["mode"], "place-and-route")
+        assert_merge_record(self, report, digital)
+
+
 class CommittedGdsMergeRecordTests(unittest.TestCase):
     """`reports/place_and_route.json` must say which run merged the committed
     `trng_top.gds`, and that record must describe this tree."""
@@ -670,23 +803,8 @@ class CommittedGdsMergeRecordTests(unittest.TestCase):
         cls.report = json.loads((DIGITAL_DIR / "reports" / "place_and_route.json").read_text())
         cls.merge = cls.report["gds_merge"]
 
-    def test_the_record_names_a_known_mode_and_its_def(self):
-        self.assertIn(self.merge["mode"], ("place-and-route", "from-def"))
-        self.assertEqual(self.merge["def_path"], "layout/digital/trng_top.def")
-        self.assertEqual(self.merge["gds_path"], "layout/digital/trng_top.gds")
-        self.assertEqual(
-            self.merge["def_content_hash"],
-            "sha256:" + hashlib.sha256((DIGITAL_DIR / "trng_top.def").read_bytes()).hexdigest(),
-        )
-
-    def test_the_record_names_the_build_that_merged(self):
-        for key in ("klt_version", "klt_git_commit", "klt_reinstall_spec"):
-            self.assertTrue(self.merge.get(key), f"gds_merge records no {key}")
-
-    def test_top_level_merge_fields_agree_with_the_record(self):
-        for key in build.MERGE_REPORT_KEYS:
-            with self.subTest(field=key):
-                self.assertEqual(self.report[key], self.merge[key])
+    def test_the_committed_record_meets_the_merge_contract(self):
+        assert_merge_record(self, self.report, DIGITAL_DIR)
 
     def test_a_remerge_leaves_the_placement_runs_own_record_alone(self):
         if self.merge["mode"] != "from-def":

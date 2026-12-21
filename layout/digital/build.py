@@ -1057,14 +1057,16 @@ def build() -> int:
     if DEF_PATH in written and GDS_PATH in written:
         # The placement run merged its own DEF; say so where a re-merge
         # (`remerge_gds()`) would otherwise be read from.
-        report["gds_merge"] = {
+        merge = {
             "mode": "place-and-route",
             **_klt_identity(),
-            "def_path": report["def_path"],
+            **_merge_committed_view(payload),
+            # No `from_def` block on a placement run: it merged this DEF.
             "def_content_hash": _sha256(DEF_PATH),
-            "gds_path": report["gds_path"],
-            "gds_dbu_um": payload.get("gds_dbu_um"),
         }
+        for key in (*MERGE_REPORT_KEYS, "gds_dbu_um"):
+            report[key] = merge[key]
+        report["gds_merge"] = merge
     report["checks"] = checks
     report["drc"] = drc
     REPORT_PATH.write_text(json.dumps(report, indent=2) + "\n")
@@ -1229,6 +1231,15 @@ def drc_only() -> int:
     return EXIT_OK
 
 
+def _restore_files(snapshot: dict[Path, bytes | None]) -> None:
+    """Put each file of `snapshot` back; None means it did not exist."""
+    for path, content in snapshot.items():
+        if content is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_bytes(content)
+
+
 def remerge_gds() -> int:
     """Re-run only the DEF->GDS merge on the **already-committed** routed
     `trng_top.def`, with the `klt` on PATH, and replace `trng_top.gds`.
@@ -1254,20 +1265,22 @@ def remerge_gds() -> int:
     routing -- placement, pins, every wire -- is the committed DEF's and only
     the merged stream is re-derived.
 
-    What it guards, before anything committed is replaced. The tool reports
-    the content hash of the DEF it merged; it must equal the committed DEF's
-    own, or the run is refused (a re-merge of some other routing is not this
-    stream's evidence). The merged stream must then pass the same
-    DEF-versus-GDS geometry check `build()` applies. Only then is
-    `trng_top.gds` replaced, `klt drc` re-run over it and `reports/drc.json`
-    rewritten; a DRC that cannot run puts the previous stream back, so the
-    tree is never left with a new GDS and the old report.
+    What it guards, before anything committed is replaced. The placement
+    report must parse. The tool reports the content hash of the DEF it
+    merged; it must equal the committed DEF's own, or the run is refused (a
+    re-merge of some other routing is not this stream's evidence). The merged
+    stream must then pass the DEF-versus-GDS geometry check `build()`
+    applies; a check that had to be skipped is refused too. Only then is
+    `trng_top.gds` replaced, `klt drc` re-run over it and the two reports
+    rewritten. Any failure from that point on (an error, a timeout, an
+    interrupt) restores all three files to their starting state, removing
+    any that did not exist.
 
     What it may and may not be used for. `reports/place_and_route.json`
     keeps every figure of the placement run it already recorded -- slacks,
-    stage, the `checks` block, `provenance` -- because the routing they
-    describe has not moved. Its merge fields (`MERGE_REPORT_KEYS`) follow the
-    re-merge, and the `gds_merge` block names the release that merged the
+    stage, `checks`, `provenance` -- because the routing they describe has
+    not moved. Its merge fields (`MERGE_REPORT_KEYS`), `gds_path` and
+    `checks.gds_geometry` follow the re-merge, and the `gds_merge` block names the release that merged the
     committed stream, the DEF it merged and that DEF's hash. Everything else
     derived from the GDS bytes -- `lvs.py`, `tap_distance.py --write`, the
     supply ERC, the floorplan composition -- reads the new stream and is
@@ -1297,6 +1310,19 @@ def remerge_gds() -> int:
     if missing:
         print(f"ERROR  {'; '.join(missing)}", file=sys.stderr)
         return EXIT_ENVIRONMENT
+    try:
+        report = json.loads(REPORT_PATH.read_text())
+    except (OSError, ValueError) as exc:
+        report, problem = None, str(exc)
+    else:
+        problem = "not a JSON object with an object `checks` block"
+    if not isinstance(report, dict) or not isinstance(report.get("checks", {}), dict):
+        print(
+            f"ERROR  cannot use {REPORT_PATH.relative_to(REPO_ROOT)}: {problem} "
+            "-- nothing committed",
+            file=sys.stderr,
+        )
+        return EXIT_ENVIRONMENT
 
     if REMERGE_WORK_DIR.exists():
         shutil.rmtree(REMERGE_WORK_DIR)
@@ -1314,7 +1340,7 @@ def remerge_gds() -> int:
         args += ["--pdk", pdk.variant]
     try:
         payload = _run_klt(args, timeout_s=1800)
-    except FlowError as exc:
+    except (FlowError, subprocess.TimeoutExpired, OSError) as exc:
         print(f"FAILED  {exc}", file=sys.stderr)
         return EXIT_FLOW_FAILURE
 
@@ -1340,39 +1366,58 @@ def remerge_gds() -> int:
         )
         return EXIT_FLOW_FAILURE
 
-    geometry = _gds_geometry_check(merged, _def_summary(DEF_PATH))
-    if geometry["status"] == "mismatch":
+    try:
+        geometry = _gds_geometry_check(merged, _def_summary(DEF_PATH))
+    except (FlowError, subprocess.TimeoutExpired, OSError) as exc:
+        print(f"FAILED  extent check of the re-merged stream: {exc}", file=sys.stderr)
+        return EXIT_FLOW_FAILURE
+    if geometry["status"] != "ok":
+        detail = geometry.get("reason") or (
+            "it does not match the DEF's own DIEAREA (ratio "
+            f"{geometry.get('gds_over_def_ratio')})"
+        )
         print(
-            "FAILED  the re-merged stream does not match the DEF's own "
-            f"DIEAREA (ratio {geometry['gds_over_def_ratio']}) -- not committed",
+            f"FAILED  the re-merged stream failed the extent check: {detail} "
+            "-- not committed",
             file=sys.stderr,
         )
         return EXIT_FLOW_FAILURE
 
-    previous = GDS_PATH.read_bytes() if GDS_PATH.is_file() else None
-    GDS_PATH.write_bytes(normalise_gds(merged.read_bytes()))
+    snapshot = {
+        path: path.read_bytes() if path.is_file() else None
+        for path in (GDS_PATH, DRC_REPORT_PATH, REPORT_PATH)
+    }
     try:
+        GDS_PATH.write_bytes(normalise_gds(merged.read_bytes()))
         drc_payload = run_drc(GDS_PATH)
-    except FlowError as exc:
-        if previous is not None:
-            GDS_PATH.write_bytes(previous)
-        print(f"FAILED  klt drc over the re-merged stream: {exc}", file=sys.stderr)
-        print("       the previous trng_top.gds was put back", file=sys.stderr)
-        return EXIT_FLOW_FAILURE
-
-    DRC_REPORT_PATH.write_text(
-        json.dumps(_drc_committed_view(drc_payload), indent=2) + "\n"
-    )
-    drc = _drc_summary(drc_payload)
-
-    report = json.loads(REPORT_PATH.read_text())
-    merge = {"mode": "from-def", **_klt_identity(), **_merge_committed_view(payload)}
-    for key in MERGE_REPORT_KEYS:
-        report[key] = merge[key]
-    report["gds_dbu_um"] = merge["gds_dbu_um"]
-    report["gds_merge"] = merge
-    report["drc"] = drc
-    REPORT_PATH.write_text(json.dumps(report, indent=2) + "\n")
+        drc = _drc_summary(drc_payload)
+        merge = {
+            "mode": "from-def",
+            **_klt_identity(),
+            **_merge_committed_view(payload),
+        }
+        for key in (*MERGE_REPORT_KEYS, "gds_dbu_um", "gds_path"):
+            report[key] = merge[key]
+        report["checks"] = {**report.get("checks", {}), "gds_geometry": geometry}
+        report["gds_merge"] = merge
+        report["drc"] = drc
+        DRC_REPORT_PATH.write_text(
+            json.dumps(_drc_committed_view(drc_payload), indent=2) + "\n"
+        )
+        REPORT_PATH.write_text(json.dumps(report, indent=2) + "\n")
+    except BaseException as exc:
+        _restore_files(snapshot)
+        print(
+            "FAILED  publishing the re-merged stream: "
+            f"{type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+        print(
+            "       the starting GDS and reports were put back", file=sys.stderr
+        )
+        if isinstance(exc, (FlowError, subprocess.TimeoutExpired, OSError)):
+            return EXIT_FLOW_FAILURE
+        raise
 
     origin = klt_origin()
     commit = (origin or {}).get("commit")
