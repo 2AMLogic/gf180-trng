@@ -627,6 +627,22 @@ class RemergeGdsTests(DefFixtureMixin, unittest.TestCase):
         self.assertEqual(self.file_set(), before)
         self.assertEqual(self.seen_args, [])
 
+        shallow = self.tmp / "shallow"
+        git("clone", "--depth=1", self.root.as_uri(), str(shallow))
+        paths = {
+            "REPO_ROOT": shallow,
+            "DEF_PATH": shallow / self.def_path.relative_to(self.root),
+            "REPORT_PATH": shallow / self.report_path.relative_to(self.root),
+        }
+        with mock.patch.multiple(build, **paths):
+            current_def = build.DEF_PATH
+            def_hash = build._sha256(current_def)
+            summary = build._def_summary(current_def)
+            problem = build._placement_def_problem(self.placement_report, def_hash, summary)
+            self.assertIn("git fetch --unshallow", problem or "")
+            pinned = {"checks": {"def": {**summary, "content_hash": def_hash}}}
+            self.assertIsNone(build._placement_def_problem(pinned, def_hash, summary))
+
     def test_a_report_with_no_placement_identity_is_refused(self):
         del self.placement_report["checks"]
         self.report_path.write_text(json.dumps(self.placement_report))
@@ -819,16 +835,18 @@ def assert_merge_record(case, report, digital_dir):
 
 
 class PlacementMergeRecordTests(DefFixtureMixin, unittest.TestCase):
-    def run_placement(self, def_text):
+    def run_placement(self, def_text, *, drc_error=None):
         root = self.tmp / "repo"
         digital = root / "layout" / "digital"
         reports = digital / "reports"
         work = root / "layout" / ".work" / "place-and-route"
         scratch = root / "scratch"
-        scratch.mkdir(parents=True)
-        digital.mkdir(parents=True)
+        scratch.mkdir(parents=True, exist_ok=True)
+        digital.mkdir(parents=True, exist_ok=True)
         scratch_def = scratch / "trng_top.def"
         scratch_def.write_text(def_text)
+        scratch_netlist = scratch / "trng_top.pnr.v"
+        scratch_netlist.write_text(f"// DEF: {build._sha256(scratch_def)}\n")
         scratch_gds = scratch / "trng_top.gds"
         gdsii.write_gds(
             str(scratch_gds),
@@ -845,6 +863,8 @@ class PlacementMergeRecordTests(DefFixtureMixin, unittest.TestCase):
         def run(args, timeout_s=None):
             if args[0] == "stats":
                 return {"bbox_um": {"width": 100.0, "height": 50.0}}
+            if drc_error is not None:
+                raise drc_error
             return {"status": "clean", "deck": "gf180mcu", "violation_count": 0}
 
         with mock.patch.multiple(
@@ -858,13 +878,16 @@ class PlacementMergeRecordTests(DefFixtureMixin, unittest.TestCase):
             REPORT_PATH=reports / "place_and_route.json",
             DRC_REPORT_PATH=reports / "drc.json",
         ), mock.patch.object(
-            build, "place_and_route", return_value=(payload, scratch_def, scratch_gds, None)
+            build, "place_and_route",
+            return_value=(payload, scratch_def, scratch_gds, scratch_netlist),
         ), mock.patch.object(build, "_run_klt", run), \
              mock.patch.object(build, "_klt_identity", return_value=dict(REMERGE_IDENTITY)), \
              mock.patch.object(build, "klt_version", return_value="klt 0.10.9"), \
              mock.patch.object(build, "klt_origin", return_value=None), \
-             contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(build.build(), build.EXIT_OK)
+             contextlib.redirect_stdout(io.StringIO()), \
+             contextlib.redirect_stderr(io.StringIO()):
+            expected = build.EXIT_OK if drc_error is None else build.EXIT_FLOW_FAILURE
+            self.assertEqual(build.build(), expected)
         return digital, json.loads((reports / "place_and_route.json").read_text())
 
     def test_the_placement_runs_own_record_meets_the_committed_contract(self):
@@ -873,8 +896,16 @@ class PlacementMergeRecordTests(DefFixtureMixin, unittest.TestCase):
         assert_merge_record(self, report, digital)
 
     def test_skipped_extent_publishes_only_the_placement(self):
-        digital, report = self.run_placement(make_def().replace("DIEAREA", "  DIEAREA"))
+        digital, prior = self.run_placement(make_def())
+        self.assertTrue((digital / "trng_top.gds").is_file())
+        self.assertTrue((digital / "reports" / "drc.json").is_file())
+        netlist = digital / "trng_top.pnr.v"
+        old_netlist = netlist.read_bytes()
+        new_def = make_def(components=(("u1", INV),)).replace("DIEAREA", "  DIEAREA")
+        digital, report = self.run_placement(new_def)
         self.assertEqual(report["checks"]["gds_geometry"]["status"], "skipped")
+        self.assertNotEqual(report["checks"]["def"], prior["checks"]["def"])
+        self.assertNotEqual(netlist.read_bytes(), old_netlist)
         self.assertIsNone(report["gds_path"])
         self.assertIsNone(report["drc"])
         self.assertNotIn("gds_merge", report)
@@ -883,6 +914,25 @@ class PlacementMergeRecordTests(DefFixtureMixin, unittest.TestCase):
         self.assertEqual(
             report["checks"]["def"]["content_hash"], build._sha256(digital / "trng_top.def")
         )
+        with mock.patch.multiple(
+            build, REPO_ROOT=self.tmp / "repo", GDS_PATH=digital / "trng_top.gds",
+        ), mock.patch.object(build, "run_drc") as run_drc, \
+             contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(build.drc_only(), build.EXIT_ENVIRONMENT)
+        run_drc.assert_not_called()
+
+    def test_failed_drc_restores_the_prior_placement(self):
+        digital, _ = self.run_placement(make_def())
+        before = {
+            path: path.read_bytes() for path in digital.rglob("*") if path.is_file()
+        }
+        self.run_placement(
+            make_def(components=(("u1", INV),)), drc_error=build.FlowError("no deck")
+        )
+        after = {
+            path: path.read_bytes() for path in digital.rglob("*") if path.is_file()
+        }
+        self.assertEqual(after, before)
 
 
 class CommittedGdsMergeRecordTests(unittest.TestCase):

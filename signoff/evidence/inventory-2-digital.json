@@ -29,7 +29,7 @@
     },
     {
       "path": "layout/digital/build.py",
-      "sha256": "sha256:9bb902bf2d86780ae48727b3f89d407c14709842f077e65a4122c6286e70ca76"
+      "sha256": "sha256:99b5cabd62dc9437bbd23ba95ca8144ddf28e19eb9ff980d1a8e3f6b89fd570a"
     },
     {
       "path": "layout/digital/trng_top.def",

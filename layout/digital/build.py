@@ -19,7 +19,8 @@ than only handling the success path.
 What is committed, and what is gated behind a check
 -------------------------------------------------
 `klt place-and-route` returns three artefacts. This script commits all three,
-the third only when `_gds_geometry_check` below passes:
+the third only when `_gds_geometry_check` below passes. A partial placement
+without a verified stream clears any GDS and DRC report from the previous run.
 
 - **`trng_top.def`** -- the routed DEF, OpenROAD's own output, carrying both
   signal routing and (since #171) a `SPECIALNETS` power grid. Committed.
@@ -109,6 +110,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -964,10 +966,35 @@ def build() -> int:
         )
         return EXIT_FLOW_FAILURE
 
+    snapshot = _snapshot_files(
+        DEF_PATH, PNR_NETLIST_PATH, GDS_PATH, DRC_REPORT_PATH, REPORT_PATH
+    )
+    try:
+        return _publish_placement(payload, def_path, gds_path, verilog_path)
+    except BaseException as exc:
+        _restore_files(snapshot)
+        if isinstance(exc, (FlowError, subprocess.TimeoutExpired, OSError)):
+            print(f"FAILED  publishing the placement: {exc}", file=sys.stderr)
+            print("       the starting placement files were put back", file=sys.stderr)
+            return EXIT_FLOW_FAILURE
+        raise
+
+
+def _publish_placement(
+    payload: dict,
+    def_path: Path | None,
+    gds_path: Path | None,
+    verilog_path: Path | None,
+) -> int:
     report = _committed_view(payload)
     checks: dict = {}
     written: list[Path] = []
     warnings: list[str] = []
+
+    # Floorplan composition and --drc-only consume the fixed GDS path. Clear
+    # the old stream and evidence before publishing a different placement.
+    GDS_PATH.unlink(missing_ok=True)
+    DRC_REPORT_PATH.unlink(missing_ok=True)
 
     # The as-built netlist lands first: `_component_check` compares the DEF
     # against it, so it has to be on disk before the DEF's own checks run.
@@ -976,6 +1003,7 @@ def build() -> int:
         written.append(PNR_NETLIST_PATH)
         report["verilog_path"] = str(PNR_NETLIST_PATH.relative_to(REPO_ROOT))
     else:
+        PNR_NETLIST_PATH.unlink(missing_ok=True)
         report["verilog_path"] = None
 
     if def_path is not None and def_path.is_file():
@@ -1010,6 +1038,7 @@ def build() -> int:
                 "built no power delivery network (#171)"
             )
     else:
+        DEF_PATH.unlink(missing_ok=True)
         def_summary = {}
         checks["def"] = {"status": "skipped", "reason": "no DEF returned"}
         checks["components"] = {"status": "skipped", "reason": "no DEF returned"}
@@ -1228,6 +1257,10 @@ def drc_only() -> int:
     return EXIT_OK
 
 
+def _snapshot_files(*paths: Path) -> dict[Path, bytes | None]:
+    return {path: path.read_bytes() if path.is_file() else None for path in paths}
+
+
 def _restore_files(snapshot: dict[Path, bytes | None]) -> None:
     """Put each file of `snapshot` back; None means it did not exist."""
     for path, content in snapshot.items():
@@ -1262,7 +1295,21 @@ def _placement_def_problem(report: dict, def_hash: str, summary: dict) -> str | 
         return subprocess.check_output(["git", *args], cwd=REPO_ROOT, stderr=subprocess.PIPE)
 
     try:
-        revision = git("rev-list", "-1", "HEAD", "--", report_path).decode("ascii").strip()
+        # Git can report a shallow boundary as a change to every path in its tree.
+        shallow_name = git("rev-parse", "--git-path", "shallow").rstrip(b"\n")
+        shallow_path = REPO_ROOT / os.fsdecode(shallow_name)
+        try:
+            shallow_commits = shallow_path.read_bytes().splitlines()
+        except FileNotFoundError:
+            shallow_commits = []
+        candidate = git("rev-list", "-1", "HEAD", "--", report_path).strip()
+        if candidate in shallow_commits:
+            return (
+                "cannot verify the unpinned placement report at a shallow Git boundary; "
+                "run `git fetch --unshallow` or deepen the clone until the report's "
+                "placement commit and its parent history are available"
+            )
+        revision = candidate.decode("ascii")
         if not revision or git("cat-file", "blob", f"{revision}:{report_path}") != REPORT_PATH.read_bytes():
             return "cannot identify the committed placement revision for this unpinned report"
         old_def = git("cat-file", "blob", f"{revision}:{def_path}")
@@ -1428,10 +1475,7 @@ def remerge_gds() -> int:
         )
         return EXIT_FLOW_FAILURE
 
-    snapshot = {
-        path: path.read_bytes() if path.is_file() else None
-        for path in (GDS_PATH, DRC_REPORT_PATH, REPORT_PATH)
-    }
+    snapshot = _snapshot_files(GDS_PATH, DRC_REPORT_PATH, REPORT_PATH)
     try:
         GDS_PATH.write_bytes(normalise_gds(merged.read_bytes()))
         drc_payload = run_drc(GDS_PATH)
