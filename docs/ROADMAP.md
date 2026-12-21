@@ -17,7 +17,7 @@ silicon over temperature. The block is on the first rung. Nothing has been fabri
 ([`spec/ratification-2026-07-31-target-spec.md`](../spec/ratification-2026-07-31-target-spec.md)),
 amended only through [`spec/decision-records/`](../spec/decision-records/). README row tags today:
 
-- `missed`: **Power** (active 748.2 µW against < 500 µW; idle 2.138 µA against < 1 µA) and **Area**
+- `missed`: **Power** (active 753.7 µW against < 500 µW; idle 2.272 µA against < 1 µA) and **Area**
   (172 828.6 µm² against < 0.05 mm²). Tracker: #700.
 - `unmeasured`: **Raw rate** (a derived target) and **Raw min-entropy per bit** (owed to measured
   silicon, DR-0004). Every other row is `specified` or `derived from target`.

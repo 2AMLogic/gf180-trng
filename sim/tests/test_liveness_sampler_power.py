@@ -320,18 +320,18 @@ NOTE_RUNS = {
 
 #: (snippet in the note, rollup run, regex over that run's stdout)
 NOTE_QUOTED = [
-    ("338.1 µW at `ff_125C_3v60`/`rc-max`", "historical",
-     r"digital \(MEASURED-at-gate-level\): 338\.1 uW\s+\S+\s+\[ff_125C_3v60/rc-max,"),
-    ("530.7 µW without the samplers, **556.1 µW with them**", "historical",
-     r"tt/27/3\.30\s+without xsr1/xsr2\s+530\.7 uW -> with\s+556\.1 uW"),
+    ("343.6 µW at `ff_125C_3v60`/`rc-max`", "historical",
+     r"digital \(MEASURED-at-gate-level\): 343\.6 uW\s+\S+\s+\[ff_125C_3v60/rc-max,"),
+    ("536.2 µW without the samplers, **561.6 µW with them**", "historical",
+     r"tt/27/3\.30\s+without xsr1/xsr2\s+536\.2 uW -> with\s+561\.6 uW"),
     ("5.1 % of the row's budget", "historical",
      r"tt/27/3\.30\s+without xsr1/xsr2[^;]*; 5\.1% of the row\)"),
-    ("748.2 µW without the samplers, **809.8 µW with them**", "historical",
-     r"ff/-40/3\.63\s+without xsr1/xsr2\s+748\.2 uW -> with\s+809\.8 uW"),
-    ("(162.0 % of the row at the", "historical",
-     r"Worst active corner: ff/-40/3\.63\s*-> 809\.8 uW\s*= 162\.0%"),
-    ("479.8 µW, 96.0 %, at the ratified 2 kHz", "current",
-     r"Worst active corner: ff/-40/3\.63\s*-> 479\.8 uW\s*= 96\.0%"),
+    ("753.7 µW without the samplers, **815.3 µW with them**", "historical",
+     r"ff/-40/3\.63\s+without xsr1/xsr2\s+753\.7 uW -> with\s+815\.3 uW"),
+    ("(163.1 % of the row at the", "historical",
+     r"Worst active corner: ff/-40/3\.63\s*-> 815\.3 uW\s*= 163\.1%"),
+    ("480.3 µW, 96.1 %, at the ratified 2 kHz", "current",
+     r"Worst active corner: ff/-40/3\.63\s*-> 480\.3 uW\s*= 96\.1%"),
 ]
 
 
@@ -345,7 +345,7 @@ class NoteQuotesTheRollup(unittest.TestCase):
     The note is an ordinary summary, not evidence, but its "What was measured"
     section quotes ``power_rollup.py``'s like-for-like totals for both measured
     corners. Those totals carry the digital term, which moves with every
-    digital rebuild (#709, #866) while the liveness term does not, and nothing
+    digital rebuild (#709, #866, #717) while the liveness term does not, and nothing
     re-read the note when it moved: the first point's comparison went stale
     twice unnoticed (#1196).
     """

@@ -172,10 +172,11 @@ class BreakdownTests(unittest.TestCase):
         a rebuild that moves it has to move the documents quoting it too.
         749.4 uW was #293's build; #866 re-ran the digital chain under the
         toolchain `.github/workflows/pdk-nightly.yml` installs and it is
-        748.2 uW."""
+        748.2 uW; #717 re-placed the digital section at a 30 um tapcell
+        pitch and #718 re-timed it, and it is 753.7 uW."""
         bd = apb.breakdown(1e6)
         live = sum(w for label, w, _ in bd["rows"] if label == apb.LIVENESS_ROW)
-        self.assertAlmostEqual((bd["total"] - live) * 1e6, 748.2, delta=0.1)
+        self.assertAlmostEqual((bd["total"] - live) * 1e6, 753.7, delta=0.1)
 
     def test_measured_liveness_row_is_in_the_total(self):
         for rate in apb.DEFAULT_RATES:
@@ -191,7 +192,7 @@ class BreakdownTests(unittest.TestCase):
         bd = apb.breakdown(1e6, lives={})
         self.assertFalse([r for r in bd["rows"] if r[0] == apb.LIVENESS_ROW])
         self.assertIsNone(bd["liveness"])
-        self.assertAlmostEqual(bd["total"] * 1e6, 748.2, delta=0.1)
+        self.assertAlmostEqual(bd["total"] * 1e6, 753.7, delta=0.1)
 
     def test_digital_scaling_exact_at_measurement_rate(self):
         rec = pr.load(apb.BY_BLOCK_GLOB)[-1]

@@ -67,28 +67,28 @@ QUOTED = [
     ("entropy source **393.2 µW**", "power", r"entropy source \(measured\)\s*:\s*393\.2 uW"),
     ("sampler **16.88 µW**", "power", r"\| ff/-40/3\.63\s*\|[^|]*\|[^|]*\|\s*16\.88 uW"),
     ("**471.7 µW = 94.3 %**", "power_analog", r"Worst active corner: ff/-40/3\.63\s*-> 471\.7 uW\s*= 94\.3%"),
-    ("**809.8 µW = 162.0 %**", "power", r"Worst active corner: ff/-40/3\.63\s*-> 809\.8 uW\s*= 162\.0%"),
+    ("**815.3 µW = 163.1 %**", "power", r"Worst active corner: ff/-40/3\.63\s*-> 815\.3 uW\s*= 163\.1%"),
     ("**61.65 µW** (39.87 µW of flops plus 21.78 µW of array loading)", "power",
-     r"ff/-40/3\.63\s+without xsr1/xsr2\s+748\.2 uW -> with\s+809\.8 uW\s+"
+     r"ff/-40/3\.63\s+without xsr1/xsr2\s+753\.7 uW -> with\s+815\.3 uW\s+"
      r"\(\+61\.65 uW = flops 39\.87 uW \+ array loading 21\.78 uW"),
-    ("digital term is 338.1 µW", "power", r"digital \(MEASURED-at-gate-level\): 338\.1 uW"),
+    ("digital term is 343.6 µW", "power", r"digital \(MEASURED-at-gate-level\): 343\.6 uW"),
     ("`ff_125C_3v60`/`rc-max`", "power", r"active binds ff_125C_3v60/rc-max"),
     ("106.8 µW headroom", "power", r"headroom left by the entropy source: 106\.8 uW"),
     # Power, idle
     ("**32.77 nA**", "power", r"analog, whole sampler_core \(measured\):\s*32\.77 nA"),
-    ("**2.138 µA = 214 %**", "power", r"Worst idle corner: ff/125/3\.63\s*-> 2\.138 uA\s*= 214%"),
-    ("digital leakage at 2.105 µA", "power", r"digital leakage \(MEASURED-at-gate-level\): 2\.105 uA"),
+    ("**2.272 µA = 227 %**", "power", r"Worst idle corner: ff/125/3\.63\s*-> 2\.272 uA\s*= 227%"),
+    ("digital leakage at 2.239 µA", "power", r"digital leakage \(MEASURED-at-gate-level\): 2\.239 uA"),
     # Current ratified rate (2 kbps), DERIVED -- section 1.1 of the summary
-    ("measurement (338.1 µW)", "power_current",
-     r"rate-scaled from 338\.1 uW @ 1 MHz"),
-    ("**8.24 µW** at 2 kbps", "power_current", r"digital \(MEASURED-at-gate-level\): 8\.24 uW"),
-    ("**479.8 µW = 96.0 %**", "power_current",
-     r"Worst active corner: ff/-40/3\.63\s*-> 479\.8 uW\s*= 96\.0%"),
+    ("measurement (343.6 µW)", "power_current",
+     r"rate-scaled from 343\.6 uW @ 1 MHz"),
+    ("**8.73 µW** at 2 kbps", "power_current", r"digital \(MEASURED-at-gate-level\): 8\.73\d* uW"),
+    ("**480.3 µW = 96.1 %**", "power_current",
+     r"Worst active corner: ff/-40/3\.63\s*-> 480\.3 uW\s*= 96\.1%"),
     ("**61.59 µW**: 39.81 µW of", "power_current",
-     r"ff/-40/3\.63\s+without xsr1/xsr2\s+418\.2 uW -> with\s+479\.8 uW\s+"
+     r"ff/-40/3\.63\s+without xsr1/xsr2\s+418\.7 uW -> with\s+480\.3 uW\s+"
      r"\(\+61\.59 uW = flops 39\.81 uW \+ array loading 21\.78 uW"),
-    ("**2.138 µA = 214 %**", "power_current",
-     r"Worst idle corner: ff/125/3\.63\s*-> 2\.138 uA\s*= 214%"),
+    ("**2.272 µA = 227 %**", "power_current",
+     r"Worst idle corner: ff/125/3\.63\s*-> 2\.272 uA\s*= 227%"),
     ("**640.5 ms** at 2 kbps", "ttfv_current", r"TIME-TO-FIRST-VALID\s*: 640\.5 ms"),
     # Time-to-first-valid and the rate-binding period
     ("**1.281 ms**, binding at `ss`/125 °C/2.97 V", "ttfv", r"Binding corner \(longest total\): ss/125/2\.97"),

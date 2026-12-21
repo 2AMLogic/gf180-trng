@@ -254,7 +254,7 @@ prices the cuts of one id as n parallel cuts at their centroid.
    "sha256": "ce595d39ddbe154a66d704c1253c78882a89f51917028ec93b1d3bfd320524c8"
   },
   "layout/floorplan/reports/compose.json": {
-   "sha256": "777fd20d6eea30cc5f4e2ddc9aae64309b2872674f5e77375efc9fbec4ff17ba"
+   "sha256": "a4b044bbaa935acf10a57c425a0861298072c3fe05c9ff2cfba4e5df8a4e00bf"
   },
   "layout/floorplan/reports/interregion.json": {
    "sha256": "baf7e5f7908107100760216858fd62237f010a4477818648bdec06488ee58c3d"
