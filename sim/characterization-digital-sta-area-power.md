@@ -598,16 +598,14 @@ New record families `sim/records/2026-12-21-digital-sta-power-01..15` and
 this DEF (`e09f4ec0fe0a`). `run_sta.py --klt-sta` agrees with the fifteen
 records to 0.00005 ns against the 0.001 ns tolerance.
 
-**The post-route functional record is not re-minted on this placement.**
-`run_demo.py` runs the as-built netlist under `klt functional-verification`
-with the SDF back-annotated, and the tagged klt 0.10.9 refuses that run
-before the build: the SDF gives `xnor3_1`'s three input-to-output arcs only
-as COND entries Icarus discards, so they would simulate at zero delay in a
-run reported as annotated. The build that minted `2026-12-07-trng-top-post-route-01`
-had no such check, so the earlier records carried that gap unstated. [#1236]
-tracks the SDF generator fix and the re-mint; until it lands the item 7
-functional evidence is the 2026-12-07 record and describes the #866
-placement.
+**Post-route functional verification on the 30 µm placement.** The
+[placement run](records/2026-12-21-trng-top-post-route-02.md) used the routed
+netlist and its regenerated SDF at `ss_125C_3v00`. The [#1236] correction
+supplies unconditional delays for the three input-to-output arcs on each of
+four `xnor3_1` instances. All eight scenarios passed in both RTL and gate
+simulation. The five functional scenarios matched cycle for cycle across
+3,197 cycles. The gate-level register walk recorded five mismatches at the
+4 ns sample and zero at 8 ns. Signoff item 7 cites this run.
 
 ---
 
@@ -1570,7 +1568,7 @@ with 708 flops, including 512 without reset for its two 8×32-bit FIFOs. Its
 gate and RTL output traces matched over the 3197 suite cycles, with zero
 sampled cycles showing an unresolved output. [August 17 record](records/2026-08-17-trng-top-post-route-01.md)
 
-**December 21 depth-2 build.** The instantiated interface has two 2×32-bit
+**December 21 depth-2 build before the 30 µm placement.** The instantiated interface has two 2×32-bit
 FIFOs. Its pinned netlist contains 319 flops (159 `dffq_1`, 158 `dffrnq_1`,
 and 2 `dffsnq_1`). Under the corrected SDF of [#1236], the gate and RTL
 output traces again matched across all 3197 suite cycles, and the gate leg
@@ -1696,7 +1694,6 @@ but no longer describe `layout/digital/`'s current artefacts (§1, [#183]).
 [DR-0025]: ../spec/decision-records/DR-0025-full-chip-pex-scope.md
 [#315]: https://github.com/2AMLogic/gf180-trng/issues/315
 [#456]: https://github.com/2AMLogic/gf180-trng/issues/456
-[#1236]: https://github.com/2AMLogic/gf180-trng/issues/1236
 [DR-0027]: ../spec/decision-records/DR-0027-digital-facing-trunk-estimates-follow-the-regenerated-geometry.md
 [DR-0028]: ../spec/decision-records/DR-0028-top-edge-legs-are-priced-in-the-sta-interface-load.md
 [DR-0034]: ../spec/decision-records/DR-0034-digital-facing-trunk-estimates-follow-the-stacked-floorplan.md

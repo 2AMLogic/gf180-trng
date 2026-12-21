@@ -1,27 +1,27 @@
 {
   "schema": "gf180-trng/item7-publication/1",
-  "record": "sim/records/2026-12-21-trng-top-post-route-01.md",
-  "raw_dir": "sim/records/raw/2026-12-21-trng-top-post-route-01",
+  "record": "sim/records/2026-12-21-trng-top-post-route-02.md",
+  "raw_dir": "sim/records/raw/2026-12-21-trng-top-post-route-02",
   "raw_sha256": {
-    "environment.json": "sha256:767f55a6a69128a1641ff4cdf63b02744188d7c98298642ca56a85ec8d7b258d",
-    "gate_comparison.json": "sha256:b42354d574cad43d17a06010eddac8d19c9c35c6cf3f9583cf6b5d3dc64a6c9a",
-    "gate_klt_response.json": "sha256:bca14637989f34dd8ba47f23625d60eb495d373fc8234b20e1f14639d1b5ac15",
-    "gate_request.json": "sha256:4cb9213477c53250e1c1e87c00cc087b63e891fde9f300750c8d3d845c87ad14",
-    "gate_transcript_digest.json": "sha256:b879586ca95862c53539962dc8e57f5f89f6c65f82770186e32edaaf20fe3b30",
-    "rtl_comparison.json": "sha256:ea7e90cc0969da0d7eb4eca5edeaf08fd765cc83b01aafc2d1b1b439e1e97da1",
-    "rtl_klt_response.json": "sha256:36a709c6f0d206522d4300cb2efcf2ec5cc3e9bafc66504b8518369260bd48b9",
-    "rtl_request.json": "sha256:a19943e6062164924e6d370f043e540f1891eaf41d778f330c220d4763dcfccb",
-    "rtl_transcript_digest.json": "sha256:464a0673aecd2ce34c746e3e3493f923e64ede0eb73df008a28cb0071d415177",
+    "environment.json": "sha256:07083cb9fc46dd6f41c282f692c9d8f6d2900a9de78d580d52ba628da38354f8",
+    "gate_comparison.json": "sha256:50022d89b570bbdf1c3610bd156d24481d09e146851704cb76e92c8216ec80ad",
+    "gate_klt_response.json": "sha256:808f7131ee9b2542984978c194b81cf5f91d161bb03ad6f123b3469fb51c3120",
+    "gate_request.json": "sha256:44bd549e13c18ad71b3b3f7fa12e99a28d524faa4b722451be33ad11b405e9ee",
+    "gate_transcript_digest.json": "sha256:1a852c094d468c02a9f54393bffee3075723ce52d33a02acccc62e7242e927c9",
+    "rtl_comparison.json": "sha256:ae4ccb7b9f7a00293c3facadd65d2e507ad7cecba1fe63be5763c8c4555bd118",
+    "rtl_klt_response.json": "sha256:b7886706fe235f99275575eaef34c621653f8b8b5d535337fb80900b1c4ae6be",
+    "rtl_request.json": "sha256:cd4d4239e64981c233889a4a8334ea07c77349a1a15889a681d4faa419fdcdec",
+    "rtl_transcript_digest.json": "sha256:d09565096c04f32f8812e8c23ce881c8c9f8e7f990a5b77e069a1f2feab537b0",
     "sources.json": "sha256:c65dedfd9f7b66a9361d94b14c6e2a8dad21a34c72ea0dd3824c680cdd5c0ce9",
     "verdict.json": "sha256:c970eed5c5747006f439894bc22edc4738d347f5dc87c92d01d1fbeb48b5e1c9"
   },
   "netlist": {
     "path": "layout/digital/trng_top.pnr.v",
-    "sha256": "sha256:b14039c4100a1db5e85b1f9f98c255c2dd44febf0298512944d4d8cd49219ed4"
+    "sha256": "sha256:c8f48cbc1c7dcdf728e4811825bb878be9f625be09ad6cd985c2d60b5face05b"
   },
   "sdf": {
     "path": "layout/digital/trng_top.sdf",
-    "sha256": "sha256:289c36e5fd55bf316bb206d343baf5b57c07ec9054fcf5b207ef7cfbad9b88d0"
+    "sha256": "sha256:11de04b62480d4a6504938f157a7235a654c32cc540c6b8d0055b47c1f77ac85"
   },
   "limits": "Single corner (SDF corner typ from the ss_125C_3v00 liberty), not a PVT claim. Cell IOPATH delay only: no interconnect delay. Icarus 13.0 enforces no setup/hold/width checks and drops SDF TIMINGCHECK, so no timing violation is reported or ruled out. An IOPATH arc Icarus cannot elaborate (ifnone-qualified edge-sensitive specify paths: xor/xnor/mux/addf/addh select/toggle) runs at library default delay unless the cell has state-dependent paths for it; an arc whose SDF entries are all COND-wrapped (Icarus applies none) carries one unconditional IOPATH at the per-component maximum of its conditional entries: a conservative state-independent envelope, not a state-accurate delay (the arcs are listed in layout/digital/reports/sdf_export.json, coverage). Functional equivalence with the applied delays is not timing signoff; see sim/tb/trng-top-post-route/README.md. Local source files the run consumed (RTL, included headers, behavioural model, testbench and stimulus, with their local imports) are pinned by sha256; the cell library, PDK, simulator and klt versions are not source-pinned.",
   "sources": {
@@ -51,6 +51,6 @@
   },
   "envelope": {
     "file": "signoff/evidence/post-route/gate_klt_response.json",
-    "sha256": "sha256:bca14637989f34dd8ba47f23625d60eb495d373fc8234b20e1f14639d1b5ac15"
+    "sha256": "sha256:808f7131ee9b2542984978c194b81cf5f91d161bb03ad6f123b3469fb51c3120"
   }
 }

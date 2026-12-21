@@ -14,7 +14,7 @@ measured on silicon.** What exists today is an evidence-record convention,
 [thirty-six decision records](spec/decision-records/), an entropy-source
 architecture survey, a PVT corner simulation harness and a gate-level
 static-timing and power flow, together producing twenty-one characterization
-summaries (`sim/characterization-*.md`) resting on 1370 append-only evidence
+summaries (`sim/characterization-*.md`) resting on 1371 append-only evidence
 records under [`sim/records/`](sim/records/). `design/` holds the analog
 entropy source and sampler as xschem schematics plus four digital blocks, each
 a behavioural model with RTL checked against it. `layout/` holds a DRC/LVS
@@ -162,20 +162,13 @@ standalone placed-and-routed GDS (#170) and, since #187, a
 clean LVS (`status: match`, zero mismatches after #306). Since
 #209/#210 the two are composed into one whole-block layout too
 (`layout/floorplan/trng_floorplan.gds`, LVS-matching for all
-four regions). **Neither the digital GDS nor the composed stream is
-DRC-clean.** `layout/digital/reports/drc.json` reads `status: violations`,
-`violation_count: 2737`, and `layout/floorplan/reports/floorplan.drc.json`'s
-`.drc` reads `status: violations`, `violation_count: 2721`. Every violation
-in both is the `comp.tap_distance.{nwell,psub}.mv.1` latch-up tie-distance
-class that [#449](https://github.com/2AMLogic/gf180-trng/issues/449) and
-[#717](https://github.com/2AMLogic/gf180-trng/issues/717) track — no other
-rule class fires — and they are recorded as known violations tracked by
-#717, not exempted. Composition introduced none of them
-(`new_violations_from_composition.count` is `0`); the composed stream
-inherits the digital region's baseline. See
-[`layout/floorplan/README.md`](layout/floorplan/README.md#tool-friction)
-for exactly what that composed check does and does not establish before
-reading it as more than the first rung.
+four regions). On the 30 µm tapcell placement, the
+[digital DRC report](layout/digital/reports/drc.json) and the
+[composed DRC report](layout/floorplan/reports/floorplan.drc.json) each
+record zero violations. The composed report also records zero violations
+introduced by composition. Independent acceptance of the LU.3 and LU.4
+tie distances remains open in [#486](https://github.com/2AMLogic/gf180-trng/issues/486).
+See the [floorplan verification limits](layout/floorplan/README.md#tool-friction).
 The SP 800-90B validation claim attaches to the last rung, not the first
 ([DR-0004]) — a simulated min-entropy estimate is not an entropy assessment,
 and this repository will not let one be read as the other.
@@ -185,8 +178,7 @@ Where this block stands against the klayout-tools design-evidence ladder is
 is the verdict of record, produced by `klt signoff --manifest` from
 [`signoff/block-manifest.json`](signoff/block-manifest.json) and re-run by CI
 on every push. <!-- current-t1-status:begin -->Today it reads `tier: null`,
-**T1 19 of 22 items met**, unmet: `3.digital`, `5.analog`,
-`6.digital`<!-- current-t1-status:end --> (a
+**T1 20 of 22 items met**, unmet: `5.analog`, `6.digital`<!-- current-t1-status:end --> (a
 `mixed-signal` block is graded once per partition, so the eleven-item T1
 checklist renders 22 rows). That is a stricter reading than "which work has
 been done", because it counts only evidence a third party can re-grade from a

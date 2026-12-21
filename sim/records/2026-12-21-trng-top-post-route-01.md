@@ -1,7 +1,8 @@
 ---
 record: 2026-12-21-trng-top-post-route-01
 date: 2026-12-21T05:50:01Z
-status: valid
+status: superseded
+superseded_by: 2026-12-21-trng-top-post-route-02
 supersedes: 2026-12-07-trng-top-post-route-01 -- The December 7 run used the same depth-2 netlist and stimulus. Icarus ignored the conditional-only delays on A1, A2 and A3 to ZN of its four xnor3_1 instances. The corrected SDF (#1236) gives those 12 arcs unconditional delays at the per-component maximum for the corner. The functional traces and sampled sweep counts agree across runs. On the register walk, each gate run had five mismatching cycles at 4 ns and zero at 8 ns. Wire delay is omitted and the envelope can lengthen a modeled cell delay, so the samples give no bound on physical path delay. All nine earlier records lack Liberty-derived annotation on those arcs. The August 17 and August 18 records each had seven affected instances (21 arcs). The October 8 (01 and 02), October 29, November 13, November 16, November 17 and December 7 records each had four (12 arcs). A single-cell probe measured a 1 ns library default. The effective delays in those historical runs were never measured.
 
 level: gate-simulation (DR-0022, sibling of DR-0021's `level: gate`) -- a DYNAMIC simulation of the as-built post-route netlist with SDF cell delays back-annotated, compared cycle by cycle against a zero-delay RTL run of the same stimulus and against the behavioural model. Not `behavioral` (there is a netlist, a cell library and a liberty corner in the loop), not `transistor` (no device model is instantiated and ngspice is never invoked), and not `gate` (that level is static analysis and MAY be cited for timing closure; this one may not -- see Caveats)

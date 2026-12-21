@@ -20,9 +20,9 @@ related: "#449 (this investigation; stays open), #448 (the measurement), #411 (a
   records the follow-up source search (#486): no controlled DRM revision was
   obtainable, so the evidence gap below is unchanged.
 - 2026-12-21: Follow-up added for the 30 µm tapcell-pitch placement (#718):
-  the artifact list above is refreshed on the re-placed stream except the
-  post-route functional record and the full-chip PEX dependents; see the last
-  section. No decision changes.
+  the refreshed artifacts include the post-route functional record on the new
+  netlist. The final section lists the outstanding full-chip extraction and
+  dependent records.
 
 ## Context
 
@@ -291,7 +291,7 @@ measurement of report freshness and geometry, not the LU.3/LU.4 acceptance
 | Routed DEF `layout/digital/trng_top.def` | git blob `e09f4ec0fe0a85dab1f5ac827b171fba03ef8497`; sha256 `36761871644dde6b9ce306b4ba877505144a2f4965291baa5f96cc2645ec6603` |
 | As-built netlist `layout/digital/trng_top.pnr.v` | git blob `11909fde04b50bdfd0ed3aad16f66829ecea91c2` |
 | Merged stream `layout/digital/trng_top.gds` | sha256 `99e019fda818a0ae365e7ddb4ade3c234a0519a09eced1d79135de967127798f` |
-| SDF `layout/digital/trng_top.sdf` | timing content `sdf_content_sha256 562f9cd5ba284481f51582838b1139d36a8ba1096d183faeac718b3b6268ecbb` (unchanged from the previous placement's content; only the STA engine's date stamp differs) |
+| SDF `layout/digital/trng_top.sdf` | sha256 `11de04b62480d4a6504938f157a7235a654c32cc540c6b8d0055b47c1f77ac85`, timing content `75e2a7b296c50bbbcbaf132ecb3b1349f1ce2a2db81109352a80ae3d355fb983` after applying the #1236 delay envelopes |
 | Composed floorplan `layout/floorplan/trng_floorplan.gds` | sha256 `0eeae574b103963f3712762c4a17fb2680c0205b7707dfd4777751e75dd0972e` |
 
 The placement is #717's (`TAPCELL_DISTANCE_UM = 30.0`, P&R by klt 0.10.0 on
@@ -322,16 +322,13 @@ byte-identical, and the stream now carries no odd coordinate.
   753.7 µW (liveness samplers excluded) and idle 2.272 µA, so the Power row
   stays missed at ~1.5× and ~2.3×.
 - Signoff inventories and pins for T1 items 1, 2, 5, 8, 9, 10 and 11.
+- The [post-route functional record](../../sim/records/2026-12-21-trng-top-post-route-02.md)
+  uses the netlist and SDF listed above. All eight scenarios passed on both
+  legs under klt 0.10.9. The signoff item 7 publication pins the gate response
+  and the exact inputs to that run.
 
 ### Not refreshed, with the reason
 
-- **Post-route functional record (`*-trng-top-post-route`).** klt 0.10.9
-  refuses to run the SDF-annotated simulation: the SDF gives three `xnor3_1`
-  arcs only as COND entries Icarus discards, so they would simulate at zero
-  delay in a run reported as annotated. The build that minted the 2026-12-07
-  record had no such check. The SDF generator fix is #1236; until it lands,
-  item 7's digital evidence describes the previous placement and the signoff
-  freshness gate and T1 tier report cannot be re-minted.
 - **Full-chip PEX and the dependent start-up, power, PVT-Q and idle-leakage
   records.** `layout/pex/build.py --fullchip-extract` reads the composed
   stream, which changed; the extraction and the comparison of the four

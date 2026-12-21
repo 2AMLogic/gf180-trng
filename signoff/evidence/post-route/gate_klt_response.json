@@ -18,7 +18,7 @@
     "results_xml": {
       "path": null,
       "scope": "external",
-      "sha256": "sha256:17a5698b83cfed481214f17e17e6526faa587283b736c64e4ec1fc5dc8f7981f"
+      "sha256": "sha256:3953719102651fcd25c1f6412df744b20eaaa3c9d306b268afeb0bc4beff9581"
     },
     "sdf": {
       "annotated": true,
@@ -415,7 +415,7 @@
       "file": {
         "path": "layout/digital/trng_top.sdf",
         "scope": "repo",
-        "sha256": "sha256:289c36e5fd55bf316bb206d343baf5b57c07ec9054fcf5b207ef7cfbad9b88d0"
+        "sha256": "sha256:11de04b62480d4a6504938f157a7235a654c32cc540c6b8d0055b47c1f77ac85"
       },
       "partial": true,
       "time_unit": "1ns",
@@ -426,7 +426,7 @@
       {
         "path": "layout/digital/trng_top.pnr.v",
         "scope": "repo",
-        "sha256": "b14039c4100a1db5e85b1f9f98c255c2dd44febf0298512944d4d8cd49219ed4"
+        "sha256": "c8f48cbc1c7dcdf728e4811825bb878be9f625be09ad6cd985c2d60b5face05b"
       },
       {
         "path": null,
@@ -442,7 +442,7 @@
     "test_log": {
       "path": null,
       "scope": "external",
-      "sha256": "sha256:5dc26751dbdd4519262b39533af1328a906a94e0646e026f7cc4ca5fddf9fe7f"
+      "sha256": "sha256:c2730f2b092ad695a3acbd8ce4981335a62cd758b5214eca2ea386d43038678f"
     },
     "tools": []
   },
@@ -452,7 +452,7 @@
   "provenance": {
     "deck": null,
     "input": {
-      "content_hash": "sha256:d26bcfccad9ad7ec2a04345ef0207ff656396bc5cb68ed029b8499ba34c97a81",
+      "content_hash": "sha256:269343fa81cc3c18d7f45e1659c76b990467f8ed4a23f7d170aa2b7c7e80f175",
       "role": "source"
     },
     "klayout_version": "0.30.10",
@@ -460,8 +460,8 @@
     "klt_reinstall_spec": "klayout-tools==0.10.9",
     "klt_version": "0.10.9",
     "pdk": null,
-    "request_sha256": "b15b6b1160441392cf802eeff33b01576125b5bcf67f343fd7bcb37378f96751",
-    "sdf_sha256": "289c36e5fd55bf316bb206d343baf5b57c07ec9054fcf5b207ef7cfbad9b88d0"
+    "request_sha256": "b68fa9b609a7ea59b23abb324575d4c84593aefc5e4a1fefc4f166a21b4c55b4",
+    "sdf_sha256": "11de04b62480d4a6504938f157a7235a654c32cc540c6b8d0055b47c1f77ac85"
   },
   "schema_version": 4,
   "skipped_count": 0,
@@ -471,49 +471,49 @@
   "tests": [
     {
       "name": "smoke",
-      "real_time_s": 0.1778731346130371,
+      "real_time_s": 0.15251946449279785,
       "sim_time_ns": 695.0,
       "status": "passed"
     },
     {
       "name": "startup_and_regfile",
-      "real_time_s": 1.4075469970703125,
+      "real_time_s": 1.528548240661621,
       "sim_time_ns": 53645.0,
       "status": "passed"
     },
     {
       "name": "conditioner_blocks",
-      "real_time_s": 2.245375394821167,
+      "real_time_s": 2.066199779510498,
       "sim_time_ns": 77745.0,
       "status": "passed"
     },
     {
       "name": "rct_stuck_output",
-      "real_time_s": 0.5472204685211182,
+      "real_time_s": 0.45564842224121094,
       "sim_time_ns": 16245.0,
       "status": "passed"
     },
     {
       "name": "ring1_stuck",
-      "real_time_s": 0.317185640335083,
+      "real_time_s": 0.35918760299682617,
       "sim_time_ns": 12245.0,
       "status": "passed"
     },
     {
       "name": "reg_read_walk",
-      "real_time_s": 0.12746143341064453,
+      "real_time_s": 0.1705164909362793,
       "sim_time_ns": 4945.0,
       "status": "passed"
     },
     {
       "name": "reg_read_walk_early_sample",
-      "real_time_s": 0.1394495964050293,
+      "real_time_s": 0.15944695472717285,
       "sim_time_ns": 4905.100000000006,
       "status": "passed"
     },
     {
       "name": "reg_read_walk_settle_sweep",
-      "real_time_s": 1.2768418788909912,
+      "real_time_s": 1.3259234428405762,
       "sim_time_ns": 49549.0,
       "status": "passed"
     }

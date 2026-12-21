@@ -280,10 +280,10 @@ it is solved — [#111][gf111].
 >
 > The evidence that follows from the new stream — the `sim/` STA, activity
 > and power record families, the floorplan reports and the signoff pins — is
-> refreshed in [gf718]. Two things are deliberately not: the post-route
-> functional record, which klt 0.10.9 refuses to run on this SDF because
-> three `xnor3_1` arcs would simulate at zero delay ([gf1236]), and the
-> full-chip PEX and start-up families that read the composed stream.
+> refreshed in [gf718]. With the SDF correction from [gf1236], all eight
+> scenarios passed on the routed netlist in the
+> [post-route run](../../sim/records/2026-12-21-trng-top-post-route-02.md).
+> The full-chip PEX and its dependent start-up records still await extraction.
 
 ## The one command
 
