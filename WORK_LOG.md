@@ -558,14 +558,3 @@ not independent verification of the claims in issue or PR titles.
 - **PR #433**: Give the strict record-checksum CI step an npm check entry and parity coverage
 - **Issue #432** (closed): Give the strict record-checksum CI step an npm check entry and parity coverage
 
-### 2026-10-21
-
-- **PR #679**: chore(digital): trim per-gate antenna tables from the committed ERC report
-- **Issue #677** (closed): Trim 10 MB of per-gate tables from the committed digital ERC report
-- **PR #675**: Bump Repo Skills 0.24.3 -> 0.24.7
-
-### 2026-10-20
-
-- **Issue #663** (closed): Remove run_array_liveness_tap_phase.py: finished one-experiment launcher (~600 LOC)
-- **PR #672**: docs(sim): assess retiring the array tap-phase launcher; keep it pending replacement
-
