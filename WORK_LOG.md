@@ -13,6 +13,8 @@ not independent verification of the claims in issue or PR titles.
 
 ### 2026-12-22
 
+- **PR #1248**: chore(loom): resync installed Loom to v0.20.165
+- **PR #1235**: Bump Repo Skills 0.29.20 -> 0.29.29
 - **PR #1245**: chore(loom): resync installed Loom to v0.20.164
 
 ### 2026-12-21
