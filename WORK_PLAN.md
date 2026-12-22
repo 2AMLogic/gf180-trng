@@ -4,7 +4,7 @@ Snapshot of the GitHub label state. Operator priority does not override a
 dependency block or an operator-only decision.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-21T20:45:40Z (snapshot; compare against live labels)_
+_Generated: 2026-12-22T07:38:03Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -54,6 +54,7 @@ PRs waiting on Judge (`loom:review-requested`).
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
 - **#1235**: Bump Repo Skills 0.29.20 -> 0.29.29 *(held: champion merge-risk hold)*
+- **#1238**: feat(digital): re-merge the routed stream and refresh its evidence
 
 ## Proposed
 
@@ -86,7 +87,7 @@ _None._
 | In Progress (`loom:building`) | 3 |
 | Held, no other bucket | 5 |
 | PRs awaiting review | 1 |
-| Approved PRs awaiting merge | 1 |
+| Approved PRs awaiting merge | 2 |
 | Curated | 7 |
 | Architect / Hermit proposals | 0 |
 | Active epics | 0 |

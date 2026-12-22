@@ -1,6 +1,6 @@
 # Work Log
 
-Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-16.
+Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-22.
 Earlier history remains available in GitHub. Entries record repository activity,
 not independent verification of the claims in issue or PR titles.
 
@@ -10,6 +10,20 @@ not independent verification of the claims in issue or PR titles.
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 
 ## Entries
+
+### 2026-12-22
+
+- **PR #1245**: chore(loom): resync installed Loom to v0.20.164
+
+### 2026-12-21
+
+- **PR #1242**: docs: reconcile the Power row with the whole-block power rollup
+- **Issue #1241** (closed): Reconcile the README and spec-row active-power totals with the measured liveness-sampler term
+- **PR #1240**: docs: refresh the roadmap to 2026-12-21
+- **PR #1239**: fix(digital): give COND-only SDF arcs an unconditional delay envelope
+- **Issue #1236** (closed): gen_sdf.py leaves COND-only arcs with no delay Icarus can apply, so klt 0.10.9 refuses the post-route SDF run
+- **Issue #866** (closed): pdk-nightly is red at the synthesis staleness guard, so the layout and floorplan freshness steps are skipped
+- **Issue #476** (closed): Complete the unrun 27-corner ring2 paired PEX diagnostic campaign
 
 ### 2026-12-16
 
@@ -550,11 +564,4 @@ not independent verification of the claims in issue or PR titles.
 - **Issue #691** (closed): Generated WORK_LOG/WORK_PLAN can reintroduce bare colliding DR citations from issue titles
 - **Issue #686** (closed): Adopt the common artifact store for sim evidence (manifests in git, bytes via klt artifact)
 - **Issue #468** (closed): Disambiguate the colliding DR-0011/DR-0012 citations (README links the wrong DR-0012) and guard them
-
-### 2026-10-22
-
-- **PR #684**: fix(signoff): re-pin item 9/10 inventories after README and ci.yml edits
-- **Issue #683** (closed): main CI red after #433: signoff freshness and citation inventories 9/10 stale
-- **PR #433**: Give the strict record-checksum CI step an npm check entry and parity coverage
-- **Issue #432** (closed): Give the strict record-checksum CI step an npm check entry and parity coverage
 
