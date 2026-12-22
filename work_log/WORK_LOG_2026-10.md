@@ -2,6 +2,13 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-22
+
+- **PR #684**: fix(signoff): re-pin item 9/10 inventories after README and ci.yml edits
+- **Issue #683** (closed): main CI red after #433: signoff freshness and citation inventories 9/10 stale
+- **PR #433**: Give the strict record-checksum CI step an npm check entry and parity coverage
+- **Issue #432** (closed): Give the strict record-checksum CI step an npm check entry and parity coverage
+
 ### 2026-10-21
 
 - **PR #679**: chore(digital): trim per-gate antenna tables from the committed ERC report
