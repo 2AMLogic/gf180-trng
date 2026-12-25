@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""sim/check.sh runs the harness unit suite once; sim/selftest.sh stage 1 is opt-out.
+"""sim/check.sh and the PDK nightly run the harness unit suite once; selftest stage 1 is opt-out.
 
 Both groups of sim/check.sh run ``npm run test`` and then sim/selftest.sh,
 whose stage 1 is the same discovery command. The list passes
 ``--skip-unit-tests`` so the suite is not paid for twice (issue #1191: the
-second run was 82-105 s of every CI leg). These tests pin that wiring and the
-flag's behaviour. A stub ``python3`` is put on PATH, so no unit suite, record
-check or simulation actually runs: the stub passes everything, and fails
-``--check-env`` when ``FAIL_ENV`` is set, which is how selftest.sh reaches its
-no-PDK paths. Stdlib only.
+second run was 82-105 s of every CI leg). The nightly runs ``npm run test``
+once, as its own step with the simulator-gated tests required, and its
+``--require-pdk`` selftest step passes the same flag (issue #1247: the early
+run was a second discovery of the suite, with the simulator-gated tests
+skipping). These tests pin both wirings and the flag's behaviour. A stub
+``python3`` is put on PATH, so no unit suite, record check or simulation
+actually runs: the stub passes everything, and fails ``--check-env`` when
+``FAIL_ENV`` is set, which is how selftest.sh reaches its no-PDK paths. Stdlib
+only.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CHECK_SCRIPT = REPO_ROOT / "sim" / "check.sh"
 SELFTEST = REPO_ROOT / "sim" / "selftest.sh"
+NIGHTLY = REPO_ROOT / ".github" / "workflows" / "pdk-nightly.yml"
 
 STAGE1 = "== 1/5 harness unit tests (no PDK required) =="
 STAGE2 = "== 2/5 record integrity (raw.files checksums, no PDK required) =="
@@ -56,6 +61,16 @@ def run_selftest(*args: str, fail_env: bool = False) -> tuple[subprocess.Complet
     return proc, runs
 
 
+def _workflow_step(text: str, run_line: str) -> str:
+    """The workflow step whose `run:` line is exactly `run_line`: from its
+    `- name:` line through that line, so the step's `if:` and `env:` are in it."""
+    match = re.search(
+        rf"(?m)^      - name: [^\n]*\n(?:        [^\n]*\n)*?        run: {re.escape(run_line)}\n", text
+    )
+    assert match is not None, f"no workflow step runs `{run_line}`"
+    return match.group(0)
+
+
 class CheckListWiring(unittest.TestCase):
     def test_both_groups_run_the_suite_then_selftest_with_the_flag(self) -> None:
         """Each group runs `npm run test`, and its selftest step passes the flag.
@@ -76,6 +91,39 @@ class CheckListWiring(unittest.TestCase):
         for banner, command in re.findall(r'step "(sim/selftest\.sh[^"\\]*)" (sim/selftest\.sh[^\n]*)', text):
             self.assertIn("--skip-unit-tests", banner)
             self.assertIn("--skip-unit-tests", command)
+
+
+class NightlyWiring(unittest.TestCase):
+    """The PDK nightly runs the suite once, in the step that requires the tools."""
+
+    def test_the_suite_is_one_step_and_the_simulator_gated_tests_are_required(self) -> None:
+        text = NIGHTLY.read_text()
+        self.assertEqual(re.findall(r"(?m)^[ \t]*run: (npm run test)[ \t]*$", text), ["npm run test"])
+        step = _workflow_step(text, "npm run test")
+        self.assertRegex(step, r'REQUIRE_RTL_TOOLS: "1"')
+
+    def test_the_suite_verdict_is_still_reported_after_an_earlier_failure(self) -> None:
+        """This step is now the job's only run of the suite, so an unrelated
+        earlier failure must not hide its result: it runs under `always()`
+        whenever the Icarus install succeeded, and that install runs under
+        `always()` once the checkout did."""
+        text = NIGHTLY.read_text()
+        step = _workflow_step(text, "npm run test")
+        self.assertRegex(step, r"if: always\(\) && steps\.iverilog\.outcome == 'success'\n")
+        self.assertIn(
+            "        id: iverilog\n"
+            "        if: always() && steps.checkout.outcome == 'success'\n",
+            text,
+        )
+
+    def test_the_selftest_step_omits_stage_one_and_keeps_the_pdk_required_form(self) -> None:
+        """Without the flag the suite's discovery runs a second time in this
+        job, before the tools the simulator-gated tests need are installed."""
+        text = NIGHTLY.read_text()
+        self.assertEqual(
+            re.findall(r"(?m)^[ \t]*run: (sim/selftest\.sh[^\n]*?)[ \t]*$", text),
+            ["sim/selftest.sh --require-pdk --skip-unit-tests"],
+        )
 
 
 class SkipUnitTestsFlag(unittest.TestCase):
