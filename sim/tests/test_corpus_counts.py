@@ -437,7 +437,7 @@ class DrCitations(TreeCase):
         gen.write_text("DR-0007 emitted by a generator\n")
         self.assertEqual(cc.check_dr_citations(self.root), [])
 
-    def test_generated_work_logs_are_exempt_at_root_only(self) -> None:
+    def test_generated_work_docs_are_exempt_at_root(self) -> None:
         line = "- **Issue #1** (closed): Fix DR-0007 citations\n"
         self.make("clean\n")
         for name in ("WORK_LOG.md", "WORK_PLAN.md"):
@@ -450,6 +450,28 @@ class DrCitations(TreeCase):
         sub.mkdir()
         (sub / "WORK_LOG.md").write_text(line)
         self.assertEqual(len(cc.check_dr_citations(self.root)), 1)
+
+    def test_work_log_citation_exemption_survives_rotation(self) -> None:
+        section = "### 2026-10-24\n\n- **Issue #1** (closed): Fix DR-0007 citations\n"
+        self.make("# Work Log\n\n" + section, "WORK_LOG.md")
+        self.assertEqual(cc.check_dr_citations(self.root), [])
+
+        archive = self.root / "work_log" / "WORK_LOG_2026-10.md"
+        archive.parent.mkdir()
+        archive.write_text("# Work Log Archive\n\n" + section)
+        (self.root / "WORK_LOG.md").write_text("# Work Log\n")
+        self.assertEqual(cc.check_dr_citations(self.root), [])
+
+        for name in ("work_log/notes.md", "work_log/WORK_LOG_2026-13.md",
+                     "docs/work_log/WORK_LOG_2026-10.md"):
+            with self.subTest(name=name):
+                doc = self.root / name
+                doc.parent.mkdir(parents=True, exist_ok=True)
+                doc.write_text(section)
+                problems = cc.check_dr_citations(self.root)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(f"{name}:3: bare DR-0007", problems[0])
+                doc.unlink()
 
     def test_no_collision_means_nothing_to_flag(self) -> None:
         self.make("DR-0007\n")

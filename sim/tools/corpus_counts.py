@@ -65,8 +65,8 @@ A reference label that is itself a bare colliding id (`[DR-0012]: ...`) is
 ambiguous and fails too. Out of scope, by design: the decision records' own
 bodies (immutable once accepted) and sim/records/ (append-only, checksummed
 evidence); the residual bare citations there are not rewritten. The root
-WORK_LOG.md and WORK_PLAN.md are also exempt: they are generated from issue and
-PR titles as filed, by a generator this repo does not own.
+WORK_LOG.md and WORK_PLAN.md and the monthly work_log/WORK_LOG_YYYY-MM.md
+archives are also exempt. They carry issue and PR titles as filed.
 
 Usage:
   python3 sim/tools/corpus_counts.py           # print derived totals
@@ -385,13 +385,13 @@ def find_bare_citations(text: str, ids: set[str]) -> list[tuple[int, str]]:
 # citation there invalidates that evidence (it can only be re-published on a
 # host that can re-run the post-route gate). The generator source is Python,
 # not Markdown, so the check never sees it either.
-# WORK_LOG.md and WORK_PLAN.md are exempt for a different reason: Loom's Guide
-# docs phase regenerates them from issue and PR titles as filed, and this repo
-# does not own that generator, so a title citing a bare colliding id must not
-# turn the gate red on an unrelated PR. Entries are root-relative posix paths,
-# so the exemption applies to the root files only.
+# Loom's Guide regenerates WORK_LOG.md and WORK_PLAN.md from issue and PR
+# titles as filed. Rotation preserves the log entries byte-for-byte in the
+# monthly archives. Match these generated documents by their root-relative
+# POSIX paths.
 _GENERATED_MD = {"design/interface/REGMAP.md", "WORK_LOG.md",
                  "WORK_PLAN.md"}
+_WORK_LOG_ARCHIVE = re.compile(r"work_log/WORK_LOG_[0-9]{4}-(?:0[1-9]|1[0-2])\.md")
 
 
 def citation_files(root: Path):
@@ -401,7 +401,9 @@ def citation_files(root: Path):
         rel = p.relative_to(root)
         if any(part in _SKIP_DIRS for part in rel.parts[:-1]):
             continue
-        if records in p.parents or rel.as_posix() in _GENERATED_MD:
+        rel_path = rel.as_posix()
+        if (records in p.parents or rel_path in _GENERATED_MD
+                or _WORK_LOG_ARCHIVE.fullmatch(rel_path)):
             continue
         if rel.parts[:2] == ("spec", "decision-records") \
                 and _DR_NAME.match(p.name):
