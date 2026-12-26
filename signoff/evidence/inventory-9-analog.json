@@ -10,10 +10,10 @@
       "note": "needs ngspice and the PDK; runs in pdk-nightly.yml"
     },
     {
-      "command": "sim/selftest.sh --require-pdk",
+      "command": "sim/selftest.sh --require-pdk --skip-unit-tests",
       "runs_in": ".github/workflows/pdk-nightly.yml",
       "runs_without_pdk_or_external_tools": false,
-      "note": "needs ngspice and the PDK; runs in pdk-nightly.yml (the PR-blocking job runs `sim/selftest.sh`, which self-skips without them)"
+      "note": "needs ngspice and the PDK; runs in pdk-nightly.yml with --skip-unit-tests (stages 2-5), because that job runs the suite once as its own tool-required `npm run test` step (#1247); the PR-blocking job runs `sim/selftest.sh --skip-unit-tests`, whose PDK-dependent stages self-skip without them"
     },
     {
       "command": "npm run test",
@@ -1700,7 +1700,7 @@
   "cold_start_docs": [
     {
       "path": "README.md",
-      "sha256": "sha256:77cb3f1d415e60327f571756bf526a6d96777d4538793b5e8f8ee3beda3a4b8b"
+      "sha256": "sha256:cc21f7e6b1d13e34b9dfe26d4ddbe230c8b9c76daf1dfe8233d9e85e1a3904b7"
     },
     {
       "path": "sim/README.md",

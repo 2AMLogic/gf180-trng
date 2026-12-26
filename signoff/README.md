@@ -1191,8 +1191,8 @@ the inventory passed today, and `signoff/check.py` does not run them:
 | 2 analog | `layout/verify.py --require-tools`, `layout/floorplan/floorplan.py --require-tools` | no (klt + PDK) | `pdk-nightly.yml` (the PR job's `check:layout` / `check:floorplan` self-skip) |
 | 2 digital | `layout/digital/build.py --check-input` | yes | `ci.yml`, via `sim/check.sh ci` (#1000) |
 | 2 digital | `layout/digital/tap_distance.py --check --require-tools` | no (klt + PDK) | `pdk-nightly.yml` |
-| 9 | `python3 sim/run_corners.py --check-env`, `sim/selftest.sh --require-pdk` | no (ngspice + PDK) | `pdk-nightly.yml` |
-| 9 | `npm run test` (drives the behavioural benches; those needing Icarus Verilog self-skip) | yes | `ci.yml`, via `sim/check.sh ci` (#1000) |
+| 9 | `python3 sim/run_corners.py --check-env`, `sim/selftest.sh --require-pdk --skip-unit-tests` (stages 2-5; the flag omits only the unit stage, which the nightly runs once as its own tool-required step, #1247) | no (ngspice + PDK) | `pdk-nightly.yml` |
+| 9 | `npm run test` (drives the behavioural benches; those needing Icarus Verilog self-skip) | yes | `ci.yml`, via `sim/check.sh ci` (#1000); the nightly runs it with `REQUIRE_RTL_TOOLS=1`, where those tests must run (#618) |
 | 10 | `python3 signoff/check.py --require-tools` | yes | `ci.yml` (its own `signoff` job) |
 
 `sim/check.sh` (#1000) is the single check list: `npm run check:ci` and the

@@ -67,8 +67,9 @@ name: CI
 #   sim/selftest.sh stage 1 (harness unit tests)
 #       RUN on every push/PR as the check list's own `npm run test` step. The
 #       last step runs `sim/selftest.sh --skip-unit-tests`, so stage 1 is not
-#       repeated there (#1191); run on its own (make smoke, the nightly),
-#       sim/selftest.sh still runs all five stages.
+#       repeated there (#1191); run on its own (make smoke), sim/selftest.sh
+#       still runs all five stages. The nightly passes the flag as well: it
+#       runs the suite once, as its own tool-required step (#1247).
 #
 #   python3 -m sim.tools.lint_shell (shell lint, #591)
 #       RUN on every push/PR via the check list: shellcheck (warning
@@ -228,17 +229,19 @@ name: CI
 #   sim/selftest.sh stage 5 (sim/tools/corner_sanity_check.py)
 #       RUN on a schedule, not here: see .github/workflows/pdk-nightly.yml,
 #       which provisions ngspice >= 46 and the gf180mcu PDK (pinned open_pdks
-#       commit) and runs `sim/selftest.sh --require-pdk` -- the form that fails
-#       instead of skipping. EXCLUDED from this PR-blocking path on purpose: a
+#       commit) and runs `sim/selftest.sh --require-pdk --skip-unit-tests` --
+#       the form that fails instead of skipping; the flag omits only stage 1,
+#       which that job runs once as its own tool-required `npm run test` step
+#       (#1247). EXCLUDED from this PR-blocking path on purpose: a
 #       source build plus a PDK download would cost minutes on every pull
 #       request to exercise the harness, not the design.
 #
 #           sim/selftest.sh --require-pdk     # fails instead of skipping
 #
 #       That is also the command a contributor runs before committing any
-#       evidence record (sim/README.md), and it is what the `all` group of
-#       sim/check.sh invokes; the nightly job does not replace the local
-#       pre-commit run.
+#       evidence record (sim/README.md); the `all` group of sim/check.sh
+#       invokes it with --skip-unit-tests, after its own `npm run test` step.
+#       The nightly job does not replace the local pre-commit run.
 #
 #   sim/tools/verify_report_host_paths.py (generated-report host-path guard)
 #       RUN on every push/PR via `npm run check:no-host-paths`. Tracked

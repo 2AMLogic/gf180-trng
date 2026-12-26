@@ -409,8 +409,13 @@ should not block on provisioning any of them. They run instead on a nightly
 schedule — [`.github/workflows/pdk-nightly.yml`](.github/workflows/pdk-nightly.yml)
 builds the pinned ngspice release, installs the gf180mcu PDK at a pinned
 open_pdks commit, installs `klt`, and runs `design/netlist.py --check`,
-`sim/selftest.sh --require-pdk` and `layout/verify.py --require-tools` — the
-forms that fail rather than skip. It also runs the committed post-route SDF
+`sim/selftest.sh --require-pdk --skip-unit-tests` and
+`layout/verify.py --require-tools` — the forms that fail rather than skip.
+The selftest's flag omits only its unit-test stage (#1247): the nightly runs
+the harness unit suite once, as its own step, with Icarus Verilog installed
+and the simulator-gated tests required to run rather than skip, so a
+unit-test failure is reported after the intermediate PDK checks and still
+fails the job. It also runs the committed post-route SDF
 regeneration guard, `npm run check:digital-sdf` (`layout/digital/gen_sdf.py
 --check`), which re-runs OpenSTA over `layout/digital/trng_top.pnr.v` and the
 provisioned liberty deck and compares the result with the committed

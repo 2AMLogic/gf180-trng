@@ -27,8 +27,9 @@
 # step, and pass --skip-unit-tests to sim/selftest.sh so its stage 1 does not
 # repeat the same discovery command (that second run cost 82-105 s of every
 # CI leg, issue #1191). Stages 2-5 are unchanged, and sim/selftest.sh run on
-# its own (make smoke, the nightly's --require-pdk) still runs all five
-# stages.
+# its own (make smoke) still runs all five stages. The PDK nightly makes the
+# same trade: its --require-pdk run passes the flag too, because that job runs
+# the suite once as its own tool-required `npm run test` step (#1247).
 #
 # Two steps of the `ci` group have a form only the CI workflow uses; CI
 # selects them through the environment rather than by keeping a second copy
