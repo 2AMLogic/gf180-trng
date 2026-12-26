@@ -1,6 +1,6 @@
 # Work Log
 
-Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-24.
+Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-26.
 Earlier history remains available in GitHub. Entries record repository activity,
 not independent verification of the claims in issue or PR titles.
 
@@ -10,6 +10,14 @@ not independent verification of the claims in issue or PR titles.
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 
 ## Entries
+
+### 2026-12-26
+
+- **PR #1256**: chore(loom): resync installed Loom to v0.20.186
+
+### 2026-12-25
+
+- **PR #1253**: chore(loom): resync installed Loom to v0.20.184
 
 ### 2026-12-24
 
@@ -557,17 +565,4 @@ not independent verification of the claims in issue or PR titles.
 
 - **PR #703**: signoff: cite klt sta and functional envelopes for T1 item 5 digital
 - **Issue #699** (closed): T1 item 5 (corner verification, digital): klt functional-verification envelope now, and the 15-point STA sweep as klt sta once klayout-tools#2858/#2739 close
-
-### 2026-10-24
-
-- **PR #696**: sim: record stored-evidence smoke-op run with verified artifact manifests
-- **PR #694**: fix: exempt harness input snapshots from the committed-bytes manifest check
-- **PR #692**: test: exempt generated WORK_LOG/WORK_PLAN from the DR citation gate
-- **PR #688**: feat(sim): store raw output of new recorded runs in the artifact store
-- **PR #471**: Disambiguate colliding DR-0011/DR-0012 citations and guard them
-- **Issue #689** (closed): Confirm first full stored run_corners.py run: klt artifact verify exits 0 on a fleet worker
-- **Issue #693** (closed): check:artifact-manifests fails on any recorded run: stored spinit equals committed harness files
-- **Issue #691** (closed): Generated WORK_LOG/WORK_PLAN can reintroduce bare colliding DR citations from issue titles
-- **Issue #686** (closed): Adopt the common artifact store for sim evidence (manifests in git, bytes via klt artifact)
-- **Issue #468** (closed): Disambiguate the colliding DR-0011/DR-0012 citations (README links the wrong DR-0012) and guard them
 
