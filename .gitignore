@@ -19,7 +19,14 @@ layout/.work/
 # filesystem access under the invoking directory, never `/tmp` -- the same
 # constraint `layout/digital/lvs.py`'s own `_yosys_netlist()` already
 # documents and designs around.
-design/.work/
+#
+# The contents are ignored, the directory itself is not (#1255): klt >= 0.10.1
+# reports every output path under a git-ignored request directory as
+# `{"path": null, "scope": "external"}`, and `design/synth.py` reads that
+# path back to find the netlist it just wrote. `layout/tests/test_synth.py`
+# pins this contract.
+design/.work/**
+!design/.work/**/
 
 # Evidence records ARE meant to be committed even though their raw output
 # uses the generically-ignored *.log/*.raw extensions above (sim/README.md:
