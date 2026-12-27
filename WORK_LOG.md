@@ -1,6 +1,6 @@
 # Work Log
 
-Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-26.
+Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-27.
 Earlier history remains available in GitHub. Entries record repository activity,
 not independent verification of the claims in issue or PR titles.
 
@@ -11,8 +11,14 @@ not independent verification of the claims in issue or PR titles.
 
 ## Entries
 
+### 2026-12-27
+
+- **PR #1260**: fix(synth): ignore design/.work/'s contents, not the directory, so klt reports its output path
+- **PR #1259**: chore(loom): resync installed Loom to v0.20.192
+
 ### 2026-12-26
 
+- **PR #1258**: chore(loom): resync installed Loom to v0.20.187
 - **PR #1256**: chore(loom): resync installed Loom to v0.20.186
 
 ### 2026-12-25
