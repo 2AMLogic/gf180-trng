@@ -37,11 +37,17 @@ same *committed* report -- the committed artefact must be schema-
 independent, since `_committed_view()` restates `netlist_path` to the
 committed path regardless -- and that a genuinely unrecognized shape still
 raises `SynthError` naming the shape, rather than being silently coerced.
+
+`WorkDirIgnoreContractTests` (#1255) covers the one `external` that is
+neither shape's fault: a request directory `.gitignore` excludes outright,
+which from klt 0.10.1 withholds every output path. It asks git directly,
+since the mocked harness above never does.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import tempfile
@@ -53,6 +59,7 @@ LAYOUT_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = LAYOUT_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+from sim.tests._temp_git_repo import TempGitRepoCase  # noqa: E402
 from sim.tools.pathload import load_module_from_path  # noqa: E402
 
 # A script run by path, not a package member -- hence the unique module name.
@@ -187,6 +194,39 @@ class UnrecognizedShapeTests(_SynthesizeHarness):
             with self.assertRaises(synth.SynthError) as ctx:
                 self.run_synthesize(str(absent))
         self.assertIn("does not exist", str(ctx.exception))
+
+
+class WorkDirIgnoreContractTests(TempGitRepoCase):
+    """klt needs a visible request directory, and its artifacts must stay ignored."""
+
+    def test_only_work_dir_contents_are_ignored(self):
+        self.init_repo()
+        self.write_file(".gitignore", (REPO_ROOT / ".gitignore").read_bytes())
+        work_dir = synth.WORK_DIR.relative_to(REPO_ROOT)
+        (self.repo / work_dir.parent).mkdir(parents=True, exist_ok=True)
+
+        # klt's CheckoutRoot._relative() uses os.path.relpath, which omits
+        # the trailing slash. With dir/**, Git can give a different answer
+        # for "dir/" when the directory is missing from a fresh checkout.
+        anchor = work_dir.as_posix()
+        run_dir = f"{anchor}/.klt/synthesize/run-0123456789abcdef"
+        artifacts = [
+            f"{anchor}/request.json",
+            f"{run_dir}/trng_top_synth.v",
+            f"{run_dir}/run.log",
+        ]
+        # The old directory-only ignore rule matched the unslashed anchor
+        # only after synthesis created the directory.
+        for present in (False, True):
+            with self.subTest(work_dir_exists=present):
+                if present:
+                    for path in artifacts:
+                        self.write_file(path, "")
+                ignored = self.git(
+                    "-c", f"core.excludesFile={os.devnull}",
+                    "check-ignore", "--", anchor, *artifacts,
+                )
+                self.assertEqual(ignored.splitlines(), artifacts)
 
 
 class RunBookkeepingTests(unittest.TestCase):
