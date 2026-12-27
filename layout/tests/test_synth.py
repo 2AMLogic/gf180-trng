@@ -47,9 +47,8 @@ since the mocked harness above never does.
 from __future__ import annotations
 
 import json
+import os
 import re
-import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -60,6 +59,7 @@ LAYOUT_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = LAYOUT_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+from sim.tests._temp_git_repo import TempGitRepoCase  # noqa: E402
 from sim.tools.pathload import load_module_from_path  # noqa: E402
 
 # A script run by path, not a package member -- hence the unique module name.
@@ -196,69 +196,37 @@ class UnrecognizedShapeTests(_SynthesizeHarness):
         self.assertIn("does not exist", str(ctx.exception))
 
 
-class WorkDirIgnoreContractTests(unittest.TestCase):
-    """`.gitignore` must ignore `WORK_DIR`'s contents, not `WORK_DIR` (#1255).
+class WorkDirIgnoreContractTests(TempGitRepoCase):
+    """klt needs a visible request directory, and its artifacts must stay ignored."""
 
-    `synthesize()` hands `klt synthesize` no output path; it reads
-    `netlist_path` back out of the response to find the netlist it just
-    wrote. From 0.10.1 klt scopes every output path of a run against the
-    request directory's own git-ignore status
-    (`klayout_tools.env_provenance_repo.output_root`): a request anchored
-    in an ignored directory gets `{"path": null, "scope": "external"}` for
-    everything, and `synthesize()` raises `SynthError` -- exit 3, no
-    verdict -- on every klt >= 0.10.1. `.gitignore` carried exactly that
-    idiom (`design/.work/`), which is how the PDK nightly's synthesis
-    staleness guard stopped reaching a verdict at all.
+    def test_only_work_dir_contents_are_ignored(self):
+        self.init_repo()
+        self.write_file(".gitignore", (REPO_ROOT / ".gitignore").read_bytes())
+        work_dir = synth.WORK_DIR.relative_to(REPO_ROOT)
+        (self.repo / work_dir.parent).mkdir(parents=True, exist_ok=True)
 
-    Nothing in the mocked harness above can see it: `_run_klt` is replaced,
-    so git is never asked. This test asks git itself, with no tool at all.
-    The rule itself is written where the pattern lives (`.gitignore`, next
-    to `design/.work/**`); this is its alarm.
-    """
-
-    def _ignored(self, relative: str) -> bool:
-        """`git check-ignore`'s verdict on `relative`, or `None` when git
-        cannot answer (no git, or `REPO_ROOT` is not a checkout)."""
-        if shutil.which("git") is None:
-            return None
-        done = subprocess.run(
-            ["git", "-C", str(REPO_ROOT), "check-ignore", "-q", "--", relative],
-            capture_output=True,
-            text=True,
-        )
-        if done.returncode not in (0, 1):
-            return None
-        return done.returncode == 0
-
-    def _ignored_or_skip(self, relative: str) -> bool:
-        verdict = self._ignored(relative)
-        if verdict is None:
-            self.skipTest("git cannot answer check-ignore for this checkout")
-        return verdict
-
-    def test_the_request_directory_itself_is_not_ignored(self):
-        """The anchor klt asks about. Ignored, every output path comes back
-        `external` and `synthesize()` cannot find the netlist it wrote."""
-        anchor = synth.WORK_DIR.relative_to(REPO_ROOT).as_posix() + "/"
-        self.assertFalse(
-            self._ignored_or_skip(anchor),
-            f".gitignore ignores {anchor} itself; it must ignore only what "
-            "is inside it (design/.work/** plus !design/.work/**/)",
-        )
-
-    def test_everything_inside_the_request_directory_is_ignored(self):
-        """The scratch must never show up in `git status`, whatever klt
-        writes there: the request, the run directory, a nested artifact."""
-        root = synth.WORK_DIR.relative_to(REPO_ROOT).as_posix()
-        for relative in (
-            f"{root}/request.json",
-            f"{root}/.klt/synthesize/run-0123456789abcdef/trng_top_synth.v",
-            f"{root}/.klt/synthesize/run-0123456789abcdef/run.log",
-        ):
-            self.assertTrue(
-                self._ignored_or_skip(relative),
-                f".gitignore does not ignore {relative}",
-            )
+        # klt's CheckoutRoot._relative() uses os.path.relpath, which omits
+        # the trailing slash. With dir/**, Git can give a different answer
+        # for "dir/" when the directory is missing from a fresh checkout.
+        anchor = work_dir.as_posix()
+        run_dir = f"{anchor}/.klt/synthesize/run-0123456789abcdef"
+        artifacts = [
+            f"{anchor}/request.json",
+            f"{run_dir}/trng_top_synth.v",
+            f"{run_dir}/run.log",
+        ]
+        # The old directory-only ignore rule matched the unslashed anchor
+        # only after synthesis created the directory.
+        for present in (False, True):
+            with self.subTest(work_dir_exists=present):
+                if present:
+                    for path in artifacts:
+                        self.write_file(path, "")
+                ignored = self.git(
+                    "-c", f"core.excludesFile={os.devnull}",
+                    "check-ignore", "--", anchor, *artifacts,
+                )
+                self.assertEqual(ignored.splitlines(), artifacts)
 
 
 class RunBookkeepingTests(unittest.TestCase):
