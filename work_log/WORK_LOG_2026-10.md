@@ -2,6 +2,22 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-29
+
+- **PR #716**: evidence: price digital inventory levers against idle and area rows
+- **PR #722**: refactor: share one git ls-files wrapper across sim/tools scripts
+- **Issue #721** (closed): Consolidate duplicated git ls-files and file-SHA-256 helpers in sim/tools
+
+### 2026-10-28
+
+- **PR #714**: docs: record floorplan utilisation sweep toward the Area row
+- **PR #713**: feat: add a 400 um PMOS header cell for the digital supply, with 45-point sizing evidence
+
+### 2026-10-27
+
+- **PR #703**: signoff: cite klt sta and functional envelopes for T1 item 5 digital
+- **Issue #699** (closed): T1 item 5 (corner verification, digital): klt functional-verification envelope now, and the 15-point STA sweep as klt sta once klayout-tools#2858/#2739 close
+
 ### 2026-10-24
 
 - **PR #696**: sim: record stored-evidence smoke-op run with verified artifact manifests
