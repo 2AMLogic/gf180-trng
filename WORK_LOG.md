@@ -1,6 +1,6 @@
 # Work Log
 
-Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-27.
+Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-29.
 Earlier history remains available in GitHub. Entries record repository activity,
 not independent verification of the claims in issue or PR titles.
 
@@ -10,6 +10,16 @@ not independent verification of the claims in issue or PR titles.
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 
 ## Entries
+
+### 2026-12-29
+
+- **PR #1264**: chore(loom): resync installed Loom to v0.20.200
+- **Issue #325** (closed): Auditor Capability Request: Python 3 runtime for local validation
+
+### 2026-12-28
+
+- **PR #1263**: chore(loom): resync installed Loom to v0.20.199
+- **PR #1262**: chore(loom): resync installed Loom to v0.20.196
 
 ### 2026-12-27
 
@@ -555,20 +565,4 @@ not independent verification of the claims in issue or PR titles.
 - **PR #712**: sim: add power-intent spec and gate-level isolation/sequencing check for a gated digital section
 - **Issue #727** (closed): ci: all jobs fail within 2s with no steps on a docs-only PR (runner startup failure?)
 - **Issue #726** (closed): Dedupe cmd_run/cmd_record/_sanitize between power_switch.py and liveness_sampler_power.py
-
-### 2026-10-29
-
-- **PR #716**: evidence: price digital inventory levers against idle and area rows
-- **PR #722**: refactor: share one git ls-files wrapper across sim/tools scripts
-- **Issue #721** (closed): Consolidate duplicated git ls-files and file-SHA-256 helpers in sim/tools
-
-### 2026-10-28
-
-- **PR #714**: docs: record floorplan utilisation sweep toward the Area row
-- **PR #713**: feat: add a 400 um PMOS header cell for the digital supply, with 45-point sizing evidence
-
-### 2026-10-27
-
-- **PR #703**: signoff: cite klt sta and functional envelopes for T1 item 5 digital
-- **Issue #699** (closed): T1 item 5 (corner verification, digital): klt functional-verification envelope now, and the 15-point STA sweep as klt sta once klayout-tools#2858/#2739 close
 

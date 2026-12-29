@@ -4,7 +4,7 @@ Snapshot of the GitHub label state. Operator priority does not override a
 dependency block or an operator-only decision.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-27T21:52:07Z (snapshot; compare against live labels)_
+_Generated: 2026-12-29T06:52:14Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -51,12 +51,13 @@ Issues currently being built (`loom:building`).
 PRs waiting on Judge (`loom:review-requested`).
 
 - **#1029**: feat(signoff): bind the item 6 digital not_applicable statement and record its refusal *(held)*
+- **#1238**: feat(digital): re-merge the routed stream and refresh its evidence
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
-- **#1238**: feat(digital): re-merge the routed stream and refresh its evidence
+_None._
 
 ## Proposed
 
@@ -73,7 +74,7 @@ Issues carrying `loom:curated`.
 
 ## Proposed (Architect / Hermit)
 
-_None._
+- **#1265**: Remove the unused count override and single-use inventory copy wrapper from inventory_levers *(hermit)*
 
 ## Epics
 
@@ -88,10 +89,10 @@ _None._
 | Important | 3 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 4 |
-| Held, no other bucket | 4 |
-| PRs awaiting review | 1 |
-| Approved PRs awaiting merge | 1 |
+| Held, no other bucket | 3 |
+| PRs awaiting review | 2 |
+| Approved PRs awaiting merge | 0 |
 | Curated | 8 |
-| Architect / Hermit proposals | 0 |
+| Architect / Hermit proposals | 1 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
