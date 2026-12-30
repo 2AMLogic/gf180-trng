@@ -13,12 +13,15 @@ Two groups:
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 LAYOUT_DIR = Path(__file__).resolve().parents[1]
 DIGITAL = LAYOUT_DIR / "digital"
@@ -144,6 +147,16 @@ class FixtureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             gds = _build(Path(tmp) / "fx.gds", **kw)
             return td.analyze(gds, SPEC)
+
+    def test_cli_probes_klayout_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gds = _build(Path(tmp) / "fx.gds", ntap_x=12, ptap_x=12)
+            with (
+                mock.patch.object(td, "_load_klayout", return_value=db) as load,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(td.main(["--gds", str(gds), "--require-tools"]), 0)
+            load.assert_called_once_with()
 
     def test_compliant_taps_pass_but_verdict_is_not_a_blanket_pass(self):
         rep = self._run(ntap_x=12, ptap_x=12)
