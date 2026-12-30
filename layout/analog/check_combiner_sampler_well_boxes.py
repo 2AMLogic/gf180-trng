@@ -53,6 +53,7 @@ REPO_ROOT = HERE.parents[1]
 runpy.run_path(str(REPO_ROOT / "sim" / "tools" / "repo_bootstrap.py"),
                run_name="__repo_bootstrap__")
 
+from layout._klt import _load_klayout, report_missing_klayout  # noqa: E402
 from sim.harness.report import sha256_file  # noqa: E402
 
 DEFAULT_GDS = REPO_ROOT / "layout" / "blocks" / "combiner_sampler" / "combiner_sampler.gds"
@@ -66,14 +67,6 @@ Box = tuple[int, int, int, int]
 
 class CheckError(Exception):
     """The spec or the stream does not support the assertion."""
-
-
-def _load_klayout():
-    try:
-        import klayout.db as db  # noqa: PLC0415
-    except ImportError:
-        return None
-    return db
 
 
 def _ld(text: str) -> tuple[int, int]:
@@ -318,12 +311,7 @@ def main(argv=None) -> int:
 
     db = _load_klayout()
     if db is None:
-        msg = f"{TOOL}: the `klayout` Python module is not installed"
-        if args.require_tools:
-            print(msg, file=sys.stderr)
-            return 2
-        print(msg + "; skipping", file=sys.stderr)
-        return 0
+        return report_missing_klayout(TOOL, require_tools=args.require_tools)
     try:
         if not args.spec.is_file():
             raise CheckError(f"{args.spec} does not exist")

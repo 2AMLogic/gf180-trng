@@ -77,6 +77,7 @@ import os
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -173,6 +174,25 @@ def klt_version() -> str | None:
     except (OSError, subprocess.SubprocessError):
         return None
     return (done.stdout or done.stderr).strip() or None
+
+
+def _load_klayout():
+    """Return the optional KLayout database module, or None if unavailable."""
+    try:
+        import klayout.db as db  # noqa: PLC0415
+    except ImportError:
+        return None
+    return db
+
+
+def report_missing_klayout(tool: str, *, require_tools: bool) -> int:
+    """Report the missing Python module on stderr and return the CLI exit code."""
+    msg = f"{tool}: the `klayout` Python module is not installed"
+    if require_tools:
+        print(msg, file=sys.stderr)
+        return 2
+    print(msg + "; skipping", file=sys.stderr)
+    return 0
 
 
 #: The availability gate's two canonical reason strings, written exactly

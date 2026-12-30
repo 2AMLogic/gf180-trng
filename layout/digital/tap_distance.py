@@ -38,6 +38,7 @@ HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+from layout._klt import _load_klayout, report_missing_klayout  # noqa: E402
 from sim.harness.report import sha256_file  # noqa: E402
 DEFAULT_GDS = HERE / "trng_top.gds"
 DEFAULT_SPEC = HERE / "tap-distance-spec.json"
@@ -59,14 +60,6 @@ def _rel(path: Path) -> str:
 def _ld(text: str) -> tuple[int, int]:
     a, b = text.split("/")
     return int(a), int(b)
-
-
-def _load_klayout():
-    try:
-        import klayout.db as db  # noqa: PLC0415
-    except ImportError:
-        return None
-    return db
 
 
 # --------------------------------------------------------------------------
@@ -463,10 +456,13 @@ def _check_requires_layer(geo: _Geo, rule: dict) -> dict:
     return out
 
 
-def analyze(gds: Path, spec: dict, spec_path: Path | None = None, top: str | None = None) -> dict:
-    db = _load_klayout()
+def analyze(
+    gds: Path, spec: dict, spec_path: Path | None = None, top: str | None = None, *, db=None
+) -> dict:
     if db is None:
-        raise SystemExit("tap_distance: the `klayout` Python module is required")
+        db = _load_klayout()
+        if db is None:
+            raise SystemExit("tap_distance: the `klayout` Python module is required")
     geo = _Geo(db, gds, spec, top)
     cfg = spec["measurement"]
     gates_total = geo.gates.merged().count()
@@ -504,7 +500,7 @@ def analyze(gds: Path, spec: dict, spec_path: Path | None = None, top: str | Non
         },
         "provenance": {
             "tool": "layout/digital/tap_distance.py",
-            "klayout_version": _kl_version(),
+            "klayout_version": _kl_version(db),
         },
         "rule_source": {
             "document": "GF180MCU Design Rule Manual, 14.3.1 Core Latch-up Rules and Guidelines",
@@ -548,10 +544,12 @@ def analyze(gds: Path, spec: dict, spec_path: Path | None = None, top: str | Non
     }
 
 
-def _kl_version() -> str:
+def _kl_version(db) -> str:
+    version = getattr(db, "__version__", None)
+    if version:
+        return version
     import klayout  # noqa: PLC0415
-    import klayout.db as db  # noqa: PLC0415
-    return getattr(db, "__version__", None) or getattr(klayout, "__version__", "unknown")
+    return getattr(klayout, "__version__", "unknown")
 
 
 def _stable(report: dict) -> dict:
@@ -573,15 +571,11 @@ def main(argv=None) -> int:
     ap.add_argument("--require-tools", action="store_true")
     args = ap.parse_args(argv)
 
-    if _load_klayout() is None:
-        msg = "tap_distance: the `klayout` Python module is not installed"
-        if args.require_tools:
-            print(msg, file=sys.stderr)
-            return 2
-        print(msg + "; skipping", file=sys.stderr)
-        return 0
+    db = _load_klayout()
+    if db is None:
+        return report_missing_klayout("tap_distance", require_tools=args.require_tools)
     spec = json.loads(args.spec.read_text())
-    report = analyze(args.gds, spec, args.spec, args.top)
+    report = analyze(args.gds, spec, args.spec, args.top, db=db)
     if args.write:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(_dump(report))
