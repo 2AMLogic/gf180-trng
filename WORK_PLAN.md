@@ -4,7 +4,7 @@ Snapshot of the GitHub label state. Operator priority does not override a
 dependency block or an operator-only decision.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-29T06:52:14Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T04:26:14Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -75,6 +75,7 @@ Issues carrying `loom:curated`.
 ## Proposed (Architect / Hermit)
 
 - **#1265**: Remove the unused count override and single-use inventory copy wrapper from inventory_levers *(hermit)*
+- **#1268**: Share the KLayout availability check between the two layout drivers *(hermit)*
 
 ## Epics
 
@@ -93,6 +94,6 @@ _None._
 | PRs awaiting review | 2 |
 | Approved PRs awaiting merge | 0 |
 | Curated | 8 |
-| Architect / Hermit proposals | 1 |
+| Architect / Hermit proposals | 2 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->

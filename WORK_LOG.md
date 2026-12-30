@@ -13,6 +13,8 @@ not independent verification of the claims in issue or PR titles.
 
 ### 2026-12-29
 
+- **PR #1267**: chore(loom): resync installed Loom to v0.20.203
+- **PR #1266**: docs: Guide document maintenance update
 - **PR #1264**: chore(loom): resync installed Loom to v0.20.200
 - **Issue #325** (closed): Auditor Capability Request: Python 3 runtime for local validation
 
