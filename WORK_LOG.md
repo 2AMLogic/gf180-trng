@@ -1,6 +1,6 @@
 # Work Log
 
-Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-29.
+Merged PRs and closed issues recorded from recent 30-day query windows, through 2026-12-30.
 Earlier history remains available in GitHub. Entries record repository activity,
 not independent verification of the claims in issue or PR titles.
 
@@ -10,6 +10,11 @@ not independent verification of the claims in issue or PR titles.
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 
 ## Entries
+
+### 2026-12-30
+
+- **PR #1271**: Share the KLayout availability check between layout drivers
+- **Issue #1268** (closed): Share the KLayout availability check between the two layout drivers
 
 ### 2026-12-29
 
