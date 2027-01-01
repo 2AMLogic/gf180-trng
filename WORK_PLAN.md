@@ -4,7 +4,7 @@ Snapshot of the GitHub label state. Operator priority does not override a
 dependency block or an operator-only decision.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-31T07:01:03Z (snapshot; compare against live labels)_
+_Generated: 2027-01-01T07:13:49Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -24,6 +24,7 @@ _None._
 - **#718**: Refresh sim/signoff evidence after digital tapcell re-placement (DR-0029 inventory, evidence unit of #487)
 - **#1075**: floorplan.py --require-tools fails: klt gen-compose refuses layout/digital/trng_top.gds as off the 0.001um grid, so no floorplan artefact is ever compared *(held)*
 - **#1255**: PDK nightly red: synth.py --check cannot resolve netlist_path (git-ignored design/.work/), then reports STALE *(held)*
+- **#1273**: Cut a tagged release with layout renders and signoff files (Bronze requirement) *(held)*
 
 ## Ready
 
@@ -87,7 +88,7 @@ _None._
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
-| Important | 3 |
+| Important | 4 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 4 |
 | Held, no other bucket | 3 |
