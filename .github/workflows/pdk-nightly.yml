@@ -7,7 +7,8 @@ name: PDK nightly
 # corner-sanity guardrail) need ngspice >= 46 and the gf180mcu PDK. On the PR
 # path they self-skip, so nothing exercises them unattended -- see the
 # self-check inventory at the top of ci.yml. This workflow provisions both and
-# runs `sim/selftest.sh --require-pdk`, which fails instead of skipping.
+# runs `sim/selftest.sh --require-pdk`, which fails instead of skipping (with
+# `--skip-unit-tests`; the unit suite has its own step, see below).
 #
 #
 # `design/netlist.py --check` is here for the same reason. It re-exports every
@@ -17,10 +18,15 @@ name: PDK nightly
 # to xschem and resolves the gf180mcu xschem symbol library through the PDK, so
 # it cannot run on the PR path.
 #
-# The unit-test suite (`npm run test`) runs here too, with Icarus Verilog
-# installed and REQUIRE_RTL_TOOLS=1 set, so its RTL equivalence and ngspice
-# probe tests -- which skip on the PR path for want of those tools -- must run
-# rather than skip (#618; see the step's own comment).
+# The unit-test suite (`npm run test`) runs here once, as its own step, with
+# Icarus Verilog installed and REQUIRE_RTL_TOOLS=1 set, so its RTL equivalence
+# and ngspice probe tests -- which skip on the PR path for want of those tools
+# -- must run rather than skip (#618; see the step's own comment). That step is
+# the job's only run of the suite, and its verdict: the selftest step passes
+# `--skip-unit-tests` so its stage 1 does not repeat the same discovery (#1247;
+# the #1191 change kept that second run here as an early gate). A unit-test
+# failure is therefore reported after the intermediate PDK checks, not before
+# them, and still fails the job.
 #
 # It has no `push` / `pull_request` trigger by construction: a pull request
 # must never block on a source build plus a PDK download.
@@ -251,8 +257,17 @@ jobs:
       # --require-pdk turns the PR path's skip into a failure, so a broken
       # ngspice or PDK provisioning step above shows up as a red job instead of
       # a green run that quietly skipped stages 4-5.
+      #
+      # --skip-unit-tests omits stage 1, leaving stages 2-5: record integrity,
+      # environment, smoke and corner sanity. The job runs the harness unit
+      # suite once, as its own `npm run test` step near the end of this job,
+      # where Icarus Verilog is installed and the simulator-gated tests are
+      # required; running it here as well was a second discovery of the same
+      # suite, with the RTL-gated tests skipping (#1247). The suite's verdict
+      # is that step's, so a unit-test failure is reported after the
+      # intermediate PDK checks below rather than before them.
       - name: Harness acceptance test including the PDK-dependent stages
-        run: sim/selftest.sh --require-pdk
+        run: sim/selftest.sh --require-pdk --skip-unit-tests
 
       # The layout half of the same idea. klayout-tools brings its own KLayout
       # Python module, so this needs no GUI, no Qt and no apt package -- but it
@@ -557,13 +572,16 @@ jobs:
         run: python3 layout/digital/tap_distance.py --check --require-tools
 
       # The unit-test suite with its simulator-gated tests made mandatory
-      # (#618). The RTL/model equivalence and fault-injection classes in
-      # sim/tests/ need Icarus Verilog, and two runner probes need ngspice; on
-      # the PR path (ci.yml, stdlib-only, no installs) neither tool exists, so
-      # those tests skip there. This is the one environment where they must
-      # run: REQUIRE_RTL_TOOLS=1 makes sim/tests/_tool_gate.py fail, naming
-      # the missing tool, instead of skipping. ngspice is the pinned build put
-      # on PATH above.
+      # (#618), and the job's one run of it: the selftest step above passes
+      # --skip-unit-tests (#1247), so the suite's verdict is this step's alone
+      # and is reported after the intermediate PDK checks, not before them.
+      # The RTL/model equivalence and fault-injection classes in sim/tests/
+      # need Icarus Verilog, and two runner probes need ngspice; on the PR path
+      # (ci.yml, stdlib-only, no installs) neither tool exists, so those tests
+      # skip there. This is the one environment where they must run:
+      # REQUIRE_RTL_TOOLS=1 makes sim/tests/_tool_gate.py fail, naming the
+      # missing tool, instead of skipping. ngspice is the pinned build put on
+      # PATH above.
       #
       # Icarus Verilog comes from the runner's distro (xschem, unlike this, is
       # pinned above): the tests compare the RTL against the Python models

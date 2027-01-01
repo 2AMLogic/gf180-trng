@@ -260,10 +260,12 @@ _GATES: dict[str, tuple] = {
         (),
     ),
     "selftest": (
-        "sim/selftest.sh --require-pdk", NIGHTLY_WORKFLOW,
-        "run: sim/selftest.sh --require-pdk", False,
-        "needs ngspice and the PDK; runs in pdk-nightly.yml (the PR-blocking job runs "
-        "`sim/selftest.sh`, which self-skips without them)",
+        "sim/selftest.sh --require-pdk --skip-unit-tests", NIGHTLY_WORKFLOW,
+        "run: sim/selftest.sh --require-pdk --skip-unit-tests", False,
+        "needs ngspice and the PDK; runs in pdk-nightly.yml with --skip-unit-tests (stages 2-5), "
+        "because that job runs the suite once as its own tool-required `npm run test` step "
+        "(#1247); the PR-blocking job runs `sim/selftest.sh --skip-unit-tests`, whose "
+        "PDK-dependent stages self-skip without them",
         (),
     ),
     "unit-tests": (

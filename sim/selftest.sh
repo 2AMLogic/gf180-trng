@@ -9,9 +9,9 @@
 #   sim/selftest.sh --require-pdk   fail (instead of skipping) if ngspice/PDK are absent
 #   sim/selftest.sh --skip-unit-tests
 #                                    omit stage 1 (the harness unit tests), for a
-#                                    caller that has just run them itself:
-#                                    sim/check.sh, right after its `npm run test`
-#                                    step (#1191)
+#                                    caller that runs the suite as its own step:
+#                                    sim/check.sh, after its `npm run test` step
+#                                    (#1191), and the PDK nightly (#1247)
 #
 # Exit codes: 0 pass (or skipped sim stage), 1 something failed.
 
@@ -32,9 +32,10 @@ for arg in "$@"; do
   esac
 done
 
-# Stage 1 is the same discovery command as `npm run test`. A caller that has
-# already run it (sim/check.sh, both groups) passes --skip-unit-tests so the
-# suite is not paid for twice; run alone, all five stages run.
+# Stage 1 is the same discovery command as `npm run test`. A caller that runs
+# the suite as its own step (sim/check.sh, both groups; the PDK nightly, in
+# its tool-required step) passes --skip-unit-tests so the suite is not paid
+# for twice; run alone, all five stages run.
 if [ "${SKIP_UNIT_TESTS}" -eq 0 ]; then
   echo "== 1/5 harness unit tests (no PDK required) =="
   if ! python3 -m unittest discover -s "${SIM_DIR}/tests" -t "${SIM_DIR}/tests"; then
